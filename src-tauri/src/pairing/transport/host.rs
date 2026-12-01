@@ -3,8 +3,8 @@
 
 use super::{
     send_abort, transfer::run_authenticated_transfer, AuthenticatedPeer, HostEvent,
-    SessionChannels, FAILED_HANDSHAKE_DELAY, MAX_CODE_ATTEMPTS, SESSION_TIMEOUT_SECS,
-    SOCKET_TIMEOUT_SECS, TOO_MANY_WRONG_CODES,
+    SessionChannels, FAILED_HANDSHAKE_DELAY, MAX_CODE_ATTEMPTS, ROLES_DISAGREE,
+    SESSION_TIMEOUT_SECS, SOCKET_TIMEOUT_SECS, TOO_MANY_WRONG_CODES,
 };
 use crate::{
     pairing::{
@@ -18,6 +18,7 @@ use crate::{
             MSG_ROLE_SELECT, MSG_ROLE_SELECT_RESP, PAKE_MESSAGE_LEN, RESP_OK, ROLE_JOINER_RECEIVES,
             ROLE_JOINER_SENDS, SESSION_ID_LEN,
         },
+        PairingRole,
     },
     state::AppState,
 };
@@ -56,6 +57,8 @@ pub struct HostSession {
     pub listener: TcpListener,
     pub code: String,
     pub session_nonce: Vec<u8>,
+    /// What this device's user chose. The joiner may only take the other side.
+    pub role: PairingRole,
 }
 
 /// Runs the host listener loop (shows the link code, accepts the joining device)
@@ -340,16 +343,29 @@ async fn negotiate_as_host(
     // uses the session timeout rather than the short socket timeout.
     let role_res = timeout(Duration::from_secs(SESSION_TIMEOUT_SECS), async {
         let frame = read_frame_limited(&mut peer.stream, MAX_PREAUTH_FRAME_SIZE).await?;
-        answer_role_selection(state, &mut peer.stream, frame).await
+        answer_role_selection(state, &mut peer.stream, frame, session.role).await
     })
     .await;
 
     match role_res {
-        Ok(Ok((is_sender, account_count))) => HostStep::Proceed(NegotiatedPeer {
+        Ok(Ok(RoleAnswer::Agreed {
+            is_sender,
+            account_count,
+        })) => HostStep::Proceed(NegotiatedPeer {
             peer,
             is_sender,
             account_count,
         }),
+        Ok(Ok(RoleAnswer::Conflict)) => {
+            // Whoever holds the code asked this device to do what its user did not choose (a
+            // device set to receive must never send its sign-ins). The code has been used, so
+            // the session ends and the user is told, rather than waiting on.
+            send_abort(&mut peer.stream, AbortReason::RoleConflict).await;
+            let _ = status_tx
+                .send(HostEvent::Failed(ROLES_DISAGREE.into()))
+                .await;
+            HostStep::EndSession
+        }
         Ok(Err(_)) => {
             // The peer failed, aborted, or disconnected before choosing a
             // role. Don't wedge the session on that connection: go back to
@@ -369,13 +385,25 @@ async fn negotiate_as_host(
     }
 }
 
-/// Answers the joiner's choice of who sends. Returns whether the host is the
-/// sender, and the number of accounts the sender has.
+/// The host's answer to the joiner's choice of who sends.
+enum RoleAnswer {
+    /// Whether the host is the sender, and the number of accounts the sender has.
+    Agreed {
+        is_sender: bool,
+        account_count: usize,
+    },
+    /// The joiner chose the role this device's user chose. Nothing was answered.
+    Conflict,
+}
+
+/// Answers the joiner's choice of who sends, if it fits `role`, this device's own choice. A
+/// conflicting choice is refused before anything about this device (its account count) is sent.
 async fn answer_role_selection(
     state: &AppState,
     stream: &mut TcpStream,
     (msg_type, payload): (u8, Vec<u8>),
-) -> Result<(bool, usize), String> {
+    role: PairingRole,
+) -> Result<RoleAnswer, String> {
     if msg_type != MSG_ROLE_SELECT {
         return Err("Expected MSG_ROLE_SELECT".into());
     }
@@ -384,6 +412,8 @@ async fn answer_role_selection(
     }
 
     match payload[0] {
+        ROLE_JOINER_SENDS if role == PairingRole::Send => Ok(RoleAnswer::Conflict),
+        ROLE_JOINER_RECEIVES if role == PairingRole::Receive => Ok(RoleAnswer::Conflict),
         ROLE_JOINER_SENDS => {
             // Client selected "Send accounts from this device" -> Host is Receiver
             let count = if payload.len() >= 3 {
@@ -392,14 +422,20 @@ async fn answer_role_selection(
                 0
             };
             write_frame(stream, MSG_ROLE_SELECT_RESP, &[RESP_OK]).await?;
-            Ok((false, count))
+            Ok(RoleAnswer::Agreed {
+                is_sender: false,
+                account_count: count,
+            })
         }
         ROLE_JOINER_RECEIVES => {
             // Client selected "Receive accounts on this device" -> Host is Sender
             let host_count = state.store.list().len();
             let count_bytes = (host_count as u16).to_be_bytes();
             write_frame(stream, MSG_ROLE_SELECT_RESP, &count_bytes).await?;
-            Ok((true, host_count))
+            Ok(RoleAnswer::Agreed {
+                is_sender: true,
+                account_count: host_count,
+            })
         }
         other => Err(format!("Unknown role selection opcode: 0x{other:02X}")),
     }

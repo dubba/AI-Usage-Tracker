@@ -115,8 +115,8 @@ export const pairingApi = {
    * Wi-Fi only). `acceptSettings`: this device's "Also Sync Settings and Layout" choice, used if
    * it receives.
    */
-  startHost: (acceptSettings: boolean, legacyCode = false) =>
-    invoke<PairingHostInit>("pairing_start_host", { acceptSettings, legacyCode }),
+  startHost: (acceptSettings: boolean, legacyCode: boolean, role: "send" | "receive") =>
+    invoke<PairingHostInit>("pairing_start_host", { acceptSettings, legacyCode, role }),
   startClientByCode: (code: string, acceptSettings: boolean) =>
     invoke<void>("pairing_start_client_by_code", { code, acceptSettings }),
   selectRole: (role: "send" | "receive") => invoke<void>("pairing_select_role", { role }),

@@ -93,7 +93,7 @@ describe("usePairingSession: showing a link code", () => {
   it("puts the host session on screen and clears busy", async () => {
     api.startHost.mockResolvedValue(hostInit);
     render();
-    await act(() => session.initHostSession());
+    await act(() => session.initHostSession("receive"));
     expect(spies.setErrorMessage).toHaveBeenCalledWith(null);
     expect(spies.setStatus).toHaveBeenCalledWith({ status: "hostWaiting", data: hostInit });
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
@@ -102,25 +102,25 @@ describe("usePairingSession: showing a link code", () => {
   it("tells the backend whether this device accepts the other one's settings", async () => {
     api.startHost.mockResolvedValue(hostInit);
     render({ includeSettings: true });
-    await act(() => session.initHostSession());
-    expect(api.startHost).toHaveBeenLastCalledWith(true, false);
+    await act(() => session.initHostSession("receive"));
+    expect(api.startHost).toHaveBeenLastCalledWith(true, false, "receive");
     mounted?.rerender(<Harness includeSettings={false} />);
-    await act(() => session.initHostSession());
-    expect(api.startHost).toHaveBeenLastCalledWith(false, false);
+    await act(() => session.initHostSession("receive"));
+    expect(api.startHost).toHaveBeenLastCalledWith(false, false, "receive");
   });
 
   it("asks for six digits for a device with an older version", async () => {
     api.startHost.mockResolvedValue(hostInit);
     render({ includeSettings: true });
-    await act(() => session.initHostSession(true));
-    expect(api.startHost).toHaveBeenLastCalledWith(true, true);
+    await act(() => session.initHostSession("send", true));
+    expect(api.startHost).toHaveBeenLastCalledWith(true, true, "send");
   });
 
   it("shows why the session could not start", async () => {
     const cause = new Error("no wifi");
     api.startHost.mockRejectedValue(cause);
     render();
-    await act(() => session.initHostSession());
+    await act(() => session.initHostSession("receive"));
     expect(spies.showError).toHaveBeenCalledWith("Couldn't start the pairing session", cause);
     expect(spies.setStatus).not.toHaveBeenCalled();
     expect(spies.setBusy).toHaveBeenLastCalledWith(false);
@@ -132,7 +132,7 @@ describe("usePairingSession: showing a link code", () => {
     render();
     let running!: Promise<void>;
     act(() => {
-      running = session.initHostSession();
+      running = session.initHostSession("receive");
     });
     request.cancel();
     pending.resolve(hostInit);
@@ -148,7 +148,7 @@ describe("usePairingSession: showing a link code", () => {
     render();
     let running!: Promise<void>;
     act(() => {
-      running = session.initHostSession();
+      running = session.initHostSession("receive");
     });
     request.cancel();
     pending.reject(new Error("late"));

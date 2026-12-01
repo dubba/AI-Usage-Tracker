@@ -78,6 +78,8 @@ pub enum AbortReason {
     InvalidPeerKey = 0x0D,
     /// Either side: the peer did not prove it knows the link code.
     WrongCode = 0x0E,
+    /// Host: the joiner chose the role the host's user chose.
+    RoleConflict = 0x0F,
     /// Joiner: the app asked for a role other than send or receive.
     InvalidRole = 0x10,
 }

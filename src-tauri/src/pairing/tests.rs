@@ -15,8 +15,9 @@ use super::{
     transport::{
         run_client_connector, run_host_listener, ClientEvent, HostEvent, HostSession, RoleChannels,
         SessionChannels, MAX_CODE_ATTEMPTS, MAX_HOSTS_TRIED, MORE_ACCOUNTS_THAN_SHOWN,
-        TOO_MANY_WRONG_CODES, WRONG_CODE,
+        ROLES_DISAGREE, TOO_MANY_WRONG_CODES, WRONG_CODE,
     },
+    PairingRole,
 };
 use crate::{
     model::{Account, Provider, ProviderSecret, ResetTarget},
@@ -1202,7 +1203,10 @@ async fn starting_a_host_session_resets_the_transfer_options() {
     }
     // A host session needs a local network address; where there is none it fails after the
     // reset, which is the part under test.
-    let _ = state.pairing.start_host(state.clone(), false, false).await;
+    let _ = state
+        .pairing
+        .start_host(state.clone(), false, false, PairingRole::Receive)
+        .await;
     state.pairing.cancel().await;
     let options = state.pairing_options.read();
     assert!(!options.include_settings);
@@ -1636,6 +1640,10 @@ struct TestHost {
 }
 
 async fn spawn_host(state: &Arc<AppState>, code: &str) -> TestHost {
+    spawn_host_as(state, code, PairingRole::Receive).await
+}
+
+async fn spawn_host_as(state: &Arc<AppState>, code: &str, role: PairingRole) -> TestHost {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let session_id = Uuid::new_v4();
@@ -1650,6 +1658,7 @@ async fn spawn_host(state: &Arc<AppState>, code: &str) -> TestHost {
             listener,
             code: code.to_string(),
             session_nonce: nonce.clone(),
+            role,
         },
         SessionChannels {
             status_tx,
@@ -1985,7 +1994,7 @@ async fn the_host_sends_when_the_joiner_chooses_to_receive() {
     host_state.pairing_options.write().include_settings = true;
     assert!(client_state.settings.get().automatic_updates_enabled);
 
-    let mut host = spawn_host(&host_state, TEST_CODE).await;
+    let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
     next(&mut host.events).await;
     next(&mut client.events).await;
@@ -2008,6 +2017,79 @@ async fn the_host_sends_when_the_joiner_chooses_to_receive() {
         client_state.settings.get().automatic_updates_enabled,
         "a sender must not change the receiver's settings unasked"
     );
+}
+
+#[tokio::test]
+async fn a_host_that_chose_receive_never_sends() {
+    let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let host_state = state_with_account(&dir_host, "tok-h7").await;
+    let client_state = state_in(&dir_client, "tok-c7").await;
+
+    let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Receive).await;
+    let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
+    next(&mut host.events).await;
+    next(&mut client.events).await;
+    client.role.send("receive".into()).unwrap();
+    // Even a page that would confirm at once has nothing to confirm.
+    let _ = host.confirm.send(true);
+    let _ = client.confirm.send(true);
+
+    // No ConfirmTransfer comes first: the next event is the refusal, on both devices.
+    assert_eq!(host_failure(&mut host.events).await, ROLES_DISAGREE);
+    assert_eq!(client_failure(&mut client.events).await, ROLES_DISAGREE);
+    assert!(client_state.store.list().is_empty());
+
+    // The code is used up: the same code no longer connects.
+    let mut again = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
+    client_failure(&mut again.events).await;
+}
+
+#[tokio::test]
+async fn a_host_that_chose_receive_does_not_reveal_its_account_count() {
+    let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let host_state = state_with_account(&dir_host, "tok-h8").await;
+    let client_state = state_in(&dir_client, "tok-c8").await;
+    let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Receive).await;
+    let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
+    next(&mut host.events).await;
+    next(&mut client.events).await;
+    client.role.send("receive".into()).unwrap();
+    // A ConfirmTransfer event would carry the count.
+    assert!(matches!(
+        next(&mut client.events).await,
+        ClientEvent::Failed(_)
+    ));
+}
+
+#[tokio::test]
+async fn a_host_that_chose_send_never_receives() {
+    let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let host_state = state_in(&dir_host, "tok-h9").await;
+    let client_state = state_with_account(&dir_client, "tok-c9").await;
+
+    let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
+    let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
+    next(&mut host.events).await;
+    next(&mut client.events).await;
+    client.role.send("send".into()).unwrap();
+    let _ = client.confirm.send(true);
+
+    assert_eq!(host_failure(&mut host.events).await, ROLES_DISAGREE);
+    assert_eq!(client_failure(&mut client.events).await, ROLES_DISAGREE);
+    assert!(host_state.store.list().is_empty());
+}
+
+#[test]
+fn a_pairing_role_is_only_send_or_receive() {
+    assert_eq!(PairingRole::parse("send"), Ok(PairingRole::Send));
+    assert_eq!(PairingRole::parse("receive"), Ok(PairingRole::Receive));
+    for bad in ["", "Send", "sender", "receive "] {
+        let error = PairingRole::parse(bad).unwrap_err();
+        assert!(
+            bad.is_empty() || !error.contains(&format!("'{bad}'")),
+            "{bad}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -2089,7 +2171,7 @@ async fn a_typo_does_not_end_the_session() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let host_state = state_with_account(&dir_host, "tok-h6").await;
     let client_state = state_in(&dir_client, "tok-c6").await;
-    let mut host = spawn_host(&host_state, TEST_CODE).await;
+    let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
 
     let mut wrong = spawn_client(&client_state, vec![host.found.clone()], "482010");
     assert_eq!(client_failure(&mut wrong.events).await, WRONG_CODE);
@@ -2114,7 +2196,7 @@ async fn garbage_and_strangers_do_not_reach_the_user_or_use_up_attempts() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let host_state = state_with_account(&dir_host, "tok-h7").await;
     let client_state = state_in(&dir_client, "tok-c7").await;
-    let mut host = spawn_host(&host_state, TEST_CODE).await;
+    let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
     let address = ("127.0.0.1", host.found.port);
 
     // More than MAX_CODE_ATTEMPTS malformed connections: none is a guess.
@@ -2243,14 +2325,14 @@ async fn a_replaced_session_leaves_the_new_codes_status_alone() {
     // after the new session is up.
     let _first = state
         .pairing
-        .start_host(state.clone(), false, false)
+        .start_host(state.clone(), false, false, PairingRole::Receive)
         .await
         .unwrap();
     // Let the first listener start waiting.
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let second = state
         .pairing
-        .start_host(state.clone(), false, false)
+        .start_host(state.clone(), false, false, PairingRole::Receive)
         .await
         .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -2269,10 +2351,16 @@ async fn starting_a_session_records_whether_this_device_accepts_settings() {
     let state = state_in(&dir, "tok-accept").await;
     // Hosting needs a local network address; without one it fails after the
     // options are set, which is the part under test.
-    let _ = state.pairing.start_host(state.clone(), true, false).await;
+    let _ = state
+        .pairing
+        .start_host(state.clone(), true, false, PairingRole::Receive)
+        .await;
     assert!(state.pairing_options.read().accept_incoming_settings);
     state.pairing.cancel().await;
-    let _ = state.pairing.start_host(state.clone(), false, false).await;
+    let _ = state
+        .pairing
+        .start_host(state.clone(), false, false, PairingRole::Receive)
+        .await;
     assert!(!state.pairing_options.read().accept_incoming_settings);
     state.pairing.cancel().await;
 }

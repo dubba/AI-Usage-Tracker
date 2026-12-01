@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0 changes)
+## Unreleased (1 change)
+
+### Security (1)
+
+- In **Sync Devices**, a device set to **Receive** can no longer be made to send its accounts by the device that enters its link code, and a device set to **Send** can no longer be made to receive. If both devices choose the same role, the link ends and nothing is transferred.
 
 ## v0.7.4 - 2026-12-01 (9 changes)
 

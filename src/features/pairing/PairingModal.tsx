@@ -24,6 +24,7 @@ import {
   pairingHeader,
   receiveVisibilityHelp,
   type ActiveFlow,
+  type IntendedRole,
   type ViewMode,
 } from "./lib/view-model";
 import { isAirgapFrameCode } from "./lib/airgap-frame";
@@ -405,28 +406,32 @@ export function PairingModal({
     setConfirmed: setConfirmedTransfer,
   });
 
-  // The sender sends as soon as the devices are connected: showing the code was the other side's
-  // consent, and choosing Send and typing it this side's.
+  // The sender sends as soon as the devices are connected: the other side agreed with its code, and
+  // choosing Send was this side's consent. Without that choice nothing is sent by itself (the backend
+  // refuses a joiner whose role conflicts with it, `host.rs`; this is the page's own check).
   const autoConfirmedRef = useRef<string | null>(null);
   const confirmSessionId = status.status === "confirmTransfer" ? confirmFields(status)?.sessionId : undefined;
   const confirmAsSender = status.status === "confirmTransfer" && confirmFields(status)?.isSender === true;
   const confirmAutomatically = useEffectEvent((sessionId: string) => void handleConfirmTransfer(sessionId, true));
   useEffect(() => {
-    if (!open || !confirmAsSender || confirmSessionId == null) return;
+    if (!open || !confirmAsSender || intendedRole !== "send" || confirmSessionId == null) return;
     if (autoConfirmedRef.current === confirmSessionId) return;
     autoConfirmedRef.current = confirmSessionId;
     confirmAutomatically(confirmSessionId);
-  }, [open, confirmAsSender, confirmSessionId]);
+  }, [open, confirmAsSender, intendedRole, confirmSessionId]);
+
+  // Receiving is the safe side when nothing was chosen: a receiver never sends.
+  const chosenRole: IntendedRole = intendedRole ?? "receive";
 
   // Start showing a link code (six digits for an older version when `legacy`), or entering one. A
   // newer start (or leaving the view) makes an older one's result moot.
-  const startLinkCode = (action: "host" | "code", legacy = false) => {
+  const startLinkCode = (action: "host" | "code", role: IntendedRole, legacy = false) => {
     // For the diagnostics log only: whether the phone was on Wi-Fi when the code screen opened.
     if (isMobileDevice()) void pairingApi.wifiEnabled().catch((cause) => logIgnored("pairing.wifiEnabled", cause));
     if (action === "host") {
       setLegacyHost(legacy);
       showView("host", "wifi");
-      void initHostSession(legacy);
+      void initHostSession(role, legacy);
       return;
     }
     showView("code", "wifi");
@@ -473,7 +478,7 @@ export function PairingModal({
     if (activeFlow === "airgap") {
       void startAirgapSender();
     } else if (viewMode === "host") {
-      void initHostSession(legacyHost);
+      void initHostSession(chosenRole, legacyHost);
     } else if (viewMode === "code") {
       // After a decline or cancel, start empty: letters left in the tiles read as a code to
       // type elsewhere. After a broken connection the other device may still show the same code.
@@ -540,7 +545,7 @@ export function PairingModal({
               // The receiver shows the link code and the sender types it, so the device that
               // types it is the one that sends the file if the other isn't on the network.
               dispatchFlow({ type: "choose-role", role });
-              startLinkCode(role === "send" ? "code" : "host");
+              startLinkCode(role === "send" ? "code" : "host", role);
             }}
           />
         )}
@@ -548,8 +553,8 @@ export function PairingModal({
         {isWaitingState && viewMode === "select-mode" && (
           <ModeSelectView
             intendedRole={intendedRole}
-            onShowCode={() => startLinkCode("host", true)}
-            onEnterCode={() => startLinkCode("code")}
+            onShowCode={() => startLinkCode("host", chosenRole, true)}
+            onEnterCode={() => startLinkCode("code", chosenRole)}
             onShowQr={() => {
               dispatchFlow({ type: "set-flow", flow: "airgap" });
               void startAirgapSender();
@@ -567,7 +572,7 @@ export function PairingModal({
           <HostCodeView
             status={status}
             remainingSecs={remainingSecs}
-            onRegenerate={() => void initHostSession(legacyHost)}
+            onRegenerate={() => void initHostSession(chosenRole, legacyHost)}
             onOtherWays={otherWaysShown ? () => leaveAttempt("select-mode") : undefined}
             nearbyName={nearbyName}
           />

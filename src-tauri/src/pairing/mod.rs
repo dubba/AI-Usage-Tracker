@@ -41,6 +41,25 @@ use tokio::{
 };
 use uuid::Uuid;
 
+/// What a device's user chose to do in a pairing: send its accounts, or receive some.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairingRole {
+    Send,
+    Receive,
+}
+
+impl PairingRole {
+    /// The page's `"send"` or `"receive"`. The error is a fixed sentence: the value comes from the
+    /// page and is unbounded.
+    pub fn parse(role: &str) -> Result<Self, String> {
+        match role {
+            "send" => Ok(Self::Send),
+            "receive" => Ok(Self::Receive),
+            _ => Err("Invalid role. Expected 'send' or 'receive'.".to_string()),
+        }
+    }
+}
+
 const INTERRUPTED: &str =
     "Pairing session was interrupted. Please try starting the transfer again.";
 
@@ -289,10 +308,7 @@ impl PairingSessionManager {
     }
 
     pub async fn select_role(&self, role: &str) -> Result<(), String> {
-        if role != "send" && role != "receive" {
-            // A fixed sentence: the value comes from the page and is unbounded.
-            return Err("Invalid role. Expected 'send' or 'receive'.".to_string());
-        }
+        PairingRole::parse(role)?;
         let mut active = self.active.write().await;
         let Some(session) = active.as_mut() else {
             return Err("No active pairing session".into());
@@ -406,12 +422,14 @@ impl PairingSessionManager {
     /// Starts hosting: shows a link code and waits for the device that types it, on the network
     /// or (a link code only) in a transfer file. `accept_settings` is this device's "Also Sync
     /// Settings and Layout" choice, used if it turns out to be the receiver. `legacy_code` shows
-    /// six digits instead, for a device with an older version: Wi-Fi only.
+    /// six digits instead, for a device with an older version: Wi-Fi only. `role` is what this
+    /// device's user chose; a joiner that wants the same is refused.
     pub async fn start_host(
         &self,
         state: Arc<AppState>,
         accept_settings: bool,
         legacy_code: bool,
+        role: PairingRole,
     ) -> Result<PairingHostInit, String> {
         self.cancel().await;
         // Reset per-transfer flags for the new session, so one transfer's
@@ -551,6 +569,7 @@ impl PairingSessionManager {
                     listener,
                     code: join_code,
                     session_nonce,
+                    role,
                 },
                 SessionChannels {
                     status_tx,

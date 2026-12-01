@@ -224,7 +224,7 @@ describe("choosing a role and a way to connect", () => {
     render();
     await press("Receive on this device");
     expect(title()).toBe("Show Link Code");
-    expect(api.startHost).toHaveBeenCalledWith(true, false);
+    expect(api.startHost).toHaveBeenCalledWith(true, false, "receive");
     expect(text()).toContain("To enter this code, go to Settings → Sync Devices → Send Accounts on the other device.");
     expect(button("Back").classList.contains("button-tertiary")).toBe(true);
   });
@@ -264,7 +264,7 @@ describe("choosing a role and a way to connect", () => {
     await press("Other ways to connect");
     await press("Show Link Code");
     expect(title()).toBe("Show Link Code");
-    expect(api.startHost).toHaveBeenCalledWith(true, true);
+    expect(api.startHost).toHaveBeenCalledWith(true, true, "send");
   });
 
   it("hides Other ways to connect on both code screens until Settings shows it", async () => {
@@ -922,7 +922,7 @@ describe("transfer by file", () => {
     await press("Receive on this device");
     await press("Other ways to connect");
     await press("Show Link Code");
-    expect(api.startHost).toHaveBeenLastCalledWith(true, true);
+    expect(api.startHost).toHaveBeenLastCalledWith(true, true, "receive");
     expect(text()).toContain("Waiting for the other device to connect…");
     expect(text()).not.toContain("Use AirDrop");
     expect(api.watchForFile).toHaveBeenCalledTimes(1);
@@ -1456,6 +1456,7 @@ describe("sending once connected", () => {
   it("sends by itself, with what is being sent and no code to compare", async () => {
     render();
     await settle();
+    await press("Send from this device");
     await emit(CONFIRM("sender"));
     expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
     expect(title()).toBe("Sending");
@@ -1465,9 +1466,25 @@ describe("sending once connected", () => {
     expect(document.querySelector(".pairing-sas-badge")).toBeNull();
   });
 
+  it("sends nothing by itself on a device that chose Receive, even if told it is the sender", async () => {
+    render();
+    await press("Receive on this device");
+    await emit({ status: "peerConnected", data: { sessionId: "s1" } } as PairingStatus);
+    await emit(CONFIRM("sender"));
+    expect(api.confirmTransfer).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing by itself when no role was chosen", async () => {
+    render();
+    await settle();
+    await emit(CONFIRM("sender"));
+    expect(api.confirmTransfer).not.toHaveBeenCalled();
+  });
+
   it("sends only once for a session, however often the status repeats", async () => {
     render();
     await settle();
+    await press("Send from this device");
     await emit(CONFIRM("sender"));
     await emit(CONFIRM("sender"));
     expect(api.confirmTransfer).toHaveBeenCalledTimes(1);
@@ -1510,6 +1527,7 @@ describe("sending once connected", () => {
   it("says one account in the singular", async () => {
     render();
     await settle();
+    await press("Send from this device");
     await emit(CONFIRM("sender", { accountCount: 1 }));
     expect(text()).toContain("Sending 1 account…");
     expect(text()).not.toContain("1 accounts");
@@ -1518,6 +1536,7 @@ describe("sending once connected", () => {
   it("reads the same details from a snake_case payload", async () => {
     render();
     await settle();
+    await press("Send from this device");
     await emit({
       status: "confirmTransfer",
       data: { session_id: "s9", role: "sender", account_count: 5 },
@@ -1529,6 +1548,7 @@ describe("sending once connected", () => {
   it("sends the settings and layout by default", async () => {
     render();
     await settle();
+    await press("Send from this device");
     await emit(CONFIRM("sender"));
     expect(api.setIncludeSettings).toHaveBeenCalledWith(true);
     expect(api.setPendingUiState).toHaveBeenCalledWith({ marker: true });
@@ -1540,6 +1560,7 @@ describe("sending once connected", () => {
     const toggle = document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!;
     click(toggle);
     await settle();
+    await press("Send from this device");
     await emit(CONFIRM("sender"));
     expect(api.setIncludeSettings).toHaveBeenCalledWith(false);
     expect(api.clearPendingUiState).toHaveBeenCalled();
@@ -1551,6 +1572,7 @@ describe("sending once connected", () => {
     api.setIncludeSettings.mockRejectedValue(new Error("nope"));
     render();
     await settle();
+    await press("Send from this device");
     await emit(CONFIRM("sender"));
     expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
   });
@@ -1559,6 +1581,7 @@ describe("sending once connected", () => {
     api.confirmTransfer.mockRejectedValue(new Error("link dropped"));
     render();
     await settle();
+    await press("Send from this device");
     await emit(CONFIRM("sender"));
     expect(text()).toContain("link dropped");
     expect(button("Send").disabled).toBe(false);
@@ -1571,7 +1594,7 @@ describe("accepting the other device's settings", () => {
   it("tells the backend this device's choice when it shows a link code", async () => {
     render();
     await press("Receive on this device");
-    expect(api.startHost).toHaveBeenLastCalledWith(true, false);
+    expect(api.startHost).toHaveBeenLastCalledWith(true, false, "receive");
   });
 
   it("passes an unticked choice when it shows or enters a code", async () => {
@@ -1579,7 +1602,7 @@ describe("accepting the other device's settings", () => {
     click(document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!);
     await settle();
     await press("Receive on this device");
-    expect(api.startHost).toHaveBeenLastCalledWith(false, false);
+    expect(api.startHost).toHaveBeenLastCalledWith(false, false, "receive");
   });
 });
 

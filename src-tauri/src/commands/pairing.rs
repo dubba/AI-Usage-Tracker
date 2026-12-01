@@ -9,12 +9,14 @@ pub async fn pairing_start_host(
     state: State<'_, Arc<AppState>>,
     accept_settings: bool,
     legacy_code: bool,
+    role: String,
 ) -> CommandResult<crate::pairing::PairingHostInit> {
+    let role = pairing::PairingRole::parse(&role)?;
     crate::platform::capture_protection::release(&app);
     crate::platform::lan_binding::prepare_pairing_network().await;
     state
         .pairing
-        .start_host(state.inner().clone(), accept_settings, legacy_code)
+        .start_host(state.inner().clone(), accept_settings, legacy_code, role)
         .await
         .map_err(Into::into)
 }

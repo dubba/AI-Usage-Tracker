@@ -4,7 +4,7 @@
 use super::{
     send_abort, transfer::run_authenticated_transfer, AuthenticatedPeer, ClientEvent,
     SessionChannels, BAD_ADDRESS, CONNECTION_REJECTED, CONNECT_TIMEOUT_SECS, MAX_HOSTS_TRIED,
-    NO_DEVICE, ROLE_SELECTION_CANCELED, SOCKET_TIMEOUT_SECS, WRONG_CODE,
+    NO_DEVICE, ROLES_DISAGREE, ROLE_SELECTION_CANCELED, SOCKET_TIMEOUT_SECS, WRONG_CODE,
 };
 use crate::{
     pairing::{
@@ -356,6 +356,11 @@ async fn await_role_choice(
 /// The outcome of waiting for one frame: the frame, a read error, or a timeout.
 type TimedFrame = Result<Result<(u8, Vec<u8>), String>, tokio::time::error::Elapsed>;
 
+/// The host refused this device's role: its own user chose the same one.
+fn is_role_conflict((msg_type, payload): &(u8, Vec<u8>)) -> bool {
+    *msg_type == MSG_ABORT && payload.as_slice() == AbortReason::RoleConflict.payload()
+}
+
 /// Accepts the host's reply to "this device sends".
 fn check_role_select_ack(resp: TimedFrame) -> Result<(), String> {
     match resp {
@@ -366,6 +371,7 @@ fn check_role_select_ack(resp: TimedFrame) -> Result<(), String> {
                 Ok(())
             }
         }
+        Ok(Ok(frame)) if is_role_conflict(&frame) => Err(ROLES_DISAGREE.into()),
         Ok(Ok((msg_type, _))) => Err(format!(
             "Unexpected message type 0x{msg_type:02X} after role select"
         )),
@@ -376,8 +382,11 @@ fn check_role_select_ack(resp: TimedFrame) -> Result<(), String> {
 
 /// The host's account count from its reply to "this device receives".
 fn parse_host_account_count(resp: TimedFrame) -> Result<usize, String> {
-    let (msg_type, payload) =
-        resp.map_err(|_| "Timed out waiting for host account count".to_string())??;
+    let frame = resp.map_err(|_| "Timed out waiting for host account count".to_string())??;
+    if is_role_conflict(&frame) {
+        return Err(ROLES_DISAGREE.into());
+    }
+    let (msg_type, payload) = frame;
     if msg_type != MSG_ROLE_SELECT_RESP {
         return Err("Expected MSG_ROLE_SELECT_RESP".into());
     }

@@ -41,13 +41,16 @@ export function usePairingSession({
 }) {
   const { request, busy, setBusy, setStatus, setErrorMessage, showError } = context;
 
-  /** Start showing a link code for the other device to type; six digits for an older version when `legacy`. */
-  const initHostSession = async (legacy = false) => {
+  /**
+   * Start showing a link code for the other device to type; six digits for an older version when
+   * `legacy`. `role` is what this device's user chose: the backend refuses a joiner that wants the same.
+   */
+  const initHostSession = async (role: IntendedRole, legacy = false) => {
     const ticket = request.begin();
     setBusy(true);
     setErrorMessage(null);
     try {
-      const init = await pairingApi.startHost(includeSettings, legacy);
+      const init = await pairingApi.startHost(includeSettings, legacy, role);
       if (!request.isLatest(ticket)) return;
       setStatus({
         status: "hostWaiting",
