@@ -119,7 +119,7 @@ winreg = "0.10"
 windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
 # The share panel for transfer files (src/platform/share_sheet/windows.rs). The same versions
 # tauri already pulls in.
-windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Foundation", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Foundation", "Management_Deployment", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-collections = "0.3"
 
 [dev-dependencies]

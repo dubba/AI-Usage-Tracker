@@ -76,6 +76,9 @@ fn report_outcome(window: &tauri::WebviewWindow, outcome: ShareOutcome) {
     ));
 }
 
+#[cfg(any(windows, test))]
+#[path = "share_sheet/quick_share.rs"]
+mod quick_share;
 #[cfg(windows)]
 #[path = "share_sheet/windows.rs"]
 mod windows_share;
@@ -94,10 +97,12 @@ pub async fn share_file(
     };
     let path = path.to_string_lossy().into_owned();
     let open_path = path.clone();
-    let file = tauri::async_runtime::spawn_blocking(move || windows_share::open_file(&open_path))
-        .await
-        .map_err(|error| failed(error.to_string()))?
-        .map_err(|error| failed(error.to_string()))?;
+    let (file, quick_share) = tauri::async_runtime::spawn_blocking(move || {
+        windows_share::open_file(&open_path).map(|file| (file, windows_share::find_quick_share()))
+    })
+    .await
+    .map_err(|error| failed(error.to_string()))?
+    .map_err(|error| failed(error.to_string()))?;
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let target = window.clone();
     let reporter = window.clone();
@@ -105,8 +110,10 @@ pub async fn share_file(
     window
         .run_on_main_thread(move || {
             let on_chosen = move || report_outcome(&reporter, ShareOutcome::Chosen);
-            match windows_share::try_send_with_quick_share(&path) {
-                Ok(true) => {
+            match quick_share
+                .map(|handler| windows_share::send_with_quick_share(handler, &path))
+            {
+                Some(Ok(())) => {
                     crate::pairing::sync_log::note(
                         "file: handed transfer file to Quick Share for Windows",
                     );
@@ -114,12 +121,12 @@ pub async fn share_file(
                     let _ = sender.send(Ok(()));
                     return;
                 }
-                Ok(false) => {
+                None => {
                     crate::pairing::sync_log::note(
-                        "file: Google Quick Share for Windows not found; falling back to Windows Share panel",
+                        "file: Google Quick Share for Windows not found (or not signed by Google); falling back to Windows Share panel",
                     );
                 }
-                Err(error) => {
+                Some(Err(error)) => {
                     crate::diagnostics::warn(&format!(
                         "Quick Share handoff failed, falling back to Windows Share panel: {error}"
                     ));
