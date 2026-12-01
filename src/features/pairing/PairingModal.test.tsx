@@ -810,6 +810,19 @@ describe("transfer by file", () => {
     expect(current()).toContain("Select the other device");
   });
 
+  it("explains when Windows falls back from Google Quick Share to the Windows Share panel", async () => {
+    await sendWithCode();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("aiut-file-share-outcome", { detail: "fallback" }));
+    });
+    const dialog = document.querySelector(".discoverable-dialog");
+    expect(dialog?.textContent).toContain("Quick Share Not Available");
+    expect(dialog?.textContent).toContain("Windows' built-in Nearby sharing only sees other Windows PCs.");
+    await press("Save to a File");
+    expect(api.saveFile).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".discoverable-dialog")).toBeNull();
+  });
+
   it("sends the file again or saves a copy", async () => {
     await sendWithCode();
     await press("Send again");

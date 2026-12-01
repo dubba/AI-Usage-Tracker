@@ -431,9 +431,17 @@ describe("Updates", () => {
     expect(document.querySelector(".settings-updates-subcard-status .status-indicator-dot.amber")).not.toBeNull();
     click(button("View what changed in v1.2.0"));
     expect(onOpenUpdateNotes).toHaveBeenCalledTimes(1);
-    expect(document.querySelector(".button-green")).not.toBeNull();
-    click(document.querySelector(".button-green")!);
+    const updateBtn = button("Update");
+    expect(updateBtn.classList.contains("settings-accent-action")).toBe(true);
+    expect(updateBtn.classList.contains("button-green")).toBe(false);
+    click(updateBtn);
     expect(update.installUpdate).toHaveBeenCalledTimes(1);
+
+    app.rerender(view({ update: updateState({ appUpdate: available("v1.2.0"), updateBusy: "downloading" }) }));
+    const downloadingBtn = button("Downloading…");
+    expect(downloadingBtn.disabled).toBe(true);
+    expect(downloadingBtn.classList.contains("settings-accent-action")).toBe(true);
+    expect(downloadingBtn.classList.contains("button-green")).toBe(false);
   });
 
   it("shows progress while checking and disables the buttons", () => {

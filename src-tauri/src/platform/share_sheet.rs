@@ -41,6 +41,10 @@ pub(crate) enum ShareOutcome {
     /// through is not reported.
     #[cfg_attr(not(windows), allow(dead_code))]
     Chosen,
+    /// Windows: Google Quick Share was unavailable or its COM handoff failed, so the Windows Share
+    /// panel was opened as a fallback (the page explains that Nearby sharing only sees Windows PCs).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Fallback,
     /// The file went out (AirDrop on a Mac or iPhone: the other device accepted it).
     Sent,
     /// Sending did not finish (the other device declined, or the AirDrop window was closed).
@@ -54,6 +58,7 @@ impl ShareOutcome {
     fn name(self) -> &'static str {
         match self {
             Self::Chosen => "chosen",
+            Self::Fallback => "fallback",
             Self::Sent => "sent",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
@@ -75,8 +80,9 @@ fn report_outcome(window: &tauri::WebviewWindow, outcome: ShareOutcome) {
 #[path = "share_sheet/windows.rs"]
 mod windows_share;
 
-/// Shows the share panel for the file at `path`. Returns once the panel is open; the app chosen
-/// in it is reported to the page ([`ShareOutcome::Chosen`]), whether the file went is not.
+/// Sends the file at `path`: if Google Quick Share for Windows is installed, invokes its "Send
+/// with Quick Share" shell command directly (so Android devices are discovered); otherwise opens
+/// the Windows share panel (Nearby Sharing, Mail, …).
 #[cfg(windows)]
 pub async fn share_file(
     window: &tauri::WebviewWindow,
@@ -87,22 +93,47 @@ pub async fn share_file(
         FAILED.to_string()
     };
     let path = path.to_string_lossy().into_owned();
-    let file = tauri::async_runtime::spawn_blocking(move || windows_share::open_file(&path))
+    let open_path = path.clone();
+    let file = tauri::async_runtime::spawn_blocking(move || windows_share::open_file(&open_path))
         .await
         .map_err(|error| failed(error.to_string()))?
         .map_err(|error| failed(error.to_string()))?;
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let target = window.clone();
     let reporter = window.clone();
+    let fallback_reporter = window.clone();
     window
         .run_on_main_thread(move || {
             let on_chosen = move || report_outcome(&reporter, ShareOutcome::Chosen);
+            match windows_share::try_send_with_quick_share(&path) {
+                Ok(true) => {
+                    crate::pairing::sync_log::note(
+                        "file: handed transfer file to Quick Share for Windows",
+                    );
+                    on_chosen();
+                    let _ = sender.send(Ok(()));
+                    return;
+                }
+                Ok(false) => {
+                    crate::pairing::sync_log::note(
+                        "file: Google Quick Share for Windows not found; falling back to Windows Share panel",
+                    );
+                }
+                Err(error) => {
+                    crate::diagnostics::warn(&format!(
+                        "Quick Share handoff failed, falling back to Windows Share panel: {error}"
+                    ));
+                }
+            }
             let shown = target
                 .hwnd()
                 .map_err(|error| error.to_string())
                 .and_then(|hwnd| {
                     windows_share::show(hwnd, &file, on_chosen).map_err(|error| error.to_string())
                 });
+            if shown.is_ok() {
+                report_outcome(&fallback_reporter, ShareOutcome::Fallback);
+            }
             let _ = sender.send(shown);
         })
         .map_err(|error| failed(error.to_string()))?;

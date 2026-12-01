@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased (1 change)
+## Unreleased (3 changes)
+
+### Improved (1)
+
+- In **Settings > Updates**, every state of the update action button (**Update**, **Download Update**, **Downloading…**, **Verifying…**, and **Installing…**) now uses the same accent-outlined dark style as **Check Now** instead of a solid green fill.
+
+### Fixed (1)
+
+- In **Sync Devices**, sending a transfer file from Windows now invokes Google **Quick Share for Windows** directly when installed so Android devices are discovered, and shows a **Quick Share Not Available** prompt with a **Save to a File** option if it falls back to the Windows Share panel.
 
 ### Security (1)
 

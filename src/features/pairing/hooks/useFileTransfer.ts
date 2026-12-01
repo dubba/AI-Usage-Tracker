@@ -14,8 +14,8 @@ export type FileSendState = { made: boolean; notOnNetwork: boolean; handedOff: b
 
 /**
  * The window event the native share menus send (`platform/share_sheet.rs` `SHARE_OUTCOME_EVENT`,
- * Android's `MainActivity.SHARE_OUTCOME_EVENT`). Its `detail` is `"sent"`, `"chosen"`, `"failed"`
- * or `"cancelled"`.
+ * Android's `MainActivity.SHARE_OUTCOME_EVENT`). Its `detail` is `"sent"`, `"chosen"`, `"fallback"`,
+ * `"failed"` or `"cancelled"`.
  */
 export const SHARE_OUTCOME_EVENT = "aiut-file-share-outcome";
 
@@ -48,6 +48,8 @@ export function useFileTransfer({
   const [canShare, setCanShare] = useState(false);
   /** A file opened and counted, waiting for the receiving user to agree to add its accounts. */
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
+  /** Windows fell back to the built-in Share panel because Google Quick Share wasn't available. */
+  const [quickShareFallback, setQuickShareFallback] = useState(false);
   /** The code the last file was made for, to make it again after a failure. */
   const codeRef = useRef("");
 
@@ -94,6 +96,10 @@ export function useFileTransfer({
     if (!sending) return;
     const onOutcome = (event: Event) => {
       const outcome = (event as CustomEvent<unknown>).detail;
+      if (outcome === "fallback") {
+        setQuickShareFallback(true);
+        return;
+      }
       const handedOff = outcome === "sent" || outcome === "chosen";
       if (!handedOff && outcome !== "failed" && outcome !== "cancelled") return;
       setSendState((current) => (current ? { ...current, handedOff } : current));
@@ -104,6 +110,7 @@ export function useFileTransfer({
 
   /** Opens the share menu; the other device is current again until it reports where the file went. */
   const share = () => {
+    setQuickShareFallback(false);
     setSendState((current) => (current ? { ...current, handedOff: false } : current));
     return step("Couldn't open the share menu", () => pairingApi.shareFile(), () => {});
   };
@@ -150,12 +157,15 @@ export function useFileTransfer({
     sendState,
     preview,
     canShare,
+    quickShareFallback,
+    dismissQuickShareFallback: () => setQuickShareFallback(false),
     /**
      * Sender: make the file for `code` and send it, which also stops looking for the other device
      * on the network. `notOnNetwork` when the Wi-Fi search had already found no one.
      */
     send: (code: string, notOnNetwork = false) => {
       codeRef.current = code;
+      setQuickShareFallback(false);
       setSendState({ made: false, notOnNetwork, handedOff: false });
       showView("file-send");
       afterViewChange(() => void makeFile());
@@ -187,6 +197,7 @@ export function useFileTransfer({
       setSendState(null);
       setPreview(null);
       setAwaitingConfirm(false);
+      setQuickShareFallback(false);
       setCanShare(false);
       codeRef.current = "";
     },

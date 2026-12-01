@@ -836,6 +836,42 @@ export function PairingModal({
       }}
       onCancel={() => setReceiveVisibilityAsked(true)}
     />
+    <ConfirmDialog
+      open={open && fileTransfer.quickShareFallback}
+      kicker="Sync devices"
+      className="discoverable-dialog"
+      title="Quick Share Not Available"
+      richBody
+      body={
+        <>
+          <p>
+            Couldn&apos;t open <strong>Google Quick Share</strong> for Windows, so the{" "}
+            <strong>Windows Share</strong> panel was opened instead.
+          </p>
+          <p>
+            Windows&apos; built-in Nearby sharing only sees other Windows PCs. To send to an Android
+            phone, install <strong>Quick Share for Windows</strong> or save the file and drag it
+            into Quick Share.
+          </p>
+        </>
+      }
+      note="You can still use the Windows Share panel for another Windows PC, or save the file below."
+      noteTone="inline"
+      noteIcon={
+        <span className="discoverable-note-icon" aria-hidden="true">
+          <NearbyShareIcon />
+        </span>
+      }
+      splitActions
+      cancelLabel="Close"
+      confirmLabel="Save to a File"
+      confirmDanger={false}
+      onConfirm={() => {
+        fileTransfer.dismissQuickShareFallback();
+        fileTransfer.save();
+      }}
+      onCancel={fileTransfer.dismissQuickShareFallback}
+    />
     </>
   );
 }

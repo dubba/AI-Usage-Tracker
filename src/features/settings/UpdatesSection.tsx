@@ -74,7 +74,7 @@ export function UpdatesSection({
             {update?.available ? (
               <button
                 type="button"
-                className="button settings-update-action button-green"
+                className="button ghost settings-accent-action settings-update-action"
                 disabled={updateBusy !== null}
                 onClick={() => void installUpdate()}
               >
