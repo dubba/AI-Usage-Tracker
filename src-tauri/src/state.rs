@@ -584,9 +584,25 @@ impl AppState {
         Ok(())
     }
 
+    /// Forgets the transfer file this device made, and deletes it from `dir` (its cache folder) or,
+    /// without one, from where it was written. A failure is logged: the file is encrypted, and it
+    /// is tried again at the next start.
+    pub(crate) fn discard_outgoing_file(&self, dir: Option<&Path>) {
+        let written = self.pairing_file_outgoing.lock().take();
+        let Some(dir) = dir.or_else(|| written.as_deref().and_then(Path::parent)) else {
+            return;
+        };
+        if let Err(error) = crate::pairing::outgoing_file::remove(dir) {
+            crate::diagnostics::warn(&format!(
+                "Deleting a transfer file failed: {}",
+                crate::diagnostics::command_error(error)
+            ));
+        }
+    }
+
     /// Removes every account with its saved sign-in, then what is left over: bucket groups, the
-    /// account order, alert settings, the usage history, the deleted-account list, and all
-    /// settings. Accounts go one at a time through `remove_account`, so a failure part-way leaves
+    /// account order, alert settings, the usage history, the deleted-account list, the transfer
+    /// file, the account backup, files set aside as unreadable, the log, and all settings. Accounts go one at a time through `remove_account`, so a failure part-way leaves
     /// the rest of the data as it was and can simply be tried again.
     pub async fn delete_all_local_data(&self) -> Result<(), String> {
         for account in self.store.list() {
@@ -597,6 +613,21 @@ impl AppState {
         self.alerts.clear()?;
         self.buckets.clear()?;
         self.history.clear()?;
+        // A pairing under way, and the sign-ins it holds in memory or in its transfer file.
+        self.pairing.cancel().await;
+        self.pairing_options.write().reset();
+        *self.pairing_file_received.lock() = None;
+        *self.pairing_incoming.lock() = None;
+        *self.airgap_import_ticket.lock() = None;
+        let outgoing = self
+            .app_handle
+            .read()
+            .as_ref()
+            .and_then(crate::pairing::outgoing_file::dir);
+        self.discard_outgoing_file(outgoing.as_deref());
+        // What the accounts were in: the backup, files set aside as unreadable, and the log.
+        self.store.remove_leftovers()?;
+        crate::diagnostics::clear_log()?;
         self.settings.reset()?;
         #[cfg(target_os = "ios")]
         if let Some(app) = self.app_handle.read().clone() {

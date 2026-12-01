@@ -85,6 +85,36 @@ impl AccountStore {
         Ok(())
     }
 
+    /// Like `commit_snapshot`, for a snapshot the user took something out of: the backup gets it
+    /// too, so what was taken out is not kept there.
+    fn commit_erased(&self, snapshot: &[Account], version: u64) -> Result<(), StoreError> {
+        let mut written = self.written_version.lock();
+        if version <= *written {
+            return Ok(());
+        }
+        write_account_file_and_backup(&self.data_dir, snapshot)?;
+        *written = version;
+        Ok(())
+    }
+
+    /// Deletes what is left of earlier account data: the backup, and every metadata file that was
+    /// set aside as unreadable (`state::quarantine_metadata_file`). Tries them all.
+    pub fn remove_leftovers(&self) -> Result<(), String> {
+        let failed = |error: std::io::Error| format!("Unable to delete old account data: {error}");
+        let mut failure = None;
+        for entry in fs::read_dir(&self.data_dir).map_err(failed)?.flatten() {
+            let name = entry.file_name();
+            let is_leftover = name.to_str().is_some_and(is_leftover_file)
+                && entry.file_type().is_ok_and(|kind| !kind.is_dir());
+            if is_leftover {
+                if let Err(error) = fs::remove_file(entry.path()) {
+                    failure = Some(failed(error));
+                }
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+
     fn next_version(&self) -> u64 {
         self.version.fetch_add(1, Ordering::SeqCst) + 1
     }
@@ -158,7 +188,7 @@ impl AccountStore {
             .filter_map(|account| account.last_usage.take())
             .count();
         let version = self.next_version();
-        self.commit_snapshot(&next, version)?;
+        self.commit_erased(&next, version)?;
         *accounts = next;
         Ok(cleared)
     }
@@ -251,7 +281,7 @@ impl AccountStore {
         // Removal writes first and only then changes memory, so a failed write
         // leaves the account in place. It is rare, so it keeps the lock.
         let version = self.next_version();
-        self.commit_snapshot(&remaining, version)?;
+        self.commit_erased(&remaining, version)?;
         *accounts = remaining;
         Ok(())
     }
@@ -462,13 +492,49 @@ pub(crate) fn read_account_file(data_dir: &Path) -> Result<Vec<Account>, StoreEr
     Ok(accounts)
 }
 
-pub(crate) fn write_account_file(data_dir: &Path, accounts: &[Account]) -> Result<(), StoreError> {
+fn account_payload(accounts: &[Account]) -> Result<Vec<u8>, StoreError> {
     let file = AccountFile {
         version: 2,
         accounts: accounts.to_vec(),
     };
-    let payload =
-        serde_json::to_vec_pretty(&file).map_err(|error| StoreError::Invalid(error.to_string()))?;
+    serde_json::to_vec_pretty(&file).map_err(|error| StoreError::Invalid(error.to_string()))
+}
+
+/// Writes `accounts` as both the accounts file and its backup. The backup goes first: if either
+/// write fails, the accounts file still holds everything and the whole thing can be tried again.
+fn write_account_file_and_backup(data_dir: &Path, accounts: &[Account]) -> Result<(), StoreError> {
+    let payload = account_payload(accounts)?;
+    let backup = data_dir.join("accounts.json.bak");
+    // Left by a backup that was interrupted halfway; it is a copy of an earlier version too.
+    let _ = fs::remove_file(backup.with_extension("bak.tmp"));
+    atomic_write_private(&backup, &payload).map_err(StoreError::Io)?;
+    atomic_write_private(&account_path(data_dir), &payload).map_err(StoreError::Io)
+}
+
+/// The backup (or a half-made one), or a metadata file `state::quarantine_metadata_file` set
+/// aside: `<file>.json.invalid` or `<file>.json.invalid-<n>`.
+fn is_leftover_file(name: &str) -> bool {
+    if matches!(name, "accounts.json.bak" | "accounts.json.bak.tmp") {
+        return true;
+    }
+    let Some((file, suffix)) = name.split_once(".json.invalid") else {
+        return false;
+    };
+    let known = [
+        "accounts",
+        "account-order",
+        "usage-alerts",
+        "account-buckets",
+        "app-settings",
+    ];
+    let numbered = suffix
+        .strip_prefix('-')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    known.contains(&file) && (suffix.is_empty() || numbered)
+}
+
+pub(crate) fn write_account_file(data_dir: &Path, accounts: &[Account]) -> Result<(), StoreError> {
+    let payload = account_payload(accounts)?;
     let path = account_path(data_dir);
     if path.exists() {
         let existing = fs::read(&path).map_err(|error| StoreError::Io(error.to_string()))?;

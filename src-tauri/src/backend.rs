@@ -29,6 +29,8 @@ pub(crate) fn initialize_backend(app: &AppHandle) -> Result<(), startup::Startup
         startup::StartupIssue::new("Couldn't find the app data folder", error, None)
     })?;
     let state = shared_state(&data_dir)?;
+    // A transfer file from an earlier run: its code is gone, so nothing can open it any more.
+    state.discard_outgoing_file(crate::pairing::outgoing_file::dir(app).as_deref());
     state.set_app_handle(app.clone());
     *GLOBAL_APP_HANDLE.lock() = Some(app.clone());
     app.manage(state.clone());

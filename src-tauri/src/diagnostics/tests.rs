@@ -162,6 +162,18 @@ fn log_lines_are_single_line_redacted_and_bounded() {
 }
 
 #[test]
+fn clearing_the_log_deletes_both_files_and_is_fine_without_them() {
+    let dir = tempfile::tempdir().unwrap();
+    for index in 0..6 {
+        append_line(dir.path(), &format!("line {index}"), 30);
+    }
+    assert!(!recent_lines(dir.path(), 10).is_empty());
+    clear_log_in(dir.path()).unwrap();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    clear_log_in(dir.path()).unwrap();
+}
+
+#[test]
 fn the_log_rotates_and_recent_lines_span_both_files() {
     let dir = tempdir().unwrap();
     for index in 0..10 {

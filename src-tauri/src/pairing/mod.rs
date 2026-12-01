@@ -3,6 +3,7 @@ pub mod crypto;
 pub mod discovery;
 pub mod file_transfer;
 pub mod incoming_files;
+pub mod outgoing_file;
 // Bonjour discovery for Apple platforms (iOS and macOS).
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub mod dnssd;

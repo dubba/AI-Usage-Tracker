@@ -64,6 +64,113 @@ fn account_metadata_files_are_owner_only() {
 }
 
 #[test]
+fn a_removed_account_is_not_kept_in_the_backup() {
+    let dir = tempdir().unwrap();
+    let store = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    for id in ["kept", "gone"] {
+        let account = Account {
+            id: id.into(),
+            label: format!("label-{id}"),
+            email: Some(format!("{id}@example.com")),
+            ..Account::for_test()
+        };
+        store.upsert(account).unwrap();
+    }
+    store.upsert(store.get("gone").unwrap()).unwrap();
+    fs::write(dir.path().join("accounts.json.bak.tmp"), b"gone").unwrap();
+
+    store.remove_after_secret_result("gone", Ok(())).unwrap();
+
+    let primary = fs::read_to_string(dir.path().join("accounts.json")).unwrap();
+    let backup = fs::read_to_string(dir.path().join("accounts.json.bak")).unwrap();
+    assert!(!primary.contains("gone") && !backup.contains("gone"));
+    assert!(backup.contains("kept@example.com"));
+    assert!(!dir.path().join("accounts.json.bak.tmp").exists());
+
+    // A corrupt accounts file falls back to the backup, which must not bring it back.
+    fs::remove_file(dir.path().join("accounts.json")).unwrap();
+    let recovered = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    let ids: Vec<_> = recovered.list().into_iter().map(|a| a.id).collect();
+    assert_eq!(ids, ["kept"]);
+}
+
+#[test]
+fn a_removal_that_cannot_update_the_backup_leaves_the_account_to_try_again() {
+    let dir = tempdir().unwrap();
+    let store = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    let account = Account {
+        id: "stays".into(),
+        ..Account::for_test()
+    };
+    store.upsert(account).unwrap();
+    // A folder in the backup's place cannot be replaced by a file.
+    let backup = dir.path().join("accounts.json.bak");
+    let _ = fs::remove_file(&backup);
+    fs::create_dir_all(backup.join("in-the-way")).unwrap();
+
+    assert!(store.remove_after_secret_result("stays", Ok(())).is_err());
+    assert!(store.get("stays").is_some());
+    let primary = fs::read_to_string(dir.path().join("accounts.json")).unwrap();
+    assert!(primary.contains("stays"));
+
+    fs::remove_dir_all(&backup).unwrap();
+    store.remove_after_secret_result("stays", Ok(())).unwrap();
+    assert!(store.get("stays").is_none());
+}
+
+#[test]
+fn cleared_usage_is_not_kept_in_the_backup() {
+    let dir = tempdir().unwrap();
+    let store = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    let account = Account {
+        id: "a".into(),
+        last_usage: Some(UsageSnapshot {
+            source: "marker-source".into(),
+            ..UsageSnapshot::for_test()
+        }),
+        ..Account::for_test()
+    };
+    store.upsert(account).unwrap();
+    store.clear_cached_usage().unwrap();
+    let backup = fs::read_to_string(dir.path().join("accounts.json.bak")).unwrap();
+    assert!(!backup.contains("marker-source"));
+}
+
+#[test]
+fn leftovers_are_the_backup_and_files_set_aside_and_nothing_else() {
+    let dir = tempdir().unwrap();
+    let store = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    let gone = [
+        "accounts.json.bak",
+        "accounts.json.bak.tmp",
+        "accounts.json.invalid",
+        "accounts.json.invalid-12",
+        "app-settings.json.invalid",
+    ];
+    let kept = [
+        "accounts.json",
+        "app-settings.json",
+        "deleted-accounts.json",
+        ".installation_receipt",
+        "accounts.json.invalid-x",
+        "other.json.invalid",
+        "accounts.json.invalid.txt",
+    ];
+    for name in gone.iter().chain(&kept) {
+        fs::write(dir.path().join(name), b"x").unwrap();
+    }
+    fs::create_dir(dir.path().join("usage-alerts.json.invalid")).unwrap();
+    store.remove_leftovers().unwrap();
+    for name in gone {
+        assert!(!dir.path().join(name).exists(), "{name}");
+    }
+    for name in kept {
+        assert!(dir.path().join(name).exists(), "{name}");
+    }
+    assert!(dir.path().join("usage-alerts.json.invalid").is_dir());
+}
+
+#[test]
 fn backup_holds_the_previous_version_and_identical_writes_are_skipped() {
     let dir = tempdir().unwrap();
     let store = AccountStore::load(dir.path().to_path_buf()).unwrap();

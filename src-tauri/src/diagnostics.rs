@@ -82,6 +82,24 @@ fn append_line(dir: &Path, line: &str, max_bytes: u64) {
     }
 }
 
+/// Deletes the log files. Later messages start a new one.
+pub fn clear_log() -> Result<(), String> {
+    LOG_DIR.get().map_or(Ok(()), |dir| clear_log_in(dir))
+}
+
+fn clear_log_in(dir: &Path) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock();
+    for name in [LOG_FILE, ROTATED_LOG_FILE] {
+        match fs::remove_file(dir.join(name)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("Unable to delete the app log: {error}"))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The last `count` log lines, oldest first, across the rotated file and the
 /// current one.
 fn recent_lines(dir: &Path, count: usize) -> Vec<String> {

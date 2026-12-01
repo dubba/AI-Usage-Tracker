@@ -243,7 +243,7 @@ pub async fn pairing_import_airgap(
 
 /// The transfer file's extension.
 const TRANSFER_FILE_EXTENSION: &str = "aiutpair";
-const TRANSFER_FILE_NAME: &str = "AI Usage Tracker accounts.aiutpair";
+use pairing::outgoing_file::FILE_NAME as TRANSFER_FILE_NAME;
 const FILE_READ_FAILED: &str = "Couldn't read that file. Choose it again.";
 const FILE_SAVE_FAILED: &str = "Couldn't save the file. Choose another place and try again.";
 const NOTHING_TO_SEND: &str = "There's no transfer file to send. Start again.";
@@ -374,20 +374,19 @@ fn read_capped(path: &std::path::Path, max_len: usize) -> CommandResult<Vec<u8>>
 
 /// Puts `bytes` in the app's cache folder as the file to share or save next, replacing the last
 /// one. Returns whether this platform has a share menu (otherwise the page offers Save only).
-async fn keep_outgoing(app: &AppHandle, state: &AppState, bytes: Vec<u8>) -> CommandResult<bool> {
-    use tauri::Manager;
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|_| file_error(FILE_SAVE_FAILED))?
-        .join("transfer-files");
-    let path = dir.join(TRANSFER_FILE_NAME);
+async fn keep_outgoing(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    bytes: Vec<u8>,
+) -> CommandResult<bool> {
+    use pairing::outgoing_file;
+    let dir = outgoing_file::dir(app).ok_or_else(|| file_error(FILE_SAVE_FAILED))?;
     let fingerprint = sync_log::file_fingerprint(&bytes);
+    let number = outgoing_file::next_number();
+    let write_dir = dir.clone();
     let written = tauri::async_runtime::spawn_blocking(move || {
         // Only the newest file is kept.
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(&path, bytes).map(|()| path)
+        outgoing_file::write(&write_dir, &bytes)
     })
     .await
     .map_err(|_| file_error(FILE_SAVE_FAILED))?
@@ -399,6 +398,13 @@ async fn keep_outgoing(app: &AppHandle, state: &AppState, bytes: Vec<u8>) -> Com
         file_error(FILE_SAVE_FAILED)
     })?;
     *state.pairing_file_outgoing.lock() = Some(written);
+    let shared = state.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(outgoing_file::KEPT_FOR).await;
+        if outgoing_file::is_latest(number) {
+            shared.discard_outgoing_file(Some(&dir));
+        }
+    });
     sync_log::note(&format!(
         "file: made the transfer file ({fingerprint}), ready to share or save"
     ));

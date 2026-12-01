@@ -290,8 +290,28 @@ async fn delete_all_local_data_removes_accounts_groups_alerts_and_settings() {
         .unwrap();
     state.settings.set_account_refresh_minutes(45).unwrap();
     state.settings.set_include_beta_updates(true).unwrap();
+    fs::write(
+        directory.path().join("accounts.json.invalid"),
+        b"state-wipe-one",
+    )
+    .unwrap();
+    let outgoing = directory.path().join("cache").join("transfer-files");
+    let transfer = crate::pairing::outgoing_file::write(&outgoing, b"sealed").unwrap();
+    *state.pairing_file_outgoing.lock() = Some(transfer.clone());
 
     state.delete_all_local_data().await.unwrap();
+
+    // Nothing of the accounts is left in any file here.
+    assert!(!transfer.exists());
+    assert!(state.pairing_file_outgoing.lock().is_none());
+    for entry in fs::read_dir(directory.path()).unwrap().flatten() {
+        if entry.file_type().unwrap().is_file() {
+            let text = fs::read_to_string(entry.path()).unwrap();
+            for id in ids {
+                assert!(!text.contains(id), "{:?} still names {id}", entry.path());
+            }
+        }
+    }
 
     assert!(state.store.list().is_empty());
     assert!(state.store.tombstones().is_empty());
