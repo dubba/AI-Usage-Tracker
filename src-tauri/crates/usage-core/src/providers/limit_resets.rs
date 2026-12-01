@@ -6,6 +6,7 @@ use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
 use serde_json::Value;
 
 pub const MAX_GRANTS: usize = 8;
+const MAX_REMAINING: u32 = MAX_GRANTS as u32;
 const MAX_GRANT_ID_CHARS: usize = 128;
 const MAX_LABEL_CHARS: usize = 80;
 const MAX_DETAIL_CHARS: usize = 160;
@@ -142,6 +143,7 @@ pub fn sanitize_stored(grants: &mut Vec<LimitReset>) {
             first
         });
         grant.clears.truncate(MAX_CLEARS);
+        grant.remaining = grant.remaining.clamp(1, MAX_REMAINING);
         true
     });
     sort_and_cap(grants);
@@ -169,6 +171,7 @@ pub fn from_grok_tokens(
             detail: DETAIL_WEEK.to_string(),
             expires_at,
             clears: vec![ResetTarget::Weekly],
+            remaining: 1,
         });
     }
     let mut grants = finish(grants);
@@ -204,7 +207,8 @@ fn claude_grant(value: &Value, now: DateTime<Utc>) -> Option<LimitReset> {
     // A grant that is not usable right now (paused, or a cooldown after the last
     // reset) is still the user's, so it stays listed, read-only, until it is spent
     // or its window ends. Dropping it made the next one vanish after a redeem.
-    if !count_available(value.get("resets_left")) || !window_open(value, now, false) {
+    let remaining = remaining_count(value.get("resets_left"))?;
+    if !window_open(value, now, false) {
         return None;
     }
     let usable_now =
@@ -228,6 +232,7 @@ fn claude_grant(value: &Value, now: DateTime<Utc>) -> Option<LimitReset> {
         expires_at: expiry_text(value.get("ends_at"), now),
         usable: usable_now,
         clears: targets,
+        remaining,
     })
 }
 
@@ -258,14 +263,17 @@ fn chatgpt_grant(value: &Value, now: DateTime<Utc>) -> Option<LimitReset> {
         expires_at: expiry_text(value.get("expires_at"), now),
         usable: true,
         clears,
+        remaining: 1,
     })
 }
 
-/// `resets_left` may be absent. Zero or a non-number means the grant is spent.
-fn count_available(value: Option<&Value>) -> bool {
+/// `resets_left` may be absent (meaning 1). Zero or a non-number means the grant is spent.
+fn remaining_count(value: Option<&Value>) -> Option<u32> {
     match value {
-        None => true,
-        Some(value) => json_count(value).is_some_and(|count| count > 0),
+        None => Some(1),
+        Some(value) => json_count(value)
+            .filter(|&count| count > 0)
+            .map(|count| count.min(u64::from(MAX_REMAINING)) as u32),
     }
 }
 
@@ -485,6 +493,21 @@ mod tests {
             grants[0].expires_at.as_deref(),
             Some("2026-12-10T16:00:00Z")
         );
+        assert_eq!(grants[0].remaining, 1);
+    }
+
+    #[test]
+    fn claude_preserves_resets_left_and_caps_large_counts() {
+        let block = serde_json::json!({
+            "grants": [
+                {"id": "two-left", "label": "Free limit reset", "resets_left": 2, "ends_at": "2026-12-15T16:00:00Z"},
+                {"id": "huge", "label": "Free limit reset", "resets_left": 500, "ends_at": "2026-12-16T16:00:00Z"}
+            ]
+        });
+        let grants = from_cedar_ember(Some(&block), now());
+        assert_eq!(grants.len(), 2);
+        assert_eq!(grants[0].remaining, 2);
+        assert_eq!(grants[1].remaining, MAX_REMAINING);
     }
 
     #[test]
@@ -688,6 +711,7 @@ mod tests {
                 expires_at: None,
                 usable: true,
                 clears: Vec::new(),
+                remaining: 1,
             },
             LimitReset {
                 id: "a".repeat(200),
@@ -696,6 +720,7 @@ mod tests {
                 expires_at: None,
                 usable: true,
                 clears: Vec::new(),
+                remaining: 1,
             },
             LimitReset {
                 id: "ok".into(),
@@ -704,6 +729,7 @@ mod tests {
                 expires_at: Some("2026-12-10T00:00:00Z\nbearer".into()),
                 usable: true,
                 clears: Vec::new(),
+                remaining: 99,
             },
             LimitReset {
                 id: "marks".into(),
@@ -712,6 +738,7 @@ mod tests {
                 expires_at: None,
                 usable: true,
                 clears: Vec::new(),
+                remaining: 1,
             },
         ];
         for index in 0..10 {
@@ -722,11 +749,15 @@ mod tests {
                 expires_at: None,
                 usable: true,
                 clears: Vec::new(),
+                remaining: 0,
             });
         }
         sanitize_stored(&mut grants);
         assert!(grants.len() <= MAX_GRANTS);
         assert!(grants.iter().all(|grant| is_valid_grant_id(&grant.id)));
+        assert!(grants
+            .iter()
+            .all(|grant| grant.remaining >= 1 && grant.remaining <= MAX_REMAINING));
         assert!(grants
             .iter()
             .all(|grant| grant.label.chars().count() <= MAX_LABEL_CHARS));

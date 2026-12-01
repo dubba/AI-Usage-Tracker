@@ -2636,6 +2636,7 @@ fn full_sync_payload() -> super::payload::SyncPayload {
                         expires_at: None,
                         usable: true,
                         clears: vec![ResetTarget::FiveHour],
+                        remaining: 2,
                     }],
                     ..UsageSnapshot::for_test()
                 }),
@@ -2755,6 +2756,7 @@ fn payload_from_an_older_peer_without_newer_fields_parses() {
     let reset = usage["limitResets"][0].as_object_mut().unwrap();
     reset.remove("usable");
     reset.remove("clears");
+    reset.remove("remaining");
     let mut without_resets = payload.clone();
     without_resets["accounts"][0]["account"]["lastUsage"]
         .as_object_mut()
@@ -2770,7 +2772,7 @@ fn payload_from_an_older_peer_without_newer_fields_parses() {
         .as_ref()
         .unwrap()
         .limit_resets[0];
-    assert!(reset.usable && reset.clears.is_empty());
+    assert!(reset.usable && reset.clears.is_empty() && reset.remaining == 1);
 
     let bytes = serde_json::to_vec(&without_resets).unwrap();
     let parsed = super::payload::validate_payload(&bytes).unwrap();

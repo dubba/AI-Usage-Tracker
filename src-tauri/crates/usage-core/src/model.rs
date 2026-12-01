@@ -202,6 +202,10 @@ fn limit_reset_is_usable() -> bool {
     true
 }
 
+fn limit_reset_default_remaining() -> u32 {
+    1
+}
+
 /// One saved limit reset the provider has offered. Spending it is a separate,
 /// confirmed action. `id` is the provider's redeem id when `usable` is true.
 /// A display-only row uses an id this app made, and the provider's spend id
@@ -222,6 +226,10 @@ pub struct LimitReset {
     /// field until the next refresh.
     #[serde(default)]
     pub clears: Vec<ResetTarget>,
+    /// How many resets remain in this grant (for example Claude grants with `resets_left: 2`).
+    /// Missing on older snapshots and peers, which means 1.
+    #[serde(default = "limit_reset_default_remaining")]
+    pub remaining: u32,
 }
 
 /// A limit a saved reset clears.

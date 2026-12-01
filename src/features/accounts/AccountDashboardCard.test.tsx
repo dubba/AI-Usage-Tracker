@@ -910,6 +910,7 @@ const resetGrant = {
   expiresAt: "2026-12-10T16:00:00Z",
   usable: true,
   clears: ["five_hour", "weekly"],
+  remaining: 1,
 } satisfies LimitReset;
 
 function usageWithResets(limitResets: UsageSnapshot["limitResets"]): UsageSnapshot {

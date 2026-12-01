@@ -1,14 +1,16 @@
 # Changelog
 
-## Unreleased (3 changes)
+## Unreleased (5 changes)
 
-### Improved (1)
+### Improved (2)
 
 - In **Settings > Updates**, every state of the update action button (**Update**, **Download Update**, **Downloading…**, **Verifying…**, and **Installing…**) now uses the same accent-outlined dark style as **Check Now** instead of a solid green fill.
+- On desktop account cards, expanded limit resets now arrange into a 2-column grid aligned with the usage meters above instead of stacking in a single wide column.
 
-### Fixed (1)
+### Fixed (2)
 
 - In **Sync Devices**, sending a transfer file from Windows now invokes Google **Quick Share for Windows** directly when installed so Android devices are discovered, and shows a **Quick Share Not Available** prompt with a **Save to a File** option if it falls back to the Windows Share panel.
+- Claude limit reset grants with multiple remaining uses now expand into one row per remaining reset (each with its own **Use** button) and are counted accurately in the "more resets" toggle and confirmation dialog.
 
 ### Security (1)
 

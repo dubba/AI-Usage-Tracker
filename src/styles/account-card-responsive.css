@@ -1455,6 +1455,19 @@
     gap: 0;
     padding: 0 !important;
   }
+
+  /* Two columns on desktop cards (matching the 2-column meter grid above with the same 36px
+     column gap) whenever more than one reset is visible; a single visible reset still spans full
+     width so its Use button stays aligned with the right edge of the card. */
+  .provider-account-card.desktop-card .limit-resets:has(> .limit-reset:nth-child(2)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 36px;
+  }
+
+  .provider-account-card.desktop-card .limit-resets:has(> .limit-reset:nth-child(2)) .limit-reset {
+    min-width: 0;
+  }
 }
 
 /* The Group pill beside a group's name in its page header (or directly beneath it on a cramped

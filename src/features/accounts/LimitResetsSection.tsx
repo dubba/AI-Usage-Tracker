@@ -45,12 +45,22 @@ function expiryTime(grant: LimitReset): number {
   return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
 }
 
-/** Usable resets first, then the one that expires soonest, so the row shown first is the one to spend first. */
-function orderedGrants(grants: LimitReset[]): LimitReset[] {
-  return [...grants].sort((left, right) => {
+type ResetRow = { key: string; grant: LimitReset };
+
+/** Usable resets first, then the one that expires soonest, expanded to one row per remaining reset. */
+function orderedRows(grants: LimitReset[]): ResetRow[] {
+  const ordered = [...grants].sort((left, right) => {
     const usable = Number(right.usable !== false) - Number(left.usable !== false);
     return usable || expiryTime(left) - expiryTime(right);
   });
+  const rows: ResetRow[] = [];
+  for (const grant of ordered) {
+    const count = Math.max(1, grant.remaining ?? 1);
+    for (let index = 0; index < count; index++) {
+      rows.push({ key: count === 1 ? grant.id : `${grant.id}#${index}`, grant });
+    }
+  }
+  return rows;
 }
 
 /**
@@ -75,22 +85,22 @@ export function LimitResetsSection({
   const [showAll, setShowAll] = useState(false);
   const [pending, setPending] = useState<LimitReset | null>(null);
   const listId = useId();
-  const ordered = orderedGrants(grants);
-  const shown = showAll ? ordered : ordered.slice(0, 1);
-  const hiddenCount = ordered.length - 1;
-  const allReadOnly = grants.every((grant) => grant.usable === false);
-  const usableCount = grants.filter((grant) => grant.usable !== false).length;
+  const rows = orderedRows(grants);
+  const shown = showAll ? rows : rows.slice(0, 1);
+  const hiddenCount = rows.length - 1;
+  const allReadOnly = rows.every((row) => row.grant.usable === false);
+  const usableCount = rows.filter((row) => row.grant.usable !== false).length;
   // Follows the usage and the clock while the dialog is open, so a refresh then updates it.
   const advice = useClock((now) => (pending ? limitResetAdvice(pending, windows, now) : null));
 
   return (
     <section className="limit-resets-section" aria-label="Limit resets">
       <ul id={listId} className="limit-resets">
-        {shown.map((grant) => {
+        {shown.map(({ key, grant }) => {
           const readOnly = grant.usable === false;
           const expiry = expiryLabel(grant.expiresAt);
           return (
-            <li key={grant.id} className={readOnly ? "limit-reset is-readonly" : "limit-reset"}>
+            <li key={key} className={readOnly ? "limit-reset is-readonly" : "limit-reset"}>
               <span className="limit-reset-icon">
                 <HistoryResetIcon />
               </span>

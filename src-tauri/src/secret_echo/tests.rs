@@ -43,6 +43,7 @@ fn usage() -> ProviderUsage {
             expires_at: None,
             usable: true,
             clears: Vec::new(),
+            remaining: 1,
         }],
     }
 }

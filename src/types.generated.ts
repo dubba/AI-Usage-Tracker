@@ -53,6 +53,11 @@ export type LimitReset = {
    * field until the next refresh.
    */
   clears: Array<ResetTarget>,
+  /**
+   * How many resets remain in this grant (for example Claude grants with `resets_left: 2`).
+   * Missing on older snapshots and peers, which means 1.
+   */
+  remaining: number,
 };
 
 export type UsageSnapshot = {

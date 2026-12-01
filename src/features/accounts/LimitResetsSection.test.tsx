@@ -13,6 +13,7 @@ const grants: LimitReset[] = [
     expiresAt: null,
     usable: true,
     clears: ["fable_weekly", "five_hour"],
+    remaining: 1,
   },
   {
     id: "grant-secret-1",
@@ -21,6 +22,7 @@ const grants: LimitReset[] = [
     expiresAt: "2026-12-10T16:00:00Z",
     usable: true,
     clears: ["five_hour", "weekly"],
+    remaining: 1,
   },
 ];
 
@@ -155,6 +157,7 @@ describe("LimitResetsSection", () => {
             expiresAt: "2026-12-10T16:00:00Z",
             usable: false,
             clears: ["weekly"],
+            remaining: 1,
           },
         ]}
         windows={windows}
@@ -178,14 +181,31 @@ describe("LimitResetsSection", () => {
     app = mount(
       <LimitResetsSection
         grants={[
-          { id: "a", label: "Limit reset", detail: "Clears the 5-hour limit. Not usable right now.", expiresAt: null, usable: false, clears: ["five_hour"] },
-          { id: "b", label: "Limit reset", detail: "Clears the 7-day limit", expiresAt: null, usable: false, clears: ["weekly"] },
+          { id: "a", label: "Limit reset", detail: "Clears the 5-hour limit. Not usable right now.", expiresAt: null, usable: false, clears: ["five_hour"], remaining: 1 },
+          { id: "b", label: "Limit reset", detail: "Clears the 7-day limit", expiresAt: null, usable: false, clears: ["weekly"], remaining: 1 },
         ]}
         windows={windows}
         busy={false}
       />,
     );
     expect(document.body.textContent).toContain("These can't be used right now. Try again in a few minutes.");
+  });
+
+  it("expands a grant with multiple remaining resets into one row per reset", () => {
+    const onUse = render(vi.fn(), false, [
+      { ...grants[1], id: "dec-10", label: "One full limit reset", expiresAt: "2026-12-10T16:00:00Z", remaining: 1 },
+      { ...grants[1], id: "dec-15-multi", label: "Free limit reset", expiresAt: "2026-12-15T23:59:00Z", remaining: 2 },
+      { ...grants[1], id: "dec-15-single", label: "Free limit reset", expiresAt: "2026-12-15T23:59:00Z", remaining: 1 },
+    ]);
+    const more = document.querySelector(".limit-resets-more")!;
+    expect(more.textContent).toBe("3 more resets");
+    click(more);
+    expect(document.querySelectorAll(".limit-reset")).toHaveLength(4);
+    expect(useButtons()).toHaveLength(4);
+    click(useButtons()[2]);
+    expect(document.querySelector('[role="alertdialog"] p')?.textContent).toContain("only 4 reset limits left");
+    click(confirmButton()!);
+    expect(onUse).toHaveBeenCalledWith("dec-15-multi");
   });
 
   it("leaves Use disabled while a reset is in progress", () => {

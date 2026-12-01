@@ -224,6 +224,7 @@ mod tests {
                 expires_at: None,
                 usable: true,
                 clears: Vec::new(),
+                remaining: 1,
             },
             LimitReset {
                 id: "ok".into(),
@@ -232,6 +233,7 @@ mod tests {
                 expires_at: Some("not-a-date".into()),
                 usable: false,
                 clears: Vec::new(),
+                remaining: 1,
             },
         ];
         for index in 0..10 {
@@ -242,6 +244,7 @@ mod tests {
                 expires_at: None,
                 usable: true,
                 clears: Vec::new(),
+                remaining: 1,
             });
         }
         account.last_usage.as_mut().unwrap().limit_resets = grants;

@@ -19,7 +19,7 @@ function window(kind: UsageWindow["kind"], remainingPercent: number | null, extr
 }
 
 function grant(clears: ResetTarget[], expiresAt: string | null = null): LimitReset {
-  return { id: "g", label: "Full reset", detail: "Shown as the backend wrote it", expiresAt, usable: true, clears };
+  return { id: "g", label: "Full reset", detail: "Shown as the backend wrote it", expiresAt, usable: true, clears, remaining: 1 };
 }
 
 const FULL: ResetTarget[] = ["five_hour", "weekly"];
