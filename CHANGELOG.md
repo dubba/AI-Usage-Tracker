@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (9 changes)
+## Unreleased (0 changes)
+
+## v0.7.4 - 2026-12-01 (9 changes)
 
 ### Improved (2)
 
