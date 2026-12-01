@@ -78,7 +78,6 @@ const APP_COMMANDS: &[&str] = &[
     "pairing_status",
     "pairing_set_include_settings",
     "pairing_set_pending_ui_state",
-    "pairing_clear_pending_ui_state",
     "pairing_prepare_airgap_export",
     "pairing_verify_airgap",
     "pairing_import_airgap",

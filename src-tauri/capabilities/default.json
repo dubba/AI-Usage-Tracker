@@ -96,7 +96,6 @@
     "allow-pairing-status",
     "allow-pairing-set-include-settings",
     "allow-pairing-set-pending-ui-state",
-    "allow-pairing-clear-pending-ui-state",
     "allow-pairing-prepare-airgap-export",
     "allow-pairing-verify-airgap",
     "allow-pairing-import-airgap",

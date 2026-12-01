@@ -112,23 +112,21 @@ export const pairingApi = {
     invoke<void>("pairing_log_retry", { role, screen, method }),
   /**
    * Shows a twelve-letter link code, or six digits for a device with an older version (`legacyCode`,
-   * Wi-Fi only). `acceptSettings`: this device's "Also Sync Settings and Layout" choice, used if
-   * it receives.
+   * Wi-Fi only).
    */
-  startHost: (acceptSettings: boolean, legacyCode: boolean, role: "send" | "receive") =>
-    invoke<PairingHostInit>("pairing_start_host", { acceptSettings, legacyCode, role }),
-  startClientByCode: (code: string, acceptSettings: boolean) =>
-    invoke<void>("pairing_start_client_by_code", { code, acceptSettings }),
+  startHost: (legacyCode: boolean, role: "send" | "receive") =>
+    invoke<PairingHostInit>("pairing_start_host", { legacyCode, role }),
+  startClientByCode: (code: string) => invoke<void>("pairing_start_client_by_code", { code }),
   selectRole: (role: "send" | "receive") => invoke<void>("pairing_select_role", { role }),
-  confirmTransfer: (sessionId: string, confirmed: boolean) =>
-    invoke<void>("pairing_confirm_transfer", { sessionId, confirmed }),
+  /** `acceptSettings`: the receiver's "Also sync settings and layout" choice (a sender's is ignored). */
+  confirmTransfer: (sessionId: string, confirmed: boolean, acceptSettings: boolean) =>
+    invoke<void>("pairing_confirm_transfer", { sessionId, confirmed, acceptSettings }),
   cancel: () => invoke<void>("pairing_cancel"),
   status: () => invoke<PairingStatus>("pairing_status"),
   setIncludeSettings: (include: boolean) =>
     invoke<void>("pairing_set_include_settings", { include }),
   setPendingUiState: (uiState: Record<string, unknown>) =>
     invoke<void>("pairing_set_pending_ui_state", { uiState }),
-  clearPendingUiState: () => invoke<void>("pairing_clear_pending_ui_state"),
   prepareAirgapExport: (includeSettings: boolean, uiState?: Record<string, unknown>) =>
     invoke<AirgapExport>("pairing_prepare_airgap_export", {
       includeSettings,

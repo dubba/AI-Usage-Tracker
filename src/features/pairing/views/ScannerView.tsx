@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { ArrowLeftIcon, FlipCameraIcon, ShieldIcon } from "../../../shared/ui/icons";
+import { SyncSettingsToggle } from "./SyncSettingsToggle";
 
 export interface ScannerViewProps {
   airgapVerifyPrompt: boolean;
@@ -10,6 +11,9 @@ export interface ScannerViewProps {
   airgapAccountCount: number | null;
   airgapImporting: boolean;
   airgapCapturedChunks: Map<number, string>;
+  /** "Also sync settings and layout", shown beside Add Accounts. */
+  acceptSettings: boolean;
+  onAcceptSettingsChange: (accept: boolean) => void;
   cameraError: string | null;
   /** Camera failed; keeps Retry Camera visible until retried. */
   cameraFailed: boolean;
@@ -35,6 +39,8 @@ export function ScannerView({
   airgapAccountCount,
   airgapImporting,
   airgapCapturedChunks,
+  acceptSettings,
+  onAcceptSettingsChange,
   cameraError,
   cameraFailed,
   isFrontCamera,
@@ -68,6 +74,7 @@ export function ScannerView({
               <p className="pairing-instruction">
                 Accounts already on this device are kept as they are.
               </p>
+              <SyncSettingsToggle checked={acceptSettings} disabled={airgapImporting} onChange={onAcceptSettingsChange} />
             </>
           )}
 

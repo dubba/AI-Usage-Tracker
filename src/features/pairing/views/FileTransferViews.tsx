@@ -4,6 +4,7 @@ import type { FilePreview } from "../../../types";
 import type { FileSendState } from "../hooks/useFileTransfer";
 import { isIOS } from "../../../shared/lib/platform";
 import { SearchingRow } from "./HostCodeView";
+import { SyncSettingsToggle } from "./SyncSettingsToggle";
 
 function accounts(count: number): string {
   return count === 1 ? "1 account" : `${count} accounts`;
@@ -159,6 +160,8 @@ export function FileReceiveView({
   nearbyName,
   busy,
   awaitingConfirm,
+  acceptSettings,
+  onAcceptSettingsChange,
   onConfirm,
   onCancel,
   onBack,
@@ -168,6 +171,9 @@ export function FileReceiveView({
   busy: boolean;
   /** The file opened; its accounts are added only once the user agrees here. */
   awaitingConfirm: boolean;
+  /** "Also sync settings and layout", shown beside Add Accounts. */
+  acceptSettings: boolean;
+  onAcceptSettingsChange: (accept: boolean) => void;
   /** Add the accounts. */
   onConfirm: () => void;
   /** Add nothing and close Sync Devices (which drops the opened file). */
@@ -187,6 +193,7 @@ export function FileReceiveView({
           Are you sure you want to add {preview.accountCount === 1 ? "this account" : `these ${accounts(preview.accountCount)}`}{" "}
           from the other device?
         </p>
+        <SyncSettingsToggle checked={acceptSettings} onChange={onAcceptSettingsChange} />
         <div className="pairing-nav-row is-end">
           <button type="button" className="button ghost" onClick={onCancel}>
             Cancel

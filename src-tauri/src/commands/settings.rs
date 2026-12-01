@@ -73,19 +73,8 @@ pub fn set_autostart(
     enabled: bool,
 ) -> CommandResult<bool> {
     #[cfg(desktop)]
-    {
-        use tauri_plugin_autostart::ManagerExt;
-        if enabled {
-            app.autolaunch()
-                .enable()
-                .map_err(crate::diagnostics::command_error)?;
-            crate::platform::autostart::quote_windows_run_value(&app.package_info().name);
-        } else {
-            app.autolaunch()
-                .disable()
-                .map_err(crate::diagnostics::command_error)?;
-        }
-    }
+    crate::platform::autostart::set_enabled(&app, enabled)
+        .map_err(crate::diagnostics::command_error)?;
     #[cfg(not(desktop))]
     let _ = app;
 

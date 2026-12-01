@@ -2,6 +2,7 @@ import { CheckCircleIcon, ShieldIcon } from "../../../shared/ui/icons";
 import type { IntendedRole } from "../lib/view-model";
 import type { SyncSummary } from "../../../types";
 import { RoleCards } from "./RoleCards";
+import { SyncSettingsToggle } from "./SyncSettingsToggle";
 
 /** Simple "something is happening" panels for states the user can only wait through. */
 
@@ -70,6 +71,8 @@ export function ConfirmTransferCard({
   accountCount,
   busy,
   confirmed,
+  acceptSettings,
+  onAcceptSettingsChange,
   onConfirm,
   onCancel,
 }: {
@@ -77,6 +80,9 @@ export function ConfirmTransferCard({
   accountCount: number | undefined;
   busy: boolean;
   confirmed: boolean;
+  /** The receiver's "Also sync settings and layout" choice, shown beside Add Accounts. */
+  acceptSettings: boolean;
+  onAcceptSettingsChange: (accept: boolean) => void;
   /** Confirm sending (sender) or adding the incoming accounts (receiver). */
   onConfirm: () => void;
   /** Decline the transfer. */
@@ -111,6 +117,7 @@ export function ConfirmTransferCard({
         <p className="pairing-instruction pairing-add-question">
           Are you sure you want to add {addPhrase} from the other device?
         </p>
+        <SyncSettingsToggle checked={acceptSettings} disabled={busy} onChange={onAcceptSettingsChange} />
         <div className="pairing-sas-actions">
           <button type="button" className="button ghost" disabled={busy} onClick={onCancel}>
             Cancel

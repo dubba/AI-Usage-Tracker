@@ -15,7 +15,7 @@ import { useAirgapPlayer } from "./useAirgapPlayer";
 export function useAirgapFlow({
   context,
   senderViewActive,
-  includeSettings,
+  acceptSettings,
   capture,
   stopCamera,
   showView,
@@ -27,7 +27,8 @@ export function useAirgapFlow({
   context: PairingActionContext;
   /** The sender's code is on screen, so the player should run. */
   senderViewActive: boolean;
-  includeSettings: boolean;
+  /** "Also sync settings and layout" on this device, if it receives. A sender always includes them. */
+  acceptSettings: boolean;
   capture: ReturnType<typeof useAirgapCapture>;
   stopCamera: () => void;
   showView: (view: "airgap-sender") => void;
@@ -41,8 +42,8 @@ export function useAirgapFlow({
   const player = useAirgapPlayer(airgapExport, senderViewActive);
   const clearExport = useCallback(() => setAirgapExport(null), []);
 
-  /** Prepare the export and start showing it. `includeSettingsOpt` overrides the checkbox. */
-  const startAirgapSender = async (includeSettingsOpt?: boolean) => {
+  /** Prepare the export, with the settings and layout, and start showing it. */
+  const startAirgapSender = async () => {
     stopCamera();
     showView("airgap-sender");
     const ticket = request.begin();
@@ -50,9 +51,7 @@ export function useAirgapFlow({
     setErrorMessage(null);
     setAirgapPrepareError(null);
     try {
-      const shouldInclude = includeSettingsOpt ?? includeSettings;
-      const ui = shouldInclude ? collectUiState() : undefined;
-      const exp = await pairingApi.prepareAirgapExport(shouldInclude, ui);
+      const exp = await pairingApi.prepareAirgapExport(true, collectUiState());
       if (!request.isLatest(ticket)) return;
       setAirgapExport(exp);
       player.restart();
@@ -75,7 +74,7 @@ export function useAirgapFlow({
     setErrorMessage(null);
     try {
       // Exactly the frames the preview checked, with its one-time ticket.
-      const summary = await pairingApi.importAirgapFrames(preview.chunks, preview.ticket, includeSettings);
+      const summary = await pairingApi.importAirgapFrames(preview.chunks, preview.ticket, acceptSettings);
       if (!request.isLatest(ticket)) return;
       hasCompletedRef.current = true;
       capture.closePrompt();

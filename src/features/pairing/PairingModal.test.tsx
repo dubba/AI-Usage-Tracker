@@ -12,7 +12,6 @@ const api = vi.hoisted(() => ({
   status: vi.fn(),
   setIncludeSettings: vi.fn(),
   setPendingUiState: vi.fn(),
-  clearPendingUiState: vi.fn(),
   prepareAirgapExport: vi.fn(),
   previewAirgapFrames: vi.fn(),
   importAirgapFrames: vi.fn(),
@@ -163,7 +162,6 @@ beforeEach(() => {
   api.cancel.mockResolvedValue(undefined);
   api.setIncludeSettings.mockResolvedValue(undefined);
   api.setPendingUiState.mockResolvedValue(undefined);
-  api.clearPendingUiState.mockResolvedValue(undefined);
   api.prepareAirgapExport.mockResolvedValue(AIRGAP);
   api.ensureCameraPermission.mockResolvedValue(undefined);
   api.wifiEnabled.mockResolvedValue(false);
@@ -202,11 +200,8 @@ describe("choosing a role and a way to connect", () => {
     expect(document.querySelector('[aria-label="Step 1 of 3"]')).not.toBeNull();
     expect(text()).toContain("Send from this device");
     expect(text()).toContain("Receive on this device");
-    expect(document.querySelector(".pairing-settings-toggle [role=switch]")?.getAttribute("aria-checked")).toBe("true");
-    expect(document.querySelector(".pairing-settings-toggle strong")?.textContent).toBe("Also sync settings and layout");
-    expect(document.querySelector(".pairing-settings-toggle small")?.textContent).toBe(
-      "Includes appearance, refresh intervals, alerts, and card order."
-    );
+    // Asked only on the receiving device, where it adds the accounts.
+    expect(document.querySelector(".pairing-settings-toggle")).toBeNull();
     expect(text()).toContain("Choose a role for this device.");
     // Focus rests on the dialog itself (no ring), so the first Tab reaches Send.
     await act(async () => {
@@ -224,7 +219,7 @@ describe("choosing a role and a way to connect", () => {
     render();
     await press("Receive on this device");
     expect(title()).toBe("Show Link Code");
-    expect(api.startHost).toHaveBeenCalledWith(true, false, "receive");
+    expect(api.startHost).toHaveBeenCalledWith(false, "receive");
     expect(text()).toContain("To enter this code, go to Settings → Sync Devices → Send Accounts on the other device.");
     expect(button("Back").classList.contains("button-tertiary")).toBe(true);
   });
@@ -264,7 +259,7 @@ describe("choosing a role and a way to connect", () => {
     await press("Other ways to connect");
     await press("Show Link Code");
     expect(title()).toBe("Show Link Code");
-    expect(api.startHost).toHaveBeenCalledWith(true, true, "send");
+    expect(api.startHost).toHaveBeenCalledWith(true, "send");
   });
 
   it("hides Other ways to connect on both code screens until Settings shows it", async () => {
@@ -410,7 +405,7 @@ describe("entering a link code", () => {
     typeInto(input(), "ktqmprxdhwabcd");
     expect(input().value).toBe("KTQ MPR XDH WAB");
     await settle();
-    expect(api.startClientByCode).toHaveBeenCalledWith(CODE, true);
+    expect(api.startClientByCode).toHaveBeenCalledWith(CODE);
     expect(Array.from(document.querySelectorAll(".pairing-code-tile"), (t) => t.textContent).join("")).toBe(CODE);
     // Two rows of three, a gap, and three: the gap goes before the fourth tile of each row.
     const gapBefore = Array.from(document.querySelectorAll(".pairing-code-tile"), (t, i) =>
@@ -441,7 +436,7 @@ describe("entering a link code", () => {
     typeInto(input(), "1234567890");
     expect(input().value).toBe("123 456");
     await settle();
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456", true);
+    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
     expect(Array.from(document.querySelectorAll(".pairing-code-tile"), (t) => t.textContent).join("")).toBe("123456");
   });
 
@@ -450,7 +445,7 @@ describe("entering a link code", () => {
     typeInto(input(), "KTQ MPR XDH WAB");
     expect(input().value).toBe("KTQ MPR XDH WAB");
     await settle();
-    expect(api.startClientByCode).toHaveBeenCalledWith(CODE, true);
+    expect(api.startClientByCode).toHaveBeenCalledWith(CODE);
   });
 
   it("provides an accessible name for the code input", async () => {
@@ -462,7 +457,7 @@ describe("entering a link code", () => {
     await openCodeEntry();
     typeInto(input(), "123456");
     await press("Connect");
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456", true);
+    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
   });
 
   it("connects when Enter is pressed on a full code only", async () => {
@@ -472,7 +467,7 @@ describe("entering a link code", () => {
     expect(api.startClientByCode).not.toHaveBeenCalled();
     typeInto(input(), "123456");
     act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456", true);
+    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
   });
 
   it("shows a connection error and lets the user retry", async () => {
@@ -663,7 +658,7 @@ describe("entering a link code", () => {
     expect(api.startClientByCode).not.toHaveBeenCalled();
 
     await press("Connect");
-    expect(api.startClientByCode).toHaveBeenCalledWith("KTQMPRXDCWAB", true);
+    expect(api.startClientByCode).toHaveBeenCalledWith("KTQMPRXDCWAB");
   });
 
   it("clears a clicked tile on Backspace without shifting later letters, then fills it in place", async () => {
@@ -689,7 +684,7 @@ describe("entering a link code", () => {
     typeInto(input(), "KTQ _nPR XDH WAB");
     await settle();
     expect(input().value).toBe("KTQ NPR XDH WAB");
-    expect(api.startClientByCode).toHaveBeenCalledWith("KTQNPRXDHWAB", true);
+    expect(api.startClientByCode).toHaveBeenCalledWith("KTQNPRXDHWAB");
   });
 
   it("navigates tiles with ArrowLeft and ArrowRight", async () => {
@@ -775,16 +770,6 @@ describe("transfer by file", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("sends no settings or layout when they are left out", async () => {
-    api.startClientByCode.mockRejectedValue(SEARCH_FOUND_NO_ONE);
-    render();
-    click(document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!);
-    await settle();
-    await press("Send from this device");
-    typeInto(codeInput(), CODE);
-    await settle();
-    expect(api.sendFile).toHaveBeenCalledWith(CODE, false, undefined);
-  });
 
   it("moves on to the other device once the share menu says the file went", async () => {
     await sendWithCode();
@@ -877,6 +862,15 @@ describe("transfer by file", () => {
     expect(title()).toBe("Devices Linked");
   }, 10_000);
 
+  it("asks beside Add Accounts whether to take the file's settings too", async () => {
+    render();
+    await press("Receive on this device");
+    await arrives(PREVIEW);
+    click(document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!);
+    await press("Add Accounts");
+    expect(api.importFile).toHaveBeenCalledWith("ticket-1", false);
+  }, 10_000);
+
   it("adds nothing when Cancel is pressed, and closes Sync Devices", async () => {
     render();
     await press("Receive on this device");
@@ -935,7 +929,7 @@ describe("transfer by file", () => {
     await press("Receive on this device");
     await press("Other ways to connect");
     await press("Show Link Code");
-    expect(api.startHost).toHaveBeenLastCalledWith(true, true, "receive");
+    expect(api.startHost).toHaveBeenLastCalledWith(true, "receive");
     expect(text()).toContain("Waiting for the other device to connect…");
     expect(text()).not.toContain("Use AirDrop");
     expect(api.watchForFile).toHaveBeenCalledTimes(1);
@@ -1297,7 +1291,7 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
 
   it("counts down the search, then sends by Quick Share by itself once it finds no one", async () => {
     await searchForCode();
-    expect(api.startClientByCode).toHaveBeenCalledWith(CODE, true);
+    expect(api.startClientByCode).toHaveBeenCalledWith(CODE);
     expect(text()).toContain("Looking for the other device on Wi-Fi…");
     expect(text()).toContain("If not found within 10 seconds, Quick Share will be used instead.");
     expect(Array.from(document.querySelectorAll("#pairing-code-help strong"), (b) => b.textContent)).toEqual([
@@ -1471,7 +1465,7 @@ describe("sending once connected", () => {
     await settle();
     await press("Send from this device");
     await emit(CONFIRM("sender"));
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, true);
     expect(title()).toBe("Sending");
     expect(document.querySelector('[aria-label="Step 3 of 3"]')).not.toBeNull();
     expect(text()).toContain("Sending 3 accounts…");
@@ -1514,7 +1508,7 @@ describe("sending once connected", () => {
     expect(buttons().some((b) => b.textContent?.trim() === "Send")).toBe(false);
 
     await press("Add Accounts");
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, true);
     expect(api.setIncludeSettings).not.toHaveBeenCalled();
     expect(api.setPendingUiState).not.toHaveBeenCalled();
     expect(text()).toContain("Adding 3 accounts…");
@@ -1533,7 +1527,7 @@ describe("sending once connected", () => {
     await settle();
     await emit(CONFIRM("receiver"));
     await press("Cancel");
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", false);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", false, true);
     expect(api.setIncludeSettings).not.toHaveBeenCalled();
   });
 
@@ -1555,30 +1549,19 @@ describe("sending once connected", () => {
       data: { session_id: "s9", role: "sender", account_count: 5 },
     } as unknown as PairingStatus);
     expect(text()).toContain("Sending 5 accounts…");
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s9", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s9", true, true);
   });
 
-  it("sends the settings and layout by default", async () => {
+  it("always sends the settings and layout: the receiver decides", async () => {
     render();
     await settle();
     await press("Send from this device");
     await emit(CONFIRM("sender"));
     expect(api.setIncludeSettings).toHaveBeenCalledWith(true);
     expect(api.setPendingUiState).toHaveBeenCalledWith({ marker: true });
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, true);
   });
 
-  it("excludes settings and layout when the sender unchecks the option", async () => {
-    render();
-    const toggle = document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!;
-    click(toggle);
-    await settle();
-    await press("Send from this device");
-    await emit(CONFIRM("sender"));
-    expect(api.setIncludeSettings).toHaveBeenCalledWith(false);
-    expect(api.clearPendingUiState).toHaveBeenCalled();
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
-  });
 
   it("still sends when the settings could not be prepared", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1587,7 +1570,7 @@ describe("sending once connected", () => {
     await settle();
     await press("Send from this device");
     await emit(CONFIRM("sender"));
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, true);
   });
 
   it("shows an error and offers Send if sending fails", async () => {
@@ -1604,18 +1587,42 @@ describe("sending once connected", () => {
 });
 
 describe("accepting the other device's settings", () => {
-  it("tells the backend this device's choice when it shows a link code", async () => {
+  const toggle = () => document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]");
+
+  it("asks beside Add Accounts, on by default, and sends the choice with it", async () => {
     render();
-    await press("Receive on this device");
-    expect(api.startHost).toHaveBeenLastCalledWith(true, false, "receive");
+    await settle();
+    await emit(CONFIRM("receiver"));
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector(".pairing-settings-toggle strong")?.textContent).toBe("Also sync settings and layout");
+    expect(document.querySelector(".pairing-settings-toggle small")?.textContent).toBe(
+      "Includes appearance, refresh intervals, alerts, and card order."
+    );
+    click(toggle()!);
+    await press("Add Accounts");
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, false);
   });
 
-  it("passes an unticked choice when it shows or enters a code", async () => {
+  it("is not asked on the sending device", async () => {
+    api.confirmTransfer.mockReturnValue(new Promise(() => {}));
     render();
-    click(document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!);
     await settle();
-    await press("Receive on this device");
-    expect(api.startHost).toHaveBeenLastCalledWith(false, false, "receive");
+    await press("Send from this device");
+    await emit(CONFIRM("sender"));
+    expect(toggle()).toBeNull();
+  });
+
+
+  it("is on again each time Sync Devices opens", async () => {
+    render();
+    await settle();
+    await emit(CONFIRM("receiver"));
+    click(toggle()!);
+    mounted.rerender(<PairingModal open={false} onClose={onClose} onCompleted={onCompleted} />);
+    mounted.rerender(<PairingModal open onClose={onClose} onCompleted={onCompleted} />);
+    await settle();
+    await emit(CONFIRM("receiver"));
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
   });
 });
 
@@ -1771,14 +1778,6 @@ describe("air-gap transfer: sending", () => {
     expect(document.querySelector(".airgap-qr-card svg")?.getAttribute("viewBox")).toBe("0 0 9 9");
   });
 
-  it("excludes settings and layout when unchecking the option in step 1", async () => {
-    render();
-    click(document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!);
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Show QR Code");
-    expect(api.prepareAirgapExport).toHaveBeenCalledWith(false, undefined);
-  });
 
   it("pauses, resumes, and changes speed", async () => {
     await openSender();
@@ -2077,10 +2076,18 @@ describe("air-gap transfer: receiving", () => {
     api.importAirgapFrames.mockResolvedValue({ added: 1, updated: 0, skipped: 0 });
     await captureAll();
     await press("Add Accounts");
-    // The receiving device's own "Also Sync Settings and Layout" choice goes with the import.
+    // The receiving device's own "Also sync settings and layout" choice goes with the import.
     expect(api.importAirgapFrames).toHaveBeenCalledWith([FRAME_1, FRAME_2], "ticket-1", true);
     expect(title()).toBe("Devices Linked");
     expect(onCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks beside Add Accounts whether to take the settings too", async () => {
+    api.previewAirgapFrames.mockResolvedValue({ sessionId: "sess-1", totalChunks: 2, accountCount: 3, ticket: "ticket-1" });
+    await captureAll();
+    click(document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!);
+    await press("Add Accounts");
+    expect(api.importAirgapFrames).toHaveBeenCalledWith([FRAME_1, FRAME_2], "ticket-1", false);
   });
 
   it("shows an import error and stays on the comparison", async () => {

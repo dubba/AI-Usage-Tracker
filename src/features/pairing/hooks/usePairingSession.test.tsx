@@ -8,7 +8,6 @@ const api = vi.hoisted(() => ({
   selectRole: vi.fn(),
   setIncludeSettings: vi.fn(),
   setPendingUiState: vi.fn(),
-  clearPendingUiState: vi.fn(),
   confirmTransfer: vi.fn(),
 }));
 vi.mock("../../../shared/lib/api", () => ({ pairingApi: api }));
@@ -37,7 +36,7 @@ function capture(value: Session, latestRequest: ReturnType<typeof useLatestReque
   roleAutoSelectedRef = auto;
 }
 
-function Harness({ busy = false, includeSettings = false }: { busy?: boolean; includeSettings?: boolean }) {
+function Harness({ busy = false, acceptSettings = false }: { busy?: boolean; acceptSettings?: boolean }) {
   const latestRequest = useLatestRequest();
   const auto = useRef(true);
   const context: PairingActionContext = {
@@ -52,7 +51,7 @@ function Harness({ busy = false, includeSettings = false }: { busy?: boolean; in
     usePairingSession({
       context,
       roleAutoSelectedRef: auto,
-      includeSettings,
+      acceptSettings,
       setConfirmed: spies.setConfirmed,
     }),
     latestRequest,
@@ -62,7 +61,7 @@ function Harness({ busy = false, includeSettings = false }: { busy?: boolean; in
 }
 
 let mounted: Mounted | null = null;
-const render = (props: { busy?: boolean; includeSettings?: boolean } = {}) => {
+const render = (props: { busy?: boolean; acceptSettings?: boolean } = {}) => {
   mounted = mount(<Harness {...props} />);
 };
 
@@ -99,21 +98,12 @@ describe("usePairingSession: showing a link code", () => {
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("tells the backend whether this device accepts the other one's settings", async () => {
-    api.startHost.mockResolvedValue(hostInit);
-    render({ includeSettings: true });
-    await act(() => session.initHostSession("receive"));
-    expect(api.startHost).toHaveBeenLastCalledWith(true, false, "receive");
-    mounted?.rerender(<Harness includeSettings={false} />);
-    await act(() => session.initHostSession("receive"));
-    expect(api.startHost).toHaveBeenLastCalledWith(false, false, "receive");
-  });
 
   it("asks for six digits for a device with an older version", async () => {
     api.startHost.mockResolvedValue(hostInit);
-    render({ includeSettings: true });
+    render({ acceptSettings: true });
     await act(() => session.initHostSession("send", true));
-    expect(api.startHost).toHaveBeenLastCalledWith(true, true, "send");
+    expect(api.startHost).toHaveBeenLastCalledWith(true, "send");
   });
 
   it("shows why the session could not start", async () => {
@@ -161,21 +151,16 @@ describe("usePairingSession: joining with a typed code", () => {
   it("sends a link code's letters only, capitalized", async () => {
     render();
     await act(() => session.handleConnectByCode("ktq-mpr xdh-wab"));
-    expect(api.startClientByCode).toHaveBeenCalledWith("KTQMPRXDHWAB", false);
+    expect(api.startClientByCode).toHaveBeenCalledWith("KTQMPRXDHWAB");
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
   });
 
   it("sends only the digits of an older version's code", async () => {
     render();
     await act(() => session.handleConnectByCode("12 34-56"));
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456", false);
+    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
   });
 
-  it("tells the backend whether this device accepts the other one's settings", async () => {
-    render({ includeSettings: true });
-    await act(() => session.handleConnectByCode("123456"));
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456", true);
-  });
 
   it("ignores a code that is too short, and any code while busy", async () => {
     render();
@@ -240,49 +225,49 @@ describe("usePairingSession: choosing send or receive", () => {
 });
 
 describe("usePairingSession: confirming the transfer", () => {
-  it("with settings on, sends the layout before confirming", async () => {
-    render({ includeSettings: true });
+  it("as sender, always sends the settings and layout before confirming", async () => {
+    render({ acceptSettings: false });
     await act(() => session.handleConfirmTransfer("s1", true));
     expect(spies.setConfirmed).toHaveBeenCalledWith(true);
     expect(api.setIncludeSettings).toHaveBeenCalledWith(true);
     expect(api.setPendingUiState).toHaveBeenCalledWith({ layout: "saved" });
-    expect(api.clearPendingUiState).not.toHaveBeenCalled();
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, false);
     expect(api.setPendingUiState.mock.invocationCallOrder[0]).toBeLessThan(api.confirmTransfer.mock.invocationCallOrder[0]);
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("with settings off, clears any layout waiting to be sent", async () => {
-    render({ includeSettings: false });
-    await act(() => session.handleConfirmTransfer("s1", true));
-    expect(api.setIncludeSettings).toHaveBeenCalledWith(false);
-    expect(api.clearPendingUiState).toHaveBeenCalledTimes(1);
-    expect(api.setPendingUiState).not.toHaveBeenCalled();
+  it("as receiver, adds the accounts with this device's choice about the settings", async () => {
+    render({ acceptSettings: false });
+    await act(() => session.handleConfirmTransfer("s1", true, false));
+    expect(api.confirmTransfer).toHaveBeenLastCalledWith("s1", true, false);
+    mounted?.rerender(<Harness acceptSettings />);
+    await act(() => session.handleConfirmTransfer("s1", true, false));
+    expect(api.confirmTransfer).toHaveBeenLastCalledWith("s1", true, true);
   });
 
   it("still confirms when the settings step fails", async () => {
     api.setIncludeSettings.mockRejectedValue(new Error("settings store busy"));
-    render({ includeSettings: true });
+    render({ acceptSettings: true });
     await act(() => session.handleConfirmTransfer("s1", true));
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, true);
     expect(spies.showError).not.toHaveBeenCalled();
   });
 
   it("confirming as receiver skips the sender settings step", async () => {
-    render({ includeSettings: true });
+    render({ acceptSettings: true });
     await act(() => session.handleConfirmTransfer("s1", true, false));
     expect(spies.setConfirmed).toHaveBeenCalledWith(true);
     expect(api.setIncludeSettings).not.toHaveBeenCalled();
     expect(api.setPendingUiState).not.toHaveBeenCalled();
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", true, true);
   });
 
   it("declining skips the settings step", async () => {
-    render({ includeSettings: true });
+    render({ acceptSettings: true });
     await act(() => session.handleConfirmTransfer("s1", false));
     expect(spies.setConfirmed).not.toHaveBeenCalled();
     expect(api.setIncludeSettings).not.toHaveBeenCalled();
-    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", false);
+    expect(api.confirmTransfer).toHaveBeenCalledWith("s1", false, true);
   });
 
   it("takes the confirmation back when the backend refuses it", async () => {

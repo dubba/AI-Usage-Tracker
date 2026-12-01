@@ -169,7 +169,7 @@ pub struct PairingTransferOptions {
     /// Also send the app settings, account order and alerts.
     pub include_settings: bool,
     /// This device's user agreed to take the settings, account order, alerts and layout a sender
-    /// includes. Set when the session starts; without it an import keeps only the accounts.
+    /// includes. Set when the receiver adds the accounts; without it an import keeps only them.
     pub accept_incoming_settings: bool,
     /// The layout (localStorage snapshot) the frontend supplied for this transfer.
     pub pending_ui_state: Option<serde_json::Value>,
@@ -327,6 +327,7 @@ impl PairingSessionManager {
         &self,
         session_id: &str,
         confirmed: bool,
+        accept_settings: bool,
         options: &parking_lot::RwLock<PairingTransferOptions>,
     ) -> Result<(), String> {
         // Take the sender before touching the extras. A confirm that arrives
@@ -347,7 +348,9 @@ impl PairingSessionManager {
             confirm_tx
         };
         if confirmed {
-            options.write().freeze();
+            let mut options = options.write();
+            options.freeze();
+            options.accept_incoming_settings = accept_settings;
         }
         let _ = confirm_tx.send(confirmed);
         Ok(())
@@ -421,25 +424,19 @@ impl PairingSessionManager {
     }
 
     /// Starts hosting: shows a link code and waits for the device that types it, on the network
-    /// or (a link code only) in a transfer file. `accept_settings` is this device's "Also Sync
-    /// Settings and Layout" choice, used if it turns out to be the receiver. `legacy_code` shows
+    /// or (a link code only) in a transfer file. `legacy_code` shows
     /// six digits instead, for a device with an older version: Wi-Fi only. `role` is what this
     /// device's user chose; a joiner that wants the same is refused.
     pub async fn start_host(
         &self,
         state: Arc<AppState>,
-        accept_settings: bool,
         legacy_code: bool,
         role: PairingRole,
     ) -> Result<PairingHostInit, String> {
         self.cancel().await;
         // Reset per-transfer flags for the new session, so one transfer's
         // choices never carry into the next.
-        {
-            let mut options = state.pairing_options.write();
-            options.reset();
-            options.accept_incoming_settings = accept_settings;
-        }
+        state.pairing_options.write().reset();
         let epoch = self.next_epoch();
 
         let session_id = Uuid::new_v4();
@@ -650,13 +647,11 @@ impl PairingSessionManager {
     }
 
     /// Joins the device showing `code`: finds the pairing hosts on the network and tries the
-    /// code against them. `accept_settings` is this device's "Also Sync Settings and Layout"
-    /// choice, used if it turns out to be the receiver.
+    /// code against them.
     pub async fn start_client_by_code(
         &self,
         state: Arc<AppState>,
         code: String,
-        accept_settings: bool,
     ) -> Result<(), String> {
         let code = discovery::normalize_code(&code);
         if !discovery::is_valid_join_code(&code) {
@@ -664,11 +659,7 @@ impl PairingSessionManager {
         }
 
         self.cancel().await;
-        {
-            let mut options = state.pairing_options.write();
-            options.reset();
-            options.accept_incoming_settings = accept_settings;
-        }
+        state.pairing_options.write().reset();
         let epoch = self.next_epoch();
 
         // How long the search took goes in the log: a device found late is the one the file

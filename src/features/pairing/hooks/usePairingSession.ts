@@ -30,13 +30,13 @@ export interface PairingActionContext {
 export function usePairingSession({
   context,
   roleAutoSelectedRef,
-  includeSettings,
+  acceptSettings,
   setConfirmed,
 }: {
   context: PairingActionContext;
   roleAutoSelectedRef: MutableRefObject<boolean>;
-  /** "Also Sync Settings and Layout" on this device: what it sends, and what it accepts. */
-  includeSettings: boolean;
+  /** "Also sync settings and layout" on this device, if it receives. A sender always includes them. */
+  acceptSettings: boolean;
   setConfirmed: (confirmed: boolean) => void;
 }) {
   const { request, busy, setBusy, setStatus, setErrorMessage, showError } = context;
@@ -50,7 +50,7 @@ export function usePairingSession({
     setBusy(true);
     setErrorMessage(null);
     try {
-      const init = await pairingApi.startHost(includeSettings, legacy, role);
+      const init = await pairingApi.startHost(legacy, role);
       if (!request.isLatest(ticket)) return;
       setStatus({
         status: "hostWaiting",
@@ -80,7 +80,7 @@ export function usePairingSession({
     setBusy(true);
     setErrorMessage(null);
     try {
-      await pairingApi.startClientByCode(code, includeSettings);
+      await pairingApi.startClientByCode(code);
     } catch (err) {
       if (!request.isLatest(ticket)) return;
       if (isNotFound(err) && onUnreachable?.()) return;
@@ -116,18 +116,15 @@ export function usePairingSession({
     try {
       if (confirmed && isSender) {
         try {
-          await pairingApi.setIncludeSettings(includeSettings);
-          if (includeSettings) {
-            await pairingApi.setPendingUiState(collectUiState());
-          } else {
-            await pairingApi.clearPendingUiState();
-          }
+          // Always sent: the receiver decides whether to take them.
+          await pairingApi.setIncludeSettings(true);
+          await pairingApi.setPendingUiState(collectUiState());
         } catch (cause) {
           // Pairing can still complete; the other device just won't receive settings or layout.
           logIgnored("pairing settings transfer", cause);
         }
       }
-      await pairingApi.confirmTransfer(sessionId, confirmed);
+      await pairingApi.confirmTransfer(sessionId, confirmed, acceptSettings);
     } catch (err) {
       if (!request.isLatest(ticket)) return;
       showError("Couldn't start the transfer", err);

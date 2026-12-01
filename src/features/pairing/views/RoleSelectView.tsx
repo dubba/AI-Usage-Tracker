@@ -1,38 +1,12 @@
-import { useId } from "react";
-import { SettingsToggleRow } from "../../settings/SettingsToggleRow";
 import { ShieldIcon } from "../../../shared/ui/icons";
 import type { IntendedRole } from "../lib/view-model";
 import { RoleCards } from "./RoleCards";
 
-/**
- * Step 1: send or receive, and whether to bring settings and layout along. The two choices are
- * the main actions; the settings option is a quiet switch under them, read before either is tapped.
- */
-export function RoleSelectView({
-  includeSettings,
-  onIncludeSettingsChange,
-  onChoose,
-}: {
-  includeSettings: boolean;
-  onIncludeSettingsChange: (include: boolean) => void;
-  onChoose: (role: IntendedRole) => void;
-}) {
-  const labelId = useId();
+/** Step 1: send or receive. Whether to take the other device's settings is asked when adding its accounts. */
+export function RoleSelectView({ onChoose }: { onChoose: (role: IntendedRole) => void }) {
   return (
     <div className="pairing-role-selection-view">
       <RoleCards onChoose={onChoose} />
-
-      <SettingsToggleRow
-        className="pairing-settings-toggle"
-        checked={includeSettings}
-        labelledBy={labelId}
-        onChange={onIncludeSettingsChange}
-      >
-        <div className="pairing-settings-toggle-text">
-          <strong id={labelId}>Also sync settings and layout</strong>
-          <small>Includes appearance, refresh intervals, alerts, and card order.</small>
-        </div>
-      </SettingsToggleRow>
     </div>
   );
 }

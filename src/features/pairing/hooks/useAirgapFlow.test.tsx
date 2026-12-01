@@ -54,9 +54,9 @@ function keep(value: Flow, latestRequest: ReturnType<typeof useLatestRequest>, c
   hasCompletedRef = completed;
 }
 
-type Props = { includeSettings?: boolean; senderViewActive?: boolean; capture?: Capture };
+type Props = { acceptSettings?: boolean; senderViewActive?: boolean; capture?: Capture };
 
-function Harness({ includeSettings = false, senderViewActive = true, capture = fakeCapture() }: Props) {
+function Harness({ acceptSettings = false, senderViewActive = true, capture = fakeCapture() }: Props) {
   const latestRequest = useLatestRequest();
   const completed = useRef(false);
   const context: PairingActionContext = {
@@ -71,7 +71,7 @@ function Harness({ includeSettings = false, senderViewActive = true, capture = f
     useAirgapFlow({
       context,
       senderViewActive,
-      includeSettings,
+      acceptSettings,
       capture,
       stopCamera: spies.stopCamera,
       showView: spies.showView,
@@ -128,20 +128,9 @@ describe("useAirgapFlow: sending", () => {
     expect(spies.showView).toHaveBeenCalledWith("airgap-sender");
     expect(spies.setErrorMessage).toHaveBeenCalledWith(null);
     expect(spies.setAirgapPrepareError).toHaveBeenCalledWith(null);
-    expect(api.prepareAirgapExport).toHaveBeenCalledWith(false, undefined);
+    expect(api.prepareAirgapExport).toHaveBeenCalledWith(true, { layout: "saved" });
     expect(flow.airgapExport).toBe(exported);
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
-  });
-
-  it("sends the layout when settings are included, and lets the argument override the checkbox", async () => {
-    render({ includeSettings: true });
-    await act(() => flow.startAirgapSender());
-    expect(api.prepareAirgapExport).toHaveBeenLastCalledWith(true, { layout: "saved" });
-    await act(() => flow.startAirgapSender(false));
-    expect(api.prepareAirgapExport).toHaveBeenLastCalledWith(false, undefined);
-    mounted?.rerender(<Harness includeSettings={false} />);
-    await act(() => flow.startAirgapSender(true));
-    expect(api.prepareAirgapExport).toHaveBeenLastCalledWith(true, { layout: "saved" });
   });
 
   it("puts a failure under the sender view, not in the dialog's error line", async () => {
@@ -202,6 +191,12 @@ describe("useAirgapFlow: sending", () => {
 });
 
 describe("useAirgapFlow: receiving", () => {
+  it("takes the settings only when this device chose to", async () => {
+    render({ acceptSettings: true });
+    await act(() => flow.handleAirgapImport());
+    expect(api.importAirgapFrames).toHaveBeenCalledWith(["frame-1", "frame-2"], "ticket-1", true);
+  });
+
   it("imports the captured frames and marks the transfer complete", async () => {
     render();
     await act(() => flow.handleAirgapImport());

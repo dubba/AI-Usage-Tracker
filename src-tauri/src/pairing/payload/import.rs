@@ -298,13 +298,8 @@ fn apply_settings(
     if let Some(handle) = state.app_handle.read().clone() {
         #[cfg(desktop)]
         {
-            use tauri_plugin_autostart::ManagerExt;
-            let result = if settings.autostart_enabled {
-                handle.autolaunch().enable()
-            } else {
-                handle.autolaunch().disable()
-            };
-            if result.is_err() {
+            if crate::platform::autostart::set_enabled(&handle, settings.autostart_enabled).is_err()
+            {
                 summary.warn(
                     "Pairing import: the start-at-login setting could not be applied.",
                     "Start at login couldn't be updated.",

@@ -166,7 +166,6 @@ pub fn run() {
             commands::pairing::pairing_status,
             commands::pairing::pairing_set_include_settings,
             commands::pairing::pairing_set_pending_ui_state,
-            commands::pairing::pairing_clear_pending_ui_state,
             commands::pairing::pairing_prepare_airgap_export,
             commands::pairing::pairing_verify_airgap,
             commands::pairing::pairing_import_airgap,

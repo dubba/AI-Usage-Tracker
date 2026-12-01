@@ -1205,7 +1205,7 @@ async fn starting_a_host_session_resets_the_transfer_options() {
     // reset, which is the part under test.
     let _ = state
         .pairing
-        .start_host(state.clone(), false, false, PairingRole::Receive)
+        .start_host(state.clone(), false, PairingRole::Receive)
         .await;
     state.pairing.cancel().await;
     let options = state.pairing_options.read();
@@ -1338,7 +1338,7 @@ async fn answers_are_refused_until_that_phase_and_a_confirm_freezes_the_extras()
     assert!(role_err.contains("not in role selection"));
     let confirm_err = state
         .pairing
-        .confirm_transfer(session_id, true, &state.pairing_options)
+        .confirm_transfer(session_id, true, true, &state.pairing_options)
         .await
         .unwrap_err();
     assert!(confirm_err.contains("not waiting for confirmation"));
@@ -1373,13 +1373,13 @@ async fn answers_are_refused_until_that_phase_and_a_confirm_freezes_the_extras()
         .await;
     state
         .pairing
-        .confirm_transfer(session_id, true, &state.pairing_options)
+        .confirm_transfer(session_id, true, true, &state.pairing_options)
         .await
         .unwrap();
     assert!(confirm_rx.try_recv().unwrap());
     assert!(state
         .pairing
-        .confirm_transfer(session_id, true, &state.pairing_options)
+        .confirm_transfer(session_id, true, true, &state.pairing_options)
         .await
         .is_err());
 
@@ -1411,7 +1411,7 @@ async fn a_confirm_while_settings_are_off_keeps_them_out_of_the_export() {
         .await;
     state
         .pairing
-        .confirm_transfer(session_id, true, &state.pairing_options)
+        .confirm_transfer(session_id, true, true, &state.pairing_options)
         .await
         .unwrap();
     assert!(confirm_rx.try_recv().unwrap());
@@ -1438,7 +1438,7 @@ async fn declining_the_transfer_does_not_freeze_the_extras() {
         .await;
     state
         .pairing
-        .confirm_transfer(session_id, false, &state.pairing_options)
+        .confirm_transfer(session_id, false, true, &state.pairing_options)
         .await
         .unwrap();
     assert!(!confirm_rx.try_recv().unwrap());
@@ -2325,14 +2325,14 @@ async fn a_replaced_session_leaves_the_new_codes_status_alone() {
     // after the new session is up.
     let _first = state
         .pairing
-        .start_host(state.clone(), false, false, PairingRole::Receive)
+        .start_host(state.clone(), false, PairingRole::Receive)
         .await
         .unwrap();
     // Let the first listener start waiting.
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let second = state
         .pairing
-        .start_host(state.clone(), false, false, PairingRole::Receive)
+        .start_host(state.clone(), false, PairingRole::Receive)
         .await
         .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -2345,24 +2345,39 @@ async fn a_replaced_session_leaves_the_new_codes_status_alone() {
     assert_eq!(state.pairing.get_status().await, super::PairingStatus::Idle);
 }
 
+/// A new session takes no settings until its user adds the accounts with the option on.
 #[tokio::test]
-async fn starting_a_session_records_whether_this_device_accepts_settings() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = state_in(&dir, "tok-accept").await;
-    // Hosting needs a local network address; without one it fails after the
-    // options are set, which is the part under test.
-    let _ = state
-        .pairing
-        .start_host(state.clone(), true, false, PairingRole::Receive)
-        .await;
-    assert!(state.pairing_options.read().accept_incoming_settings);
-    state.pairing.cancel().await;
-    let _ = state
-        .pairing
-        .start_host(state.clone(), false, false, PairingRole::Receive)
-        .await;
-    assert!(!state.pairing_options.read().accept_incoming_settings);
-    state.pairing.cancel().await;
+async fn the_receiver_chooses_to_take_settings_when_it_adds_the_accounts() {
+    for accept in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state_in(&dir, "tok-accept").await;
+        state.pairing_options.write().accept_incoming_settings = true;
+        // Hosting needs a local network address; without one it fails after the
+        // options are reset, which is the part under test.
+        let _ = state
+            .pairing
+            .start_host(state.clone(), false, PairingRole::Receive)
+            .await;
+        assert!(!state.pairing_options.read().accept_incoming_settings);
+        state.pairing.cancel().await;
+
+        let session_id = "session-accept";
+        state.pairing.testing_open_session(session_id).await;
+        let (confirm_tx, _confirm_rx) = oneshot::channel();
+        state
+            .pairing
+            .offer_transfer_confirm(session_id, confirm_tx)
+            .await;
+        state
+            .pairing
+            .confirm_transfer(session_id, true, accept, &state.pairing_options)
+            .await
+            .unwrap();
+        assert_eq!(
+            state.pairing_options.read().accept_incoming_settings,
+            accept
+        );
+    }
 }
 
 #[tokio::test]
@@ -2371,7 +2386,7 @@ async fn joining_with_a_malformed_code_says_what_a_code_looks_like() {
     let state = state_in(&dir, "tok-nohost").await;
     let error = state
         .pairing
-        .start_client_by_code(state.clone(), "12345".into(), false)
+        .start_client_by_code(state.clone(), "12345".into())
         .await
         .unwrap_err();
     assert_eq!(error, super::discovery::INVALID_CODE);

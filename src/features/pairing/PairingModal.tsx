@@ -157,7 +157,7 @@ export function PairingModal({
   const { airgapExport, clearExport, player, startAirgapSender, handleAirgapImport } = useAirgapFlow({
     context: actionContext,
     senderViewActive: viewMode === "airgap-sender",
-    includeSettings,
+    acceptSettings: includeSettings,
     capture,
     stopCamera,
     showView,
@@ -175,7 +175,7 @@ export function PairingModal({
   };
   const fileTransfer = useFileTransfer({
     context: actionContext,
-    includeSettings,
+    acceptSettings: includeSettings,
     showView,
     onImported: completeWithFile,
   });
@@ -402,7 +402,7 @@ export function PairingModal({
   const { initHostSession, handleConnectByCode, handleSelectRole, handleConfirmTransfer } = usePairingSession({
     context: actionContext,
     roleAutoSelectedRef,
-    includeSettings,
+    acceptSettings: includeSettings,
     setConfirmed: setConfirmedTransfer,
   });
 
@@ -539,8 +539,6 @@ export function PairingModal({
       <div className="pairing-body">
         {isWaitingState && viewMode === "select-role" && (
           <RoleSelectView
-            includeSettings={includeSettings}
-            onIncludeSettingsChange={setIncludeSettings}
             onChoose={(role) => {
               // The receiver shows the link code and the sender types it, so the device that
               // types it is the one that sends the file if the other isn't on the network.
@@ -598,6 +596,8 @@ export function PairingModal({
             nearbyName={nearbyShareName()}
             busy={busy}
             awaitingConfirm={fileTransfer.awaitingConfirm}
+            acceptSettings={includeSettings}
+            onAcceptSettingsChange={setIncludeSettings}
             onConfirm={fileTransfer.confirmImport}
             onCancel={requestClose}
             onBack={goBack}
@@ -613,6 +613,8 @@ export function PairingModal({
             airgapAccountCount={capture.accountCount}
             airgapImporting={capture.importing}
             airgapCapturedChunks={capture.chunks}
+            acceptSettings={includeSettings}
+            onAcceptSettingsChange={setIncludeSettings}
             cameraError={cameraError}
             cameraFailed={cameraFailed}
             isFrontCamera={isFrontCamera}
@@ -693,6 +695,8 @@ export function PairingModal({
             accountCount={confirm.accountCount}
             busy={busy}
             confirmed={confirmedTransfer}
+            acceptSettings={includeSettings}
+            onAcceptSettingsChange={setIncludeSettings}
             onConfirm={() => void handleConfirmTransfer(confirm.sessionId, true, confirm.isSender)}
             onCancel={() => void handleConfirmTransfer(confirm.sessionId, false, confirm.isSender)}
           />

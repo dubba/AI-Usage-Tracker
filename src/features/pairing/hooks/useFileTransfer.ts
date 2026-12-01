@@ -30,13 +30,13 @@ export const SHARE_OUTCOME_EVENT = "aiut-file-share-outcome";
  */
 export function useFileTransfer({
   context,
-  includeSettings,
+  acceptSettings,
   showView,
   onImported,
 }: {
   context: PairingActionContext;
-  /** "Also Sync Settings and Layout" on this device: what it sends, and what it accepts. */
-  includeSettings: boolean;
+  /** "Also sync settings and layout" on this device, if it receives. A sender always includes them. */
+  acceptSettings: boolean;
   showView: (view: ViewMode) => void;
   /** The receiver added the accounts. */
   onImported: (summary: SyncSummary) => void;
@@ -120,7 +120,7 @@ export function useFileTransfer({
   const makeFile = () =>
     step(
       "Couldn't make the file",
-      () => pairingApi.sendFile(codeRef.current, includeSettings, includeSettings ? collectUiState() : undefined),
+      () => pairingApi.sendFile(codeRef.current, true, collectUiState()),
       (shareMenu) => {
         setCanShare(shareMenu);
         setSendState((current) => (current ? { ...current, made: true } : current));
@@ -145,7 +145,7 @@ export function useFileTransfer({
     setAwaitingConfirm(false);
     void step(
       "Couldn't add the accounts",
-      () => pairingApi.importFile(ticket, includeSettings),
+      () => pairingApi.importFile(ticket, acceptSettings),
       (summary) => {
         setPreview(null);
         onImported(summary);

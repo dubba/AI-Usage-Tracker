@@ -49,6 +49,22 @@ pub(crate) fn quote_windows_run_value(app_name: &str) {
     }
 }
 
+/// Turns start at login on or off with the system.
+#[cfg(desktop)]
+pub(crate) fn set_enabled(
+    app: &tauri::AppHandle,
+    enabled: bool,
+) -> Result<(), tauri_plugin_autostart::Error> {
+    use tauri_plugin_autostart::ManagerExt;
+    if enabled {
+        app.autolaunch().enable()?;
+        quote_windows_run_value(&app.package_info().name);
+        Ok(())
+    } else {
+        app.autolaunch().disable()
+    }
+}
+
 #[cfg(not(windows))]
 #[cfg_attr(mobile, allow(dead_code))]
 pub(crate) fn quote_windows_run_value(_app_name: &str) {}

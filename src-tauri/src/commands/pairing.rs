@@ -7,7 +7,6 @@ use tauri::{AppHandle, State};
 pub async fn pairing_start_host(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
-    accept_settings: bool,
     legacy_code: bool,
     role: String,
 ) -> CommandResult<crate::pairing::PairingHostInit> {
@@ -16,7 +15,7 @@ pub async fn pairing_start_host(
     crate::platform::lan_binding::prepare_pairing_network().await;
     state
         .pairing
-        .start_host(state.inner().clone(), accept_settings, legacy_code, role)
+        .start_host(state.inner().clone(), legacy_code, role)
         .await
         .map_err(Into::into)
 }
@@ -61,13 +60,12 @@ pub async fn pairing_start_client_by_code(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     code: String,
-    accept_settings: bool,
 ) -> CommandResult<()> {
     crate::platform::capture_protection::release(&app);
     crate::platform::lan_binding::prepare_pairing_network().await;
     state
         .pairing
-        .start_client_by_code(state.inner().clone(), code, accept_settings)
+        .start_client_by_code(state.inner().clone(), code)
         .await
         .map_err(join_error)
 }
@@ -95,10 +93,16 @@ pub async fn pairing_confirm_transfer(
     state: State<'_, Arc<AppState>>,
     session_id: String,
     confirmed: bool,
+    accept_settings: bool,
 ) -> CommandResult<()> {
     state
         .pairing
-        .confirm_transfer(&session_id, confirmed, &state.pairing_options)
+        .confirm_transfer(
+            &session_id,
+            confirmed,
+            accept_settings,
+            &state.pairing_options,
+        )
         .await
         .map_err(Into::into)
 }
@@ -142,14 +146,6 @@ pub fn pairing_set_pending_ui_state(
     }
     limits::check_ui_state_size(&ui_state)?;
     state.pairing_options.write().pending_ui_state = Some(ui_state);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn pairing_clear_pending_ui_state(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
-    let mut options = state.pairing_options.write();
-    options.pending_ui_state = None;
-    options.include_settings = false;
     Ok(())
 }
 
