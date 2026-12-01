@@ -9,7 +9,15 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || "0.0.0.0",
+    // This machine only. The Android emulator and a USB phone reach it through `adb reverse`, and the
+    // iOS simulator shares this machine's network; for a device that needs the network (a physical
+    // iPhone, or `--host`), the Tauri CLI sets TAURI_DEV_HOST.
+    host: host || "127.0.0.1",
+    fs: {
+      // Vite would serve the whole repository folder, gitignored files included: the signing
+      // secrets in `.secrets/`, the audit reports, device captures. Only the app's own files.
+      allow: ["src", "public", "index.html", "node_modules"],
+    },
     hmr: host
       ? {
           protocol: "ws",
