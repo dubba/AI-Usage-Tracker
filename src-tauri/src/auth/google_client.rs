@@ -47,7 +47,7 @@ pub(crate) async fn refresh_google_secret(
     let client_secret = client_secret();
     refresh_oauth_secret(
         RefreshRequest {
-            client: &app.client,
+            client: &app.no_redirect_client,
             provider: "Google",
             url: TOKEN_URL,
             body: RefreshBody::Form(&[

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (5 changes)
+## Unreleased (6 changes)
 
 ### Improved (2)
 
@@ -12,9 +12,10 @@
 - In **Sync Devices**, sending a transfer file from Windows now invokes Google **Quick Share for Windows** directly when installed so Android devices are discovered, and shows a **Quick Share Not Available** prompt with a **Save to a File** option if it falls back to the Windows Share panel.
 - Claude limit reset grants with multiple remaining uses now expand into one row per remaining reset (each with its own **Use** button) and are counted accurately in the "more resets" toggle and confirmation dialog.
 
-### Security (1)
+### Security (2)
 
 - In **Sync Devices**, a device set to **Receive** can no longer be made to send its accounts by the device that enters its link code, and a device set to **Send** can no longer be made to receive. If both devices choose the same role, the link ends and nothing is transferred.
+- Signing in and refreshing a sign-in no longer follow a redirect, so a redirect from a provider can never send your sign-in tokens or API key to another site.
 
 ## v0.7.4 - 2026-12-01 (9 changes)
 

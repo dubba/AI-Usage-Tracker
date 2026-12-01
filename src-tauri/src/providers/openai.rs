@@ -243,7 +243,7 @@ async fn refresh_secret(
 ) -> Result<OAuthSecret, ProviderError> {
     refresh_oauth_secret(
         RefreshRequest {
-            client: &app.client,
+            client: &app.no_redirect_client,
             provider: "OpenAI",
             url: TOKEN_URL,
             body: RefreshBody::Form(&[

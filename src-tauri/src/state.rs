@@ -130,7 +130,7 @@ fn build_http_client(redirects: reqwest::redirect::Policy) -> Result<Client, req
 /// Redirects provider requests may follow: at most 10, and only to HTTPS
 /// addresses, so a redirect cannot move a request onto an unencrypted link.
 /// (A redirect that changes origin still drops `Authorization` and cookies;
-/// requests with a custom key header use `api_key_client` instead.)
+/// requests with a custom key header, or a secret in the body, use [`NoRedirectClient`] instead.)
 pub(crate) fn provider_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 10 {
@@ -143,6 +143,28 @@ pub(crate) fn provider_redirects() -> reqwest::redirect::Policy {
     })
 }
 
+/// For requests whose secret reqwest would carry along when a redirect changes origin: an API key
+/// in a custom header (L-84), or a refresh token, authorization code or API key in the body, which
+/// a 307 or 308 sends again in full. It follows no redirect at all. Its own type, so that sending
+/// such a request with the ordinary client does not compile (`RefreshBody::post`,
+/// `RefreshRequest::client`).
+#[derive(Clone)]
+pub struct NoRedirectClient(Client);
+
+impl NoRedirectClient {
+    pub(crate) fn new() -> Result<Self, reqwest::Error> {
+        build_http_client(reqwest::redirect::Policy::none()).map(Self)
+    }
+
+    pub(crate) fn get(&self, url: &str) -> reqwest::RequestBuilder {
+        self.0.get(url)
+    }
+
+    pub(crate) fn post(&self, url: &str) -> reqwest::RequestBuilder {
+        self.0.post(url)
+    }
+}
+
 pub struct AppState {
     pub store: AccountStore,
     pub account_order: AccountOrderStore,
@@ -152,11 +174,7 @@ pub struct AppState {
     /// Weekly usage readings for the Usage page.
     pub history: HistoryStore,
     pub client: Client,
-    /// For requests that carry an API key in a custom header. It follows no
-    /// redirect at all: reqwest only strips `Authorization` and cookies when a
-    /// redirect changes origin, so a custom key header would travel to wherever
-    /// a redirect pointed (L-84).
-    pub api_key_client: Client,
+    pub no_redirect_client: NoRedirectClient,
     pub pending_login: RwLock<Option<LoginStatus>>,
     /// The loopback OAuth callback (`redirect_uri`) of the sign-in that set
     /// it, keyed by attempt id. The mobile navigation guard lets the main
@@ -235,8 +253,7 @@ impl AppState {
         // Cannot fail: unreadable history is set aside and the app starts without it.
         let history = HistoryStore::load(&data_dir);
         let client = build_http_client(provider_redirects()).map_err(|error| error.to_string())?;
-        let api_key_client = build_http_client(reqwest::redirect::Policy::none())
-            .map_err(|error| error.to_string())?;
+        let no_redirect_client = NoRedirectClient::new().map_err(|error| error.to_string())?;
         Ok(Self {
             store,
             account_order,
@@ -245,7 +262,7 @@ impl AppState {
             settings,
             history,
             client,
-            api_key_client,
+            no_redirect_client,
             pending_login: RwLock::new(None),
             login_callback: RwLock::new(None),
             pending_auth_exchange: Mutex::new(None),

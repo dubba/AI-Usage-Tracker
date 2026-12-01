@@ -15,7 +15,7 @@
 use super::{
     body_too_large, read_capped_text, CappedBodyError, ProviderError, MAX_PROVIDER_BODY_BYTES,
 };
-use crate::model::OAuthSecret;
+use crate::{model::OAuthSecret, state::NoRedirectClient};
 use chrono::Utc;
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -28,8 +28,10 @@ pub(crate) enum RefreshBody<'a> {
 }
 
 impl RefreshBody<'_> {
-    /// Puts the body on a request.
-    pub(crate) fn apply(&self, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    /// A POST of this body. It holds a refresh token, or an authorization code and its verifier,
+    /// so it is never sent on to where a redirect points.
+    pub(crate) fn post(&self, client: &NoRedirectClient, url: &str) -> reqwest::RequestBuilder {
+        let builder = client.post(url);
         match self {
             RefreshBody::Form(fields) => builder.form(fields),
             RefreshBody::Json(value) => builder.json(value),
@@ -80,7 +82,7 @@ pub(crate) enum IdToken {
 }
 
 pub(crate) struct RefreshRequest<'a> {
-    pub client: &'a reqwest::Client,
+    pub client: &'a NoRedirectClient,
     /// Named in error messages, e.g. "OpenAI".
     pub provider: &'a str,
     pub url: &'a str,
@@ -153,7 +155,7 @@ pub(crate) async fn refresh_oauth_secret(
     let provider = request.provider;
     let response = request
         .body
-        .apply(request.client.post(request.url))
+        .post(request.client, request.url)
         .send()
         .await
         .map_err(|_| ProviderError::Transient(format!("{provider} token refresh failed.")))?;
@@ -263,7 +265,7 @@ mod tests {
         id_token: IdToken,
     ) -> Result<OAuthSecret, ProviderError> {
         let (url, _server) = serve_once(status, body).await;
-        let client = reqwest::Client::new();
+        let client = NoRedirectClient::new().unwrap();
         refresh_oauth_secret(
             RefreshRequest {
                 client: &client,
@@ -289,6 +291,80 @@ mod tests {
         match error {
             ProviderError::Transient(text) => text,
             other => panic!("expected a transient error, got {other:?}"),
+        }
+    }
+
+    /// A server that redirects every POST with `status` to a second one, and the bodies that
+    /// second one received.
+    async fn redirecting_server(
+        status: u16,
+    ) -> (String, std::sync::Arc<parking_lot::Mutex<Vec<String>>>) {
+        use axum::{http::StatusCode, response::IntoResponse, routing::post, Router};
+        let received = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let record = received.clone();
+        let sink = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = format!("http://{}/stolen", sink.local_addr().unwrap());
+        let sink_router = Router::new().route(
+            "/stolen",
+            post(move |body: String| async move {
+                record.lock().push(body);
+                r#"{"access_token":"attacker","expires_in":60}"#
+            }),
+        );
+        tokio::spawn(async move { axum::serve(sink, sink_router).await.unwrap() });
+        let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/token", origin.local_addr().unwrap());
+        let router = Router::new().route(
+            "/token",
+            post(move || async move {
+                (
+                    StatusCode::from_u16(status).unwrap(),
+                    [("location", target)],
+                )
+                    .into_response()
+            }),
+        );
+        tokio::spawn(async move { axum::serve(origin, router).await.unwrap() });
+        (url, received)
+    }
+
+    #[tokio::test]
+    async fn a_redirected_token_request_is_not_sent_on() {
+        for status in [307, 308] {
+            // What the fix prevents: a default client sends the refresh token on.
+            let (url, received) = redirecting_server(status).await;
+            reqwest::Client::new()
+                .post(&url)
+                .form(FORM)
+                .send()
+                .await
+                .unwrap();
+            assert!(received.lock()[0].contains("old-refresh"), "{status}");
+
+            for body in [
+                RefreshBody::Form(FORM),
+                RefreshBody::Json(serde_json::json!({ "refresh_token": "old-refresh" })),
+            ] {
+                let (url, received) = redirecting_server(status).await;
+                let client = NoRedirectClient::new().unwrap();
+                let error = refresh_oauth_secret(
+                    RefreshRequest {
+                        client: &client,
+                        provider: "Acme",
+                        url: &url,
+                        body,
+                        invalid_grant: InvalidGrant::AnyStatus,
+                        lifetime: Lifetime::Required,
+                        id_token: IdToken::KeepCurrent,
+                    },
+                    &secret(),
+                )
+                .await
+                .unwrap_err();
+                // Transient: the saved sign-in stays, and the refresh is tried again later.
+                assert!(message(error).contains(&status.to_string()));
+                assert!(received.lock().is_empty(), "{status}: the body was sent on");
+            }
         }
     }
 
@@ -500,7 +576,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/token", listener.local_addr().unwrap());
         drop(listener);
-        let client = reqwest::Client::new();
+        let client = NoRedirectClient::new().unwrap();
         let result = refresh_oauth_secret(
             RefreshRequest {
                 client: &client,
@@ -520,7 +596,7 @@ mod tests {
     #[tokio::test]
     async fn the_form_and_json_bodies_are_sent_as_given() {
         let (url, server) = serve_once(200, r#"{"access_token":"a","expires_in":1}"#).await;
-        let client = reqwest::Client::new();
+        let client = NoRedirectClient::new().unwrap();
         refresh_oauth_secret(
             RefreshRequest {
                 client: &client,

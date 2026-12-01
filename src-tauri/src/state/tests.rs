@@ -641,7 +641,7 @@ async fn provider_requests_do_not_follow_a_redirect_to_an_unencrypted_address() 
 }
 
 #[tokio::test]
-async fn the_api_key_client_never_sends_its_key_header_to_a_redirect_target() {
+async fn the_no_redirect_client_never_sends_a_key_header_to_a_redirect_target() {
     // L-84: reqwest forwards a custom header such as `x-goog-api-key` across
     // origins, so the request that carries it must not follow redirects.
     let temp = tempfile::tempdir().unwrap();
@@ -662,11 +662,11 @@ async fn the_api_key_client_never_sends_its_key_header_to_a_redirect_target() {
         "reqwest forwards the custom header"
     );
 
-    // The api-key client stops at the redirect and never reaches the target.
+    // The no-redirect client stops at the redirect and never reaches the target.
     let (url, seen) = redirect_to_a_recording_server().await;
     let response = app
-        .api_key_client
-        .get(url)
+        .no_redirect_client
+        .get(&url)
         .header("x-goog-api-key", "AIzaSyExampleKey")
         .send()
         .await
@@ -679,17 +679,24 @@ async fn the_api_key_client_never_sends_its_key_header_to_a_redirect_target() {
 }
 
 #[test]
-fn only_the_google_models_request_uses_the_api_key_client() {
-    // Anything that puts the key in a header must use `api_key_client`.
+fn requests_with_a_key_use_the_no_redirect_client() {
+    // Anything that puts the key in a header must use `no_redirect_client`.
     let source = include_str!("../providers/google_ai_studio/mod.rs");
     let code = source.split("#[cfg(test)]").next().unwrap();
     for (index, _) in code.match_indices("x-goog-api-key") {
         let before = &code[index.saturating_sub(260)..index];
         assert!(
-            before.contains("api_key_client"),
-            "a request with x-goog-api-key does not use api_key_client: {before}"
+            before.contains("no_redirect_client"),
+            "a request with x-goog-api-key does not use no_redirect_client: {before}"
         );
     }
+    // And the lookup that puts the key in its body.
+    let source = include_str!("../auth/google_ai_studio_oauth/projects.rs");
+    let at = source.find("keys:lookupKey").expect("the key lookup");
+    assert!(
+        source[at - 120..at].contains("no_redirect_client"),
+        "the API-key lookup must use no_redirect_client"
+    );
 }
 
 /// A failed removal must not touch the phone's in-app provider session, and

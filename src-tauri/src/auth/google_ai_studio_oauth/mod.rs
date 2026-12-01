@@ -559,7 +559,7 @@ async fn exchange_tokens(context: &LoginContext, code: &str) -> Result<TokenResp
         ("grant_type", "authorization_code"),
         ("code_verifier", context.verifier.as_str()),
     ])
-    .apply(context.app.client.post(TOKEN_URL))
+    .post(&context.app.no_redirect_client, TOKEN_URL)
     .send()
     .await
     .map_err(|_| network_unavailable("Google token exchange"))?;

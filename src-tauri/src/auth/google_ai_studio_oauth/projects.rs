@@ -30,8 +30,9 @@ pub(super) async fn lookup_key_project(
     api_key: &str,
     access_token: &str,
 ) -> Result<Option<CloudProjectOption>, String> {
+    // The key is in the body, which a redirect would send on.
     let response = app
-        .client
+        .no_redirect_client
         .post("https://apikeys.googleapis.com/v2/keys:lookupKey")
         .bearer_auth(access_token)
         .json(&serde_json::json!({ "keyString": api_key }))

@@ -241,7 +241,7 @@ pub(super) async fn exchange_openai(
         ("code_verifier", context.verifier.as_str()),
         ("redirect_uri", context.redirect_uri.as_str()),
     ])
-    .apply(context.app.client.post(OPENAI_TOKEN_URL))
+    .post(&context.app.no_redirect_client, OPENAI_TOKEN_URL)
     .send()
     .await
     .map_err(|error| ExchangeError::from_send("OpenAI token exchange failed", &error))?;
@@ -299,7 +299,7 @@ pub(super) async fn exchange_anthropic(
         "redirect_uri": context.redirect_uri.clone(),
         "code_verifier": context.verifier.clone(),
     }))
-    .apply(context.app.client.post(ANTHROPIC_TOKEN_URL))
+    .post(&context.app.no_redirect_client, ANTHROPIC_TOKEN_URL)
     .send()
     .await
     .map_err(|error| ExchangeError::from_send("Anthropic token exchange failed", &error))?;
@@ -349,7 +349,7 @@ pub(super) async fn exchange_antigravity(
         ("grant_type", "authorization_code"),
         ("code_verifier", context.verifier.as_str()),
     ])
-    .apply(context.app.client.post(GOOGLE_TOKEN_URL))
+    .post(&context.app.no_redirect_client, GOOGLE_TOKEN_URL)
     .send()
     .await
     .map_err(|error| ExchangeError::from_send("Google token exchange failed", &error))?;
