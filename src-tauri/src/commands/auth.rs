@@ -208,7 +208,9 @@ pub fn cancel_login(
         let mut pending = state.pending_login.write();
         let cancellable = pending
             .as_ref()
-            .is_some_and(|login| login.attempt_id == attempt_id && login.status.is_in_progress());
+            .is_some_and(|login| login.attempt_id == attempt_id && login.status.is_in_progress())
+            // An account being saved finishes connecting: the cancel is too late for it.
+            && !state.login_is_saving(&attempt_id);
         if cancellable {
             *pending = Some(LoginStatus {
                 attempt_id: attempt_id.clone(),

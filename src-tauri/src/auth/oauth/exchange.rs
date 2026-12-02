@@ -175,24 +175,18 @@ pub(super) async fn complete_exchange(
                 .or_else(|| duplicate.as_ref().and_then(|account| account.plan.clone())),
         },
     );
-    if !context.app.login_is_waiting(&context.attempt_id) {
-        return Err("The login attempt was canceled.".into());
-    }
+    // From here a cancel waits for the save: the account is either not saved, or saved and
+    // shown as connected.
+    let claim = context
+        .app
+        .claim_login_save(&context.attempt_id)
+        .ok_or_else(|| ExchangeError::from("The login attempt was canceled.".to_string()))?;
     let account = context
         .app
         .persist_connected_account(account, &secret)
         .await
         .map_err(|error| error.to_string())?;
-    let mut pending = context.app.pending_login.write();
-    if pending
-        .as_ref()
-        .is_some_and(|login| login.attempt_id == context.attempt_id)
-    {
-        *pending = Some(LoginStatus::complete(
-            context.attempt_id.clone(),
-            account.clone(),
-        ));
-    }
+    claim.complete(account.clone());
     let refresh_app = context.app.clone();
     let refresh_account_id = account.id.clone();
     let refresh_attempt_id = context.attempt_id.clone();

@@ -82,6 +82,43 @@ impl Drop for PendingLoginGuard {
     }
 }
 
+/// A sign-in's account being saved (`AppState::claim_login_save`). While it is held, nothing can
+/// cancel, time out or fail that attempt, so a cancel can never land between the save and the
+/// "connected" it reports; a cancel that comes during the save finds the account connected.
+#[must_use = "dropping this ends the save without marking the sign-in connected"]
+pub struct LoginSaveClaim {
+    app: Arc<AppState>,
+    attempt_id: String,
+    completed: bool,
+}
+
+impl LoginSaveClaim {
+    /// The account was saved: the sign-in is connected. The status and the end of the claim
+    /// share the pending-login lock, so nothing can fail the attempt in between.
+    pub fn complete(mut self, account: Account) {
+        let mut pending = self.app.pending_login.write();
+        if pending
+            .as_ref()
+            .is_some_and(|login| login.attempt_id == self.attempt_id)
+        {
+            *pending = Some(LoginStatus::complete(self.attempt_id.clone(), account));
+        }
+        self.app.end_login_save(&self.attempt_id);
+        self.completed = true;
+    }
+}
+
+impl Drop for LoginSaveClaim {
+    /// The save failed or was dropped: the attempt can be failed or cancelled again.
+    fn drop(&mut self) {
+        if self.completed {
+            return;
+        }
+        let _pending = self.app.pending_login.write();
+        self.app.end_login_save(&self.attempt_id);
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ApiRuntime {
     pub endpoint: String,
@@ -176,6 +213,9 @@ pub struct AppState {
     pub client: Client,
     pub no_redirect_client: NoRedirectClient,
     pub pending_login: RwLock<Option<LoginStatus>>,
+    /// The sign-in whose account is being saved (`LoginSaveClaim`). Always locked inside
+    /// `pending_login`, never the other way round.
+    login_saving: Mutex<Option<String>>,
     /// The loopback OAuth callback (`redirect_uri`) of the sign-in that set
     /// it, keyed by attempt id. The mobile navigation guard lets the main
     /// window load only this URL's origin and path, and only while that same
@@ -264,6 +304,7 @@ impl AppState {
             client,
             no_redirect_client,
             pending_login: RwLock::new(None),
+            login_saving: Mutex::new(None),
             login_callback: RwLock::new(None),
             pending_auth_exchange: Mutex::new(None),
             login_status_lock: AsyncMutex::new(()),
@@ -373,9 +414,44 @@ impl AppState {
             .is_some_and(|login| login.is_waiting_for(attempt_id))
     }
 
+    /// Starts saving the account of sign-in `attempt_id`, if it is still waiting and not already
+    /// saving. Until the claim completes or drops, the attempt cannot be cancelled, timed out or
+    /// failed (`update_login_if_waiting`, `cancel_login`, `abandon_waiting_login` leave it alone).
+    pub fn claim_login_save(self: &Arc<Self>, attempt_id: &str) -> Option<LoginSaveClaim> {
+        let pending = self.pending_login.read();
+        if !pending
+            .as_ref()
+            .is_some_and(|login| login.is_waiting_for(attempt_id))
+        {
+            return None;
+        }
+        let mut saving = self.login_saving.lock();
+        if saving.is_some() {
+            return None;
+        }
+        *saving = Some(attempt_id.to_string());
+        Some(LoginSaveClaim {
+            app: self.clone(),
+            attempt_id: attempt_id.to_string(),
+            completed: false,
+        })
+    }
+
+    /// Whether sign-in `attempt_id` is saving its account. Call with `pending_login` held.
+    pub(crate) fn login_is_saving(&self, attempt_id: &str) -> bool {
+        self.login_saving.lock().as_deref() == Some(attempt_id)
+    }
+
+    fn end_login_save(&self, attempt_id: &str) {
+        let mut saving = self.login_saving.lock();
+        if saving.as_deref() == Some(attempt_id) {
+            *saving = None;
+        }
+    }
+
     /// Runs `update` on the pending login only while attempt `attempt_id` is
-    /// still waiting. The check and the write share one lock, so an attempt that
-    /// completes or is cancelled at the same moment is never overwritten.
+    /// still waiting and not saving its account. The check and the write share one lock, so an
+    /// attempt that completes or is cancelled at the same moment is never overwritten.
     /// Returns whether `update` ran.
     pub fn update_login_if_waiting(
         &self,
@@ -384,7 +460,9 @@ impl AppState {
     ) -> bool {
         let mut pending = self.pending_login.write();
         match pending.as_mut() {
-            Some(login) if login.is_waiting_for(attempt_id) => {
+            Some(login)
+                if login.is_waiting_for(attempt_id) && !self.login_is_saving(attempt_id) =>
+            {
                 update(login);
                 true
             }
@@ -485,7 +563,7 @@ impl AppState {
             let mut pending = self.pending_login.write();
             let matches = pending.as_ref().is_some_and(|login| {
                 login.attempt_id == attempt_id && login.status.is_in_progress()
-            });
+            }) && !self.login_is_saving(attempt_id);
             if matches {
                 *pending = None;
             }

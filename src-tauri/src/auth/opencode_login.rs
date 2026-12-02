@@ -275,9 +275,11 @@ async fn complete_login(
         label,
         reconnect_account_id,
     } = attempt;
-    if !state.login_is_waiting(&attempt_id) {
+    // From here a cancel waits for the save: the account is either not saved, or saved and
+    // shown as connected.
+    let Some(claim) = state.claim_login_save(&attempt_id) else {
         return;
-    }
+    };
 
     match add_account(
         state.clone(),
@@ -289,10 +291,9 @@ async fn complete_login(
     )
     .await
     {
-        Ok(account) => {
-            finish_window_login(&state, &attempt_id, account, window);
-        }
+        Ok(account) => finish_window_login(claim, account, window),
         Err(error) => {
+            drop(claim);
             state.fail_login_if_waiting(&attempt_id, error);
             close_login_window(&window);
         }

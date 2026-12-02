@@ -786,3 +786,84 @@ fn function_body<'a>(source: &'a str, signature: &str) -> &'a str {
     let body = &source[start..];
     &body[..body.find("\n}\n").expect("end of function")]
 }
+
+fn new_state() -> (tempfile::TempDir, Arc<AppState>) {
+    let directory = tempfile::tempdir().unwrap();
+    let state =
+        Arc::new(AppState::new(directory.path().to_path_buf(), "test-token".into()).unwrap());
+    (directory, state)
+}
+
+#[test]
+fn nothing_can_cancel_or_fail_a_sign_in_while_its_account_is_saved() {
+    let (_dir, state) = new_state();
+    state.begin_login("attempt-1", None).unwrap();
+    let claim = state.claim_login_save("attempt-1").expect("still waiting");
+    assert!(state.claim_login_save("attempt-1").is_none(), "one save");
+
+    // Cancel, close the window, time out: all refused during the save.
+    state.fail_login_if_waiting("attempt-1", "Sign-in was canceled.".into());
+    assert!(!state.abandon_waiting_login("attempt-1"));
+    assert!(state.login_is_saving("attempt-1"));
+    assert_eq!(pending_state(&state).unwrap().1, LoginState::Waiting);
+
+    claim.complete(Account::for_test());
+    assert_eq!(pending_state(&state).unwrap().1, LoginState::Complete);
+    assert!(!state.login_is_saving("attempt-1"));
+}
+
+#[test]
+fn a_cancel_before_the_save_stops_it() {
+    let (_dir, state) = new_state();
+    state.begin_login("attempt-1", None).unwrap();
+    state.fail_login_if_waiting("attempt-1", "Sign-in was canceled.".into());
+    assert!(state.claim_login_save("attempt-1").is_none());
+    assert_eq!(pending_state(&state).unwrap().1, LoginState::Failed);
+}
+
+#[test]
+fn a_save_that_fails_lets_the_sign_in_fail() {
+    let (_dir, state) = new_state();
+    state.begin_login("attempt-1", None).unwrap();
+    drop(state.claim_login_save("attempt-1").unwrap());
+    state.fail_login_if_waiting("attempt-1", "Unable to save.".into());
+    assert_eq!(pending_state(&state).unwrap().1, LoginState::Failed);
+}
+
+#[test]
+fn a_racing_cancel_and_save_never_both_win() {
+    // A cancel used to land between the "still waiting?" check and the save, so the account was
+    // saved and the sign-in then shown as connected or as cancelled. Now either the cancel wins
+    // and nothing is saved, or the save wins and the sign-in is connected.
+    let (_dir, state) = new_state();
+    for round in 0..300 {
+        let attempt = format!("attempt-{round}");
+        *state.pending_login.write() = Some(login(&attempt, LoginState::Waiting));
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let saver = {
+            let (state, barrier, attempt) = (state.clone(), barrier.clone(), attempt.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                let claim = state.claim_login_save(&attempt)?;
+                std::thread::yield_now();
+                claim.complete(Account::for_test());
+                Some(())
+            })
+        };
+        let canceller = {
+            let (state, barrier, attempt) = (state.clone(), barrier.clone(), attempt.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                state.fail_login_if_waiting(&attempt, "Sign-in was canceled.".into());
+            })
+        };
+        let saved = saver.join().unwrap().is_some();
+        canceller.join().unwrap();
+        let expected = if saved {
+            LoginState::Complete
+        } else {
+            LoginState::Failed
+        };
+        assert_eq!(pending_state(&state).unwrap().1, expected, "round {round}");
+    }
+}

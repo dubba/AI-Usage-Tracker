@@ -1,11 +1,10 @@
 # Changelog
 
-## Unreleased (9 changes)
+## Unreleased (10 changes)
 
 ### Improved (3)
 
 - In **Sync Devices**, **Also sync settings and layout** is now asked only on the receiving device, on the **Add accounts** screen beside **Add Accounts** (for Wi-Fi, a file from AirDrop or Quick Share, and QR codes), instead of on both devices before choosing Send or Receive. It is still on by default. The sending device always sends its settings and layout, and the receiving device takes them only if the switch is on.
-
 - In **Settings > Updates**, every state of the update action button (**Update**, **Download Update**, **Downloading…**, **Verifying…**, and **Installing…**) now uses the same accent-outlined dark style as **Check Now** instead of a solid green fill.
 - On desktop account cards, expanded limit resets now arrange into a 2-column grid aligned with the usage meters above instead of stacking in a single wide column.
 
@@ -14,8 +13,9 @@
 - In **Sync Devices**, sending a transfer file from Windows now invokes Google **Quick Share for Windows** directly when installed so Android devices are discovered, and shows a **Quick Share Not Available** prompt with a **Save to a File** option if it falls back to the Windows Share panel.
 - Claude limit reset grants with multiple remaining uses now expand into one row per remaining reset (each with its own **Use** button) and are counted accurately in the "more resets" toggle and confirmation dialog.
 
-### Security (4)
+### Security (5)
 
+- Cancelling a sign-in, or closing its window, at the moment the account is being saved can no longer save the account while showing the sign-in as cancelled. A cancel before the save stops it; one during the save lets it finish, and the account shows as connected.
 - In **Sync Devices**, a device set to **Receive** can no longer be made to send its accounts by the device that enters its link code, and a device set to **Send** can no longer be made to receive. If both devices choose the same role, the link ends and nothing is transferred.
 - Signing in and refreshing a sign-in no longer follow a redirect, so a redirect from a provider can never send your sign-in tokens or API key to another site.
 - When **Sync Devices** turns on launch at startup on a Windows computer, it now uses the same quoted command as the switch in Settings, so Windows cannot start a different program from part of the app's path.

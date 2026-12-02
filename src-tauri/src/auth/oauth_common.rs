@@ -51,28 +51,21 @@ pub(crate) fn merge_into_existing(duplicate: Option<&Account>, fields: Connected
     }
 }
 
-/// Ends a sign-in that has its own window (Grok, OpenCode): marks the attempt complete if it is
-/// still waiting and, on desktop, shows the "Account connected" page and closes the window.
-/// On mobile the sign-in poll loop (`mobile_auth`) shows the page instead. Returns whether
-/// the attempt was still waiting; if not, nothing was shown.
+/// Ends a sign-in that has its own window (Grok, OpenCode) once its account is saved under
+/// `claim`: marks the attempt complete and, on desktop, shows the "Account connected" page and
+/// closes the window. On mobile the sign-in poll loop (`mobile_auth`) shows the page instead.
 pub(crate) fn finish_window_login(
-    state: &AppState,
-    attempt_id: &str,
+    claim: crate::state::LoginSaveClaim,
     account: Account,
     window: tauri::WebviewWindow,
-) -> bool {
+) {
     #[cfg(desktop)]
     let connected = account.clone();
-    let completed = state.update_login_if_waiting(attempt_id, |login| {
-        *login = crate::model::LoginStatus::complete(attempt_id, account);
-    });
+    claim.complete(account);
     #[cfg(desktop)]
-    if completed {
-        crate::auth::result_pages::close_after_connected_page(window, &connected);
-    }
+    crate::auth::result_pages::close_after_connected_page(window, &connected);
     #[cfg(not(desktop))]
     let _ = window;
-    completed
 }
 
 #[derive(Debug, Deserialize)]

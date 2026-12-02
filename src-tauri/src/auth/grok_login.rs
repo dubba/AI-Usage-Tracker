@@ -389,13 +389,15 @@ async fn complete_cookie_login(
         }
     };
 
-    if !state.login_is_waiting(&attempt_id) {
+    // From here a cancel waits for the save: the account is either not saved, or saved and
+    // shown as connected.
+    let Some(claim) = state.claim_login_save(&attempt_id) else {
         if let Some(dir) = &temp_data_dir {
             let _ = std::fs::remove_dir_all(dir);
         }
         close_login_window(&window);
         return;
-    }
+    };
 
     let account = account_from_usage(
         state.as_ref(),
@@ -411,6 +413,7 @@ async fn complete_cookie_login(
             if let Some(dir) = &temp_data_dir {
                 let _ = std::fs::remove_dir_all(dir);
             }
+            drop(claim);
             state.fail_login_if_waiting(&attempt_id, error);
             close_login_window(&window);
             return;
@@ -428,6 +431,7 @@ async fn complete_cookie_login(
         if let Some(dir) = &temp_data_dir {
             let _ = std::fs::remove_dir_all(dir);
         }
+        drop(claim);
         state.fail_login_if_waiting(
             &attempt_id,
             format!("Unable to save the Grok connection: {error}"),
@@ -444,6 +448,7 @@ async fn complete_cookie_login(
                 if let Some(dir) = &temp_data_dir {
                     let _ = std::fs::remove_dir_all(dir);
                 }
+                drop(claim);
                 state.fail_login_if_waiting(
                     &attempt_id,
                     "The Grok account disappeared after login.".into(),
@@ -454,10 +459,9 @@ async fn complete_cookie_login(
         },
     };
 
-    if finish_window_login(&state, &attempt_id, account, window) {
-        if let Some(dir) = &temp_data_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
+    finish_window_login(claim, account, window);
+    if let Some(dir) = &temp_data_dir {
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
