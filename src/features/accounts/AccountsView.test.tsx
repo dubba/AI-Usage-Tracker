@@ -579,6 +579,7 @@ describe("AccountsView reorder hint banner", () => {
     });
     const banner = document.querySelector(".reorder-hint-banner");
     expect(banner).not.toBeNull();
+    expect(banner?.querySelector("svg.hint-banner-icon")).not.toBeNull();
     expect(banner?.textContent).toContain("Press & drag a card below or in the sidebar to reorder");
 
     const dismissBtn = banner?.querySelector<HTMLButtonElement>(".reorder-hint-dismiss");
@@ -596,6 +597,7 @@ describe("AccountsView reorder hint banner", () => {
     });
     const banner = document.querySelector(".reorder-hint-banner");
     expect(banner).not.toBeNull();
+    expect(banner?.querySelector("svg.hint-banner-icon")).not.toBeNull();
     expect(banner?.textContent).toContain("Press & drag a card below or in the sidebar to reorder");
   });
 
@@ -924,6 +926,7 @@ describe("AccountsView pull-to-refresh hint banner", () => {
     app = renderView(props);
     const banner = document.querySelector(".pull-refresh-hint-banner");
     expect(banner).not.toBeNull();
+    expect(banner?.querySelector("svg.hint-banner-icon")).not.toBeNull();
     expect(banner?.textContent).toContain("Pull down on the screen to refresh data");
 
     click(banner!.querySelector<HTMLButtonElement>(".pull-refresh-hint-dismiss")!);

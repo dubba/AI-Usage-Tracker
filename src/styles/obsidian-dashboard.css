@@ -1009,7 +1009,7 @@ button.summary-strip:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 8px 8px 8px 14px;
   margin: 0 0 12px;
   background: rgb(var(--purple-fill-rgb) / 0.14);
@@ -1020,6 +1020,13 @@ button.summary-strip:focus-visible {
   line-height: 1.4;
   font-weight: 500;
   box-sizing: border-box;
+}
+
+.reorder-hint-banner .hint-banner-icon,
+.pull-refresh-hint-banner .hint-banner-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
 }
 
 .reorder-hint-banner span,

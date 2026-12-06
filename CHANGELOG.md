@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0 changes)
+## Unreleased (1 change)
+
+### Improved (1)
+
+- Onboarding hint banners now include leading icons (an open hand for reordering cards and a downward arrow for pull-to-refresh).
 
 ## v0.7.5 - 2026-12-04 (10 changes)
 
