@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased (5 changes)
+## Unreleased (6 changes)
 
-### Security (5)
+### Security (6)
 
 - On Android, only the app's own QR scanner can use the camera. Sign-in pages shown inside the app, and any page they lead to, can no longer turn it on once you have allowed the camera for scanning.
 - On iPhone and iPad, the app's data (your account list, usage history, logs and the website data from sign-ins) is no longer copied into iCloud or computer backups. Restoring a backup now brings the app back empty, ready to sign in again; your sign-ins were never in backups, so restored accounts could not have worked anyway.
 - On Mac, iPhone, iPad and Windows, sign-ins left behind by accounts you have removed, by older versions or by an interrupted save are now deleted when the app starts, so old refresh tokens no longer sit in the Keychain or Windows Credential Manager. Nothing is deleted if the account list could not be read cleanly.
+- On Windows, saved sign-ins now stay on this PC. They were stored in a form that, on a work or school PC with a roaming profile, could be copied to other computers you sign in to; existing ones are moved over when the app starts.
 - Copying the local API token, or the settings block that contains it, now clears it from the clipboard after a minute on Mac and Windows, unless you have copied something else since.
 - On Android, another app can no longer make this app open one of its own private files by sending it a file link.
 

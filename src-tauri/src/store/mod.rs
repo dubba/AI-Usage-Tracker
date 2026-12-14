@@ -17,6 +17,8 @@ pub(crate) mod credential_file;
 mod credentials;
 #[cfg(windows)]
 pub(crate) use credentials::uninstall as credential_uninstall;
+#[cfg(windows)]
+pub(crate) use credentials::{make_roaming_credentials_local, use_local_machine_credentials};
 pub(crate) mod installation;
 pub(crate) mod json_file;
 pub(crate) mod settings;

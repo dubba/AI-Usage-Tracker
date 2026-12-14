@@ -69,6 +69,16 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     };
     crate::store::set_data_dir(data_dir.clone());
     diagnostics::init(&data_dir);
+    // Windows: credentials stay on this PC instead of roaming with the user's profile (N-10).
+    #[cfg(windows)]
+    {
+        crate::store::use_local_machine_credentials();
+        if let Some(converted @ 1..) = crate::store::make_roaming_credentials_local() {
+            diagnostics::info(&format!(
+                "Moved {converted} saved sign-in entries from roaming to this PC only"
+            ));
+        }
+    }
     // Account details, logs and sign-in site data stay out of iCloud and computer backups (N-09).
     #[cfg(target_os = "ios")]
     crate::platform::ios_backup::exclude_app_data_from_backup(&data_dir);

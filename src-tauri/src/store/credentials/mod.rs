@@ -15,6 +15,10 @@ mod orphan_sweep;
 pub(crate) use orphan_sweep::sweep_orphaned_credentials;
 #[cfg(any(windows, test))]
 pub(crate) mod uninstall;
+#[cfg(any(windows, test))]
+mod windows_local;
+#[cfg(windows)]
+pub(crate) use windows_local::{make_roaming_credentials_local, use_local_machine_credentials};
 
 use self::cache::{
     cached_secret, cached_secret_is_clean, forget_secret, mark_secret_clean, remember_secret,
