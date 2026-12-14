@@ -86,7 +86,7 @@ pub(crate) fn remove_app_credentials(services: &[&str]) -> bool {
 }
 
 #[cfg(windows)]
-mod windows {
+pub(super) mod windows {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
     use windows_sys::Win32::Security::Credentials::{
         CredDeleteW, CredEnumerateW, CredFree, CREDENTIALW, CRED_TYPE_GENERIC,
@@ -94,7 +94,7 @@ mod windows {
 
     /// The names of every generic credential the user has, or `None` when the list cannot be
     /// read. Only `Type` and `TargetName` are looked at; the secret is never read.
-    pub(super) fn generic_credential_targets() -> Option<Vec<String>> {
+    pub(in crate::store::credentials) fn generic_credential_targets() -> Option<Vec<String>> {
         let mut count: u32 = 0;
         let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: a null filter lists every credential; on success Windows sets `count` and

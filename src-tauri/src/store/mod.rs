@@ -29,6 +29,11 @@ pub use installation::ensure_clean_installation;
 // Only `credential_file` names this type, and it is compiled under the same cfg (see above).
 #[cfg(all(target_os = "ios", not(debug_assertions)))]
 pub use credentials::allow_background_credential_access;
+#[cfg(all(
+    any(target_os = "macos", target_os = "ios", windows),
+    not(debug_assertions)
+))]
+pub(crate) use credentials::sweep_orphaned_credentials;
 #[cfg(any(target_os = "android", debug_assertions))]
 pub use credentials::UpgradeReport;
 pub use credentials::{

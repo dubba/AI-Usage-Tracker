@@ -6,6 +6,13 @@ mod keychain_access;
 pub(super) mod keyring_store;
 #[cfg(not(target_os = "android"))]
 pub(super) mod legacy_cleanup;
+#[cfg(not(target_os = "android"))]
+mod orphan_sweep;
+#[cfg(all(
+    any(target_os = "macos", target_os = "ios", windows),
+    not(debug_assertions)
+))]
+pub(crate) use orphan_sweep::sweep_orphaned_credentials;
 #[cfg(any(windows, test))]
 pub(crate) mod uninstall;
 

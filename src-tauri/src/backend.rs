@@ -98,6 +98,21 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
         )
     })?);
     state.set_bridge_unavailable(bridge_unavailable);
+    // Saved sign-ins whose account is gone still hold refresh tokens. Swept here, before the
+    // refresh loop or any window can save a new one (N-05).
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios", windows),
+        not(debug_assertions)
+    ))]
+    crate::store::sweep_orphaned_credentials(
+        &data_dir,
+        &state
+            .store
+            .list()
+            .into_iter()
+            .map(|account| account.id)
+            .collect::<Vec<_>>(),
+    );
     // Sign-ins saved before the background refresh existed are readable only while
     // the phone is unlocked. Converting them needs an unlocked phone, which the
     // app has whenever the user opens it.
