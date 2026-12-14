@@ -18,6 +18,9 @@ use icons::*;
 // (see the matching `#[path]` module in `src/lib.rs`).
 #[path = "webview_ipc_patch.rs"]
 mod webview_ipc_patch;
+// Camera and microphone only for the app's own page (N-04); tested the same way.
+#[path = "webview_permission_patch.rs"]
+mod webview_permission_patch;
 
 /// Every command the frontend can invoke. Tauri generates an `allow-<command>`
 /// permission for each, and the capability files decide which window gets which.

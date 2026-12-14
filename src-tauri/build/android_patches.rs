@@ -7,10 +7,9 @@ pub(super) fn patch_android_webview_templates(manifest_dir: &Path) {
         webview_ipc_patch::patch_rust_webview_ipc(&patch_rust_webview(content))
     });
     patch_file(&generated.join("Ipc.kt"), webview_ipc_patch::patch_ipc);
-    patch_file(
-        &generated.join("RustWebChromeClient.kt"),
-        patch_chrome_client,
-    );
+    patch_file(&generated.join("RustWebChromeClient.kt"), |content| {
+        webview_permission_patch::patch_permission_request(&patch_chrome_client(content))
+    });
     patch_file(
         &generated.join("RustWebViewClient.kt"),
         patch_webview_client,
@@ -24,6 +23,17 @@ pub(super) fn patch_android_webview_templates(manifest_dir: &Path) {
         .is_ok_and(|content| content.contains("webViewClient.currentUrl"));
     let listener_missing = fs::read_to_string(generated.join("RustWebView.kt"))
         .is_ok_and(|content| !content.contains("installIpcListener()"));
+    // Same for the camera gate: without it any page in the WebView could use the camera (N-04).
+    let permission_gate_missing = fs::read_to_string(generated.join("RustWebChromeClient.kt"))
+        .is_ok_and(|content| !webview_permission_patch::has_permission_gate(&content));
+    if permission_gate_missing {
+        let message = "The Android camera permission patch did not apply to the generated \
+                       Kotlin; any page could use the camera. Update src-tauri/webview_permission_patch.rs.";
+        if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+            panic!("{message}");
+        }
+        println!("cargo:warning={message}");
+    }
     if still_legacy || listener_missing {
         let message = "The Android IPC origin patch did not apply to the generated Kotlin; IPC \
                        would trust the last navigation URL. Update src-tauri/webview_ipc_patch.rs.";

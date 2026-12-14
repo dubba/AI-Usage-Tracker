@@ -249,6 +249,9 @@ pub fn run() {
 #[cfg(test)]
 #[path = "../webview_ipc_patch.rs"]
 mod webview_ipc_patch;
+#[cfg(test)]
+#[path = "../webview_permission_patch.rs"]
+mod webview_permission_patch;
 
 #[cfg(test)]
 mod tests {
