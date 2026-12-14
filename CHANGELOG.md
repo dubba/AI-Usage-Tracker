@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased (1 change)
+## Unreleased (2 changes)
 
-### Security (1)
+### Security (2)
 
+- On phones, when an in-app sign-in ends (connected, failed, cancelled or timed out), the provider's website session and the data its pages stored are now cleared from the app instead of staying until the next sign-in, where on iPhone they were also included in device backups. This covers every provider on iPhone and iPad, and Grok, OpenCode Go and Google AI Studio on Android. Removing an account or deleting all app data now clears that site data too, not only the cookies. Your saved accounts are not affected.
 - A specially crafted reply from a provider can no longer crash the app by getting past the limit on how deeply its data may nest.
 
 ## v0.7.6 - 2026-12-06 (1 change)

@@ -9,11 +9,14 @@ import android.os.Bundle
 import android.os.Looper
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
+import androidx.webkit.WebStorageCompat
+import androidx.webkit.WebViewFeature
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -47,6 +50,11 @@ fun reapplyWindowInsetsFrom(view: WebView) {
 class MainActivity : TauriActivity() {
   companion object {
     private const val TAG = LOG_TAG
+
+    // What clearWebViewSignInData returns; src/auth/mobile_auth/android.rs reads these.
+    private const val SIGN_IN_DATA_CLEARED = 0
+    private const val SIGN_IN_DATA_COOKIES_ONLY = 1
+    private const val SIGN_IN_DATA_FAILED = 2
 
     init {
       try {
@@ -213,7 +221,7 @@ class MainActivity : TauriActivity() {
   }
 
   /**
-   * Removes every cookie in this app's WebView before another provider sign-in.
+   * Removes every cookie in this app's WebView (for clearWebViewSignInData).
    * The system browser is left alone, and the app's own storage is not a cookie
    * jar. CookieManager.removeAllCookies with a callback requires a Looper, so
    * non-UI threads dispatch to the main thread via runOnUiThread and await
@@ -249,6 +257,55 @@ class MainActivity : TauriActivity() {
       false
     }
     return finished && success.get()
+  }
+
+  /**
+   * Clears what a sign-in in this app's WebView leaves behind: every cookie
+   * (clearWebViewCookies), then the storage and cache of each sign-in site Rust
+   * passes in, one per line (SIGN_IN_HOSTS in src/auth/signin_navigation.rs).
+   * The app's own page shares this WebView and keeps its settings in its own
+   * storage, so data is deleted site by site, never with
+   * WebStorage.deleteAllData. Returns SIGN_IN_DATA_CLEARED, or
+   * SIGN_IN_DATA_COOKIES_ONLY on a WebView without the DELETE_BROWSING_DATA
+   * feature, or SIGN_IN_DATA_FAILED. Like the cookie clear, a caller already on
+   * the UI thread starts the deletes without waiting for them.
+   */
+  fun clearWebViewSignInData(sites: String): Int {
+    val cookiesCleared = clearWebViewCookies()
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+      return if (cookiesCleared) SIGN_IN_DATA_COOKIES_ONLY else SIGN_IN_DATA_FAILED
+    }
+    val siteList = sites.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val storage = WebStorage.getInstance()
+    val latch = CountDownLatch(siteList.size)
+    val failed = AtomicBoolean(false)
+    val deleteSites = Runnable {
+      for (site in siteList) {
+        try {
+          WebStorageCompat.deleteBrowsingDataForSite(storage, site) { latch.countDown() }
+        } catch (e: Throwable) {
+          android.util.Log.w(TAG, "Deleting sign-in site data failed: ${e.message}")
+          failed.set(true)
+          latch.countDown()
+        }
+      }
+    }
+    val finished = if (Looper.myLooper() == Looper.getMainLooper()) {
+      deleteSites.run()
+      true
+    } else {
+      runOnUiThread(deleteSites)
+      try {
+        latch.await(5, TimeUnit.SECONDS)
+      } catch (_: InterruptedException) {
+        false
+      }
+    }
+    return if (cookiesCleared && finished && !failed.get()) {
+      SIGN_IN_DATA_CLEARED
+    } else {
+      SIGN_IN_DATA_FAILED
+    }
   }
 
   /** Invalidates a stale WebView cache when the APK is updated to a new version. */

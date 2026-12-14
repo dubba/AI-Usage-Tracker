@@ -1,5 +1,5 @@
-//! Reading and deleting the main WebView's cookies on iOS without blocking the
-//! main thread.
+//! Reading and deleting the main WebView's cookies and site data on iOS without
+//! blocking the main thread.
 //!
 //! Tauri's `cookies()`, `cookies_for_url()` and `delete_cookie()` run on the
 //! main thread and wait there for WebKit by spinning a nested run loop. tao's
@@ -15,7 +15,9 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{msg_send, MainThreadMarker};
 use objc2_foundation::{NSArray, NSHTTPCookie};
-use objc2_web_kit::{WKHTTPCookieStore, WKWebViewConfiguration};
+use objc2_web_kit::{
+    WKHTTPCookieStore, WKWebViewConfiguration, WKWebsiteDataRecord, WKWebsiteDataStore,
+};
 use std::cell::Cell;
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -103,6 +105,64 @@ pub(crate) fn delete_cookies(
         .map_err(|_| "Timed out clearing the page session.".to_string())
 }
 
+/// Deletes everything WebKit keeps for each site `should_delete` accepts:
+/// cookies, local and session storage, IndexedDB, caches and the rest of
+/// `allWebsiteDataTypes`. WebKit groups this data by site, and a record's
+/// display name is that site's registrable domain (`claude.ai`, `google.com`).
+/// Returns how many sites were cleared once WebKit has finished.
+pub(crate) fn delete_site_data(
+    window: &WebviewWindow,
+    should_delete: fn(&str) -> bool,
+) -> Result<usize, String> {
+    ensure_off_main_thread()?;
+    let (sender, receiver) = mpsc::channel();
+    window
+        .with_webview(move |webview| {
+            let Some(main_thread) = MainThreadMarker::new() else {
+                return;
+            };
+            let store = website_data_store(&webview);
+            let remove_from = store.clone();
+            // SAFETY: called on the main thread, as `with_webview` guarantees.
+            let types = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(main_thread) };
+            let remove_types = types.clone();
+            let completion = RcBlock::new(move |records: NonNull<NSArray<WKWebsiteDataRecord>>| {
+                // SAFETY: WebKit passes a valid array for the duration of the call.
+                let records = unsafe { records.as_ref() };
+                let doomed: Vec<Retained<WKWebsiteDataRecord>> = records
+                    .to_vec()
+                    .into_iter()
+                    // SAFETY: still on the main thread, inside WebKit's callback.
+                    .filter(|record| should_delete(&unsafe { record.displayName() }.to_string()))
+                    .collect();
+                let total = doomed.len();
+                if total == 0 {
+                    let _ = sender.send(0);
+                    return;
+                }
+                let doomed = NSArray::from_retained_slice(&doomed);
+                let sender = sender.clone();
+                let removed = RcBlock::new(move || {
+                    let _ = sender.send(total);
+                });
+                // SAFETY: still on the main thread, inside WebKit's callback.
+                unsafe {
+                    remove_from.removeDataOfTypes_forDataRecords_completionHandler(
+                        &remove_types,
+                        &doomed,
+                        &removed,
+                    )
+                };
+            });
+            // SAFETY: called on the main thread, as `with_webview` guarantees.
+            unsafe { store.fetchDataRecordsOfTypes_completionHandler(&types, &completion) };
+        })
+        .map_err(|error| format!("Unable to reach the page session: {error}"))?;
+    receiver
+        .recv_timeout(COOKIE_STORE_TIMEOUT)
+        .map_err(|_| "Timed out clearing the page's site data.".to_string())
+}
+
 /// The calling thread waits for a completion handler that runs on the main
 /// thread, so waiting on the main thread itself would never finish.
 fn ensure_off_main_thread() -> Result<(), String> {
@@ -113,6 +173,11 @@ fn ensure_off_main_thread() -> Result<(), String> {
 }
 
 fn cookie_store(webview: &PlatformWebview) -> Retained<WKHTTPCookieStore> {
+    // SAFETY: WebKit objects used on the main thread.
+    unsafe { website_data_store(webview).httpCookieStore() }
+}
+
+fn website_data_store(webview: &PlatformWebview) -> Retained<WKWebsiteDataStore> {
     // SAFETY: on iOS `inner()` is the WKWebView that Tauri created for this
     // window; it stays alive while `with_webview` runs this closure.
     let webview = unsafe { &*webview.inner().cast::<AnyObject>() };
@@ -121,7 +186,7 @@ fn cookie_store(webview: &PlatformWebview) -> Retained<WKHTTPCookieStore> {
     // SAFETY: WebKit objects used on the main thread.
     let configuration: Retained<WKWebViewConfiguration> =
         unsafe { msg_send![webview, configuration] };
-    unsafe { configuration.websiteDataStore().httpCookieStore() }
+    unsafe { configuration.websiteDataStore() }
 }
 
 fn to_cookie(cookie: &NSHTTPCookie) -> Cookie<'static> {

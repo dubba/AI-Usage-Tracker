@@ -60,6 +60,13 @@ const SIGN_IN_HOSTS: &[&str] = &[
     "grokusercontent.com",
 ];
 
+/// The sign-in hosts, for Android to delete each one's site data after a
+/// sign-in (WebView deletes per site, so a host stands for its whole site).
+#[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+pub(crate) fn sign_in_sites() -> &'static [&'static str] {
+    SIGN_IN_HOSTS
+}
+
 /// True when `host` is one of [`SIGN_IN_HOSTS`] or a subdomain of one.
 /// Look-alikes (`google.com.evil.test`, `notgoogle.com`) do not match.
 pub(crate) fn host_is_sign_in(host: &str) -> bool {

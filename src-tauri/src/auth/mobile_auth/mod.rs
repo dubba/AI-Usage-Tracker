@@ -40,6 +40,10 @@ const SUCCESS_DISPLAY_DELAY: Duration = crate::auth::result_pages::CONNECTED_PAG
 /// starting `SUCCESS_DISPLAY_DELAY` anyway.
 #[cfg(mobile)]
 const RESULT_PAGE_WAIT_LIMIT: Duration = Duration::from_secs(3);
+/// How long an ended sign-in waits for the app page to replace the provider's
+/// before clearing the provider's data anyway.
+#[cfg(mobile)]
+const RETURN_TO_APP_WAIT_LIMIT: Duration = Duration::from_secs(3);
 
 /// Where the main window is with the sign-in's result page ("Account
 /// connected"), reported by the signin-navigation plugin's hooks. The page's
@@ -126,11 +130,11 @@ pub fn is_app_shell(window: &WebviewWindow) -> bool {
     window.label() == MAIN_WINDOW
 }
 
-/// Drops provider cookies in the in-app WebView so the next sign-in asks for
-/// an account instead of reusing the last one. Stored account secrets in the
-/// app are not touched. Failure is logged without cookie values and does not
-/// block the caller. Desktop sign-in uses a separate window, so there is
-/// nothing to clear there. A missing window is logged the same way.
+/// Drops provider cookies and site data in the in-app WebView so the next
+/// sign-in asks for an account instead of reusing the last one. Stored account
+/// secrets in the app are not touched. Failure is logged without cookie values
+/// and does not block the caller. Desktop sign-in uses a separate window, so
+/// there is nothing to clear there. A missing window is logged the same way.
 pub(crate) fn clear_provider_sign_in_session(app: Option<&AppHandle>) {
     #[cfg(mobile)]
     if let Some(app) = app {
@@ -145,13 +149,15 @@ pub(crate) fn clear_provider_sign_in_session(app: Option<&AppHandle>) {
     let _ = app;
 }
 
-/// Drops provider cookies in the in-app WebView so the next sign-in asks for
-/// an account instead of reusing the last one. Stored account secrets in the
-/// app are not touched. Failure is logged without cookie values and does not
-/// block the login.
+/// Drops the sign-in sites' cookies and site data (local storage, IndexedDB,
+/// caches) in the in-app WebView, so no provider web session is left there and
+/// the next sign-in asks for an account instead of reusing the last one. The
+/// app's own page and its storage are not touched, nor are stored account
+/// secrets. Failure is logged without cookie values and does not block the
+/// login. Blocks until the WebView has answered: call it off the main thread.
 #[cfg(mobile)]
 pub(crate) fn forget_provider_sign_in(window: &WebviewWindow) {
-    if let Err(error) = platform::clear_sign_in_cookies(window) {
+    if let Err(error) = platform::clear_sign_in_data(window) {
         crate::diagnostics::warn(&format!("Sign-in session reset failed: {error}"));
     }
 }
@@ -268,10 +274,10 @@ pub fn open_in_main_webview(
                 }
                 if let Ok(current) = window.url() {
                     if !urls_share_origin(&current, &restore_url) {
-                        let _ = window.navigate(restore_url);
+                        let _ = window.navigate(restore_url.clone());
                     }
                 } else {
-                    let _ = window.navigate(restore_url);
+                    let _ = window.navigate(restore_url.clone());
                 }
                 platform::clear_history();
                 break;
@@ -287,7 +293,7 @@ pub fn open_in_main_webview(
                 if is_back_request(&current) {
                     state.fail_login_if_waiting(&attempt_id, "Sign-in was canceled.".into());
                     state.abort_login_resources(&attempt_id);
-                    let _ = window.navigate(restore_url);
+                    let _ = window.navigate(restore_url.clone());
                     platform::clear_history();
                     break;
                 }
@@ -313,8 +319,53 @@ pub fn open_in_main_webview(
         }
         // A sign-in popup must not outlive the sign-in that opened it.
         platform::close_popups(&window);
+        forget_ended_sign_in(&window, &state, &attempt_id, &restore_url).await;
     });
     Ok(())
+}
+
+/// Clears the provider's cookies and site data from the WebView once a sign-in
+/// has ended, however it ended (connected, failed, cancelled, timed out or
+/// abandoned). Otherwise they would stay until the next sign-in or an account
+/// removal: a second copy of the provider's web session beside the app's own
+/// sign-in in the credential store (which this does not touch), and on iOS in
+/// a folder that device backups include. It waits for the app page first, so
+/// a provider page that is still unloading cannot write its storage back, and
+/// leaves the WebView alone when a newer sign-in has started: that one cleared
+/// it on starting and is using it now.
+#[cfg(mobile)]
+async fn forget_ended_sign_in(
+    window: &WebviewWindow,
+    state: &AppState,
+    attempt_id: &str,
+    restore_url: &Url,
+) {
+    let deadline = tokio::time::Instant::now() + RETURN_TO_APP_WAIT_LIMIT;
+    while tokio::time::Instant::now() < deadline
+        && !window
+            .url()
+            .is_ok_and(|current| urls_share_origin(&current, restore_url))
+    {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(NAVIGATE_DELAY).await;
+    let current_attempt = state
+        .pending_login
+        .read()
+        .as_ref()
+        .map(|login| login.attempt_id.clone());
+    if !may_forget_ended_sign_in(current_attempt.as_deref(), attempt_id) {
+        return;
+    }
+    let window = window.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || forget_provider_sign_in(&window)).await;
+}
+
+/// Whether a sign-in that ended may clear the WebView: yes, unless the
+/// current sign-in (`current_attempt`) is a different, newer one.
+#[cfg_attr(not(any(test, mobile)), allow(dead_code))]
+fn may_forget_ended_sign_in(current_attempt: Option<&str>, ended_attempt: &str) -> bool {
+    current_attempt.is_none_or(|current| current == ended_attempt)
 }
 
 /// Puts the finished sign-in's "Account connected" page on screen and waits
@@ -503,6 +554,119 @@ mod tests {
         )) {
             assert!(!app_handler(&chrome).contains("destroy"));
         }
+    }
+
+    #[test]
+    fn an_ended_sign_in_clears_the_webview_unless_a_newer_one_took_it_over() {
+        assert!(may_forget_ended_sign_in(Some("attempt-1"), "attempt-1"));
+        assert!(may_forget_ended_sign_in(None, "attempt-1"));
+        // The newer sign-in cleared the WebView when it started and is signing in there now;
+        // clearing again would throw its half-finished session away.
+        assert!(!may_forget_ended_sign_in(Some("attempt-2"), "attempt-1"));
+    }
+
+    /// The text of the item that starts at `signature`, through its closing brace at the
+    /// indentation `close`.
+    fn item_body<'a>(source: &'a str, signature: &str, close: &str) -> &'a str {
+        let start = source
+            .find(signature)
+            .unwrap_or_else(|| panic!("{signature}"));
+        let body = &source[start..];
+        &body[..body
+            .find(close)
+            .unwrap_or_else(|| panic!("end of {signature}"))]
+    }
+
+    #[test]
+    fn every_ending_of_an_in_app_sign_in_clears_the_provider_data() {
+        let source = include_str!("mod.rs").replace("\r\n", "\n");
+        let open = item_body(&source, "pub fn open_in_main_webview(", "\n}\n");
+        let poll = open.find("loop {").expect("the poll loop");
+        let after_loop = open
+            .rfind("platform::close_popups(&window);")
+            .expect("the code after the poll loop");
+        assert!(
+            open[after_loop..]
+                .contains("forget_ended_sign_in(&window, &state, &attempt_id, &restore_url).await"),
+            "the clear must run after the poll loop, whichever way the sign-in ended"
+        );
+        assert!(
+            !open[poll..after_loop]
+                .lines()
+                .any(|line| line.trim_start().starts_with("return")),
+            "only `break` may leave the poll loop; a `return` would skip the clear"
+        );
+
+        let ended = item_body(&source, "async fn forget_ended_sign_in(", "\n}\n");
+        let check = ended
+            .find("may_forget_ended_sign_in(")
+            .expect("the newer-sign-in check");
+        let clear = ended
+            .find("forget_provider_sign_in(&window)")
+            .expect("the clear");
+        assert!(
+            check < clear,
+            "a newer sign-in must be ruled out before clearing"
+        );
+
+        let forget = item_body(&source, "pub(crate) fn forget_provider_sign_in(", "\n}\n");
+        assert!(forget.contains("platform::clear_sign_in_data(window)"));
+    }
+
+    #[test]
+    fn the_phone_clear_drops_site_data_as_well_as_cookies() {
+        // iOS: cookies, then the rest of each sign-in site's data. The app's own page
+        // (tauri://localhost) shares the store and is never a sign-in site.
+        let ios = include_str!("ios.rs").replace("\r\n", "\n");
+        let clear = item_body(&ios, "fn clear_sign_in_data(", "\n    }\n");
+        assert!(clear.contains("delete_cookies(window, is_sign_in)"));
+        assert!(clear.contains("delete_site_data(window, is_sign_in)"));
+        assert!(clear.contains("cookie_domain_is_sign_in"));
+        for app_site in ["localhost", "tauri.localhost", "127.0.0.1"] {
+            assert!(
+                !crate::auth::signin_navigation::cookie_domain_is_sign_in(app_site),
+                "{app_site}"
+            );
+        }
+
+        // Android: the WebView also holds the app's own settings, so data goes site by site,
+        // never all at once.
+        let android = include_str!("android.rs");
+        assert!(android.contains("\"clearWebViewSignInData\""));
+        assert!(android.contains("signin_navigation::sign_in_sites()"));
+        // The sites of the sign-ins Android runs in this WebView (Grok, OpenCode Go, Google
+        // AI Studio) and of the single sign-on they pass through.
+        let sites = crate::auth::signin_navigation::sign_in_sites();
+        for site in [
+            "grok.com",
+            "x.ai",
+            "opencode.ai",
+            "google.com",
+            "github.com",
+            "apple.com",
+        ] {
+            assert!(sites.contains(&site), "{site}");
+        }
+        assert!(!sites.iter().any(|site| site.contains("localhost")));
+        let activity = include_str!(
+            "../../../gen/android/app/src/main/java/com/dubba/ai/usage/tracker/MainActivity.kt"
+        )
+        .replace("\r\n", "\n");
+        let kotlin = item_body(
+            &activity,
+            "fun clearWebViewSignInData(sites: String): Int",
+            "\n  }\n",
+        );
+        assert!(kotlin.contains("clearWebViewCookies()"));
+        assert!(kotlin.contains("WebStorageCompat.deleteBrowsingDataForSite(storage, site)"));
+        assert!(kotlin.contains("WebViewFeature.DELETE_BROWSING_DATA"));
+        assert!(!kotlin.contains("deleteAllData"), "{kotlin}");
+        assert!(!kotlin.contains("deleteBrowsingData("), "{kotlin}");
+        // The result codes Rust reads.
+        assert!(activity.contains("SIGN_IN_DATA_CLEARED = 0"));
+        assert!(activity.contains("SIGN_IN_DATA_COOKIES_ONLY = 1"));
+        assert!(android.contains("const CLEARED: i32 = 0;"));
+        assert!(android.contains("const COOKIES_ONLY: i32 = 1;"));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The iOS side of a sign-in in the app's WebView: provider cookies, and the popups that
+//! The iOS side of a sign-in in the app's WebView: provider cookies and site data, and the popups that
 //! "Continue with Google" needs. iOS has no activity to tell about the result page and no
 //! back history to clear, so those calls do nothing here. The script and `same_page` are also
 //! built for tests on a desktop.
@@ -55,13 +55,13 @@ mod hooks {
 
     pub(in super::super) fn clear_history() {}
 
-    /// Drops the provider cookies in the WebView.
-    pub(in super::super) fn clear_sign_in_cookies(window: &WebviewWindow) -> Result<(), String> {
-        crate::auth::ios_cookies::delete_cookies(
-            window,
-            crate::auth::signin_navigation::cookie_domain_is_sign_in,
-        )
-        .map(|_| ())
+    /// Drops the sign-in sites' cookies, then the rest of their site data (local storage,
+    /// IndexedDB, caches). Both run even if the first fails; the first error is returned.
+    pub(in super::super) fn clear_sign_in_data(window: &WebviewWindow) -> Result<(), String> {
+        let is_sign_in = crate::auth::signin_navigation::cookie_domain_is_sign_in;
+        let cookies = crate::auth::ios_cookies::delete_cookies(window, is_sign_in);
+        let site_data = crate::auth::ios_cookies::delete_site_data(window, is_sign_in);
+        cookies.and(site_data).map(|_| ())
     }
 
     /// Lets the sign-in pages open real popups.
