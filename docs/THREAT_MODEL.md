@@ -42,7 +42,7 @@ The app is a client with no server and no multi-user database, so the classic
 | Other Android app | Can send intents, query exported components, read shared storage. |
 | Malicious or compromised provider | Returns hostile or malformed JSON, huge bodies, redirects, or slow responses. |
 | Stolen or lost device | Locked and unlocked variants. |
-| Supply-chain attacker | Compromised npm or crate dependency, GitHub Action, or release asset. |
+| Supply-chain attacker | Compromised npm or crate dependency, GitHub Action, or release asset. Every installed `package-lock.json` entry carries a sha512 `integrity` hash and a `registry.npmjs.org` address, so `npm ci` refuses a swapped download (`src/lockfile-integrity.test.ts`). |
 | Public-repo reader | Sees all source, history, workflows, and `sidestore-source.json`. |
 
 ## Trust boundaries
