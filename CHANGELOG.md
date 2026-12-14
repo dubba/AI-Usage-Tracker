@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0 changes)
+## Unreleased (1 change)
+
+### Security (1)
+
+- A specially crafted reply from a provider can no longer crash the app by getting past the limit on how deeply its data may nest.
 
 ## v0.7.6 - 2026-12-06 (1 change)
 
