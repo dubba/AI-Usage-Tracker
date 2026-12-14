@@ -51,17 +51,55 @@ internal class TransferFiles(
    * Keeps the file a VIEW intent points at (`AndroidManifest.xml`'s transfer file filter), for
    * Rust to take with [takeTapped] when Sync Devices is ready for it. Only `content://` and
    * `file://` addresses count: the sign-in link uses its own scheme. Rust checks the file's
-   * header, so a file that only claims the type gets an error, not an import.
+   * header, so a file that only claims the type gets an error, not an import. A `file://` address
+   * inside this app's own storage is refused: any app can send this intent, and it must not make
+   * the app read (or, once used, delete) its own private files (N-16).
    * Returns whether a file was kept.
    */
   fun keepTapped(intent: Intent?): Boolean {
     if (intent?.action != Intent.ACTION_VIEW) return false
     val uri = intent.data ?: return false
     if (uri.scheme != "content" && uri.scheme != "file") return false
+    if (uri.scheme == "file" && isInAppStorage(uri.path)) {
+      android.util.Log.w(LOG_TAG, "Refused a file:// address inside the app's own storage")
+      intent.data = null
+      return false
+    }
     tapped = uri
     // Handled: a later onNewIntent or recreation must not offer the same file again.
     intent.data = null
     return true
+  }
+
+  /**
+   * Whether `path` is in one of this app's own folders, after resolving `..` and symbolic links
+   * (`/data/data/<app>` is a link to `/data/user/0/<app>`). A path that cannot be resolved counts
+   * as inside, so it is refused.
+   */
+  private fun isInAppStorage(path: String?): Boolean {
+    if (path.isNullOrEmpty()) return true
+    val target = try {
+      File(path).canonicalPath
+    } catch (_: IOException) {
+      return true
+    }
+    val roots = listOfNotNull(
+      activity.applicationInfo.dataDir?.let(::File),
+      activity.createDeviceProtectedStorageContext().dataDir,
+      activity.filesDir,
+      activity.cacheDir,
+      activity.getExternalFilesDir(null)?.parentFile,
+      activity.externalCacheDir?.parentFile,
+      activity.obbDir,
+    )
+    return roots.any { root ->
+      val base = try {
+        root.canonicalPath
+      } catch (_: IOException) {
+        return true
+      }
+      target == base || target.startsWith(base + File.separator)
+    }
   }
 
   fun hasTapped(): Boolean = tapped != null

@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased (1 change)
+## Unreleased (2 changes)
 
-### Security (1)
+### Security (2)
 
 - On Android, only the app's own QR scanner can use the camera. Sign-in pages shown inside the app, and any page they lead to, can no longer turn it on once you have allowed the camera for scanning.
+- On Android, another app can no longer make this app open one of its own private files by sending it a file link.
 
 ## v0.7.7 - 2026-12-13 (2 changes)
 
