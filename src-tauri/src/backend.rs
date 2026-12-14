@@ -69,6 +69,9 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     };
     crate::store::set_data_dir(data_dir.clone());
     diagnostics::init(&data_dir);
+    // Account details, logs and sign-in site data stay out of iCloud and computer backups (N-09).
+    #[cfg(target_os = "ios")]
+    crate::platform::ios_backup::exclude_app_data_from_backup(&data_dir);
     // Crash-safe cleanup: remove stale private Grok, OpenCode and provider OAuth login
     // profiles left by a previous crash/kill before any new login window opens.
     #[cfg(desktop)]

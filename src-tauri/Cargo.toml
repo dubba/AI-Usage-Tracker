@@ -93,14 +93,15 @@ security-framework = "3"
 
 # WebKit's cookie store and site data without blocking the main thread (src/ios_cookies.rs)
 # and sign-in popups (src/ios_popups.rs).
-# The same versions wry already pulls in.
+# The same versions wry already pulls in. NSURL and NSValue also keep the app's folders out of
+# backups (src/platform/ios_backup.rs).
 [target.'cfg(target_os = "ios")'.dependencies]
 # Keychain accessibility for the background refresh (store/credentials/keychain_access.rs).
 # The same version security-framework already pulls in.
 core-foundation = "0.10"
 block2 = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSArray", "NSData", "NSError", "NSGeometry", "NSHTTPCookie", "NSObject", "NSSet", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSArray", "NSData", "NSError", "NSGeometry", "NSHTTPCookie", "NSObject", "NSSet", "NSString", "NSURL", "NSValue"] }
 # The share sheet for Sync Devices transfer files (platform/share_sheet.rs) and the one-time
 # Downloads folder picker (platform/ios_files.rs). The same versions tao already pulls in.
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
