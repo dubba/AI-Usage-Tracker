@@ -152,6 +152,7 @@ pub fn run() {
             commands::buckets::delete_account_bucket,
             commands::bridge::regenerate_bridge_token,
             commands::bridge::reveal_bridge_token,
+            commands::bridge::forget_copied_bridge_token,
             updater::check_for_app_update,
             updater::install_app_update,
             updater::get_pending_update_notice,
@@ -366,7 +367,8 @@ mod tests {
             [
                 "get_bridge_info",
                 "reveal_bridge_token",
-                "regenerate_bridge_token"
+                "regenerate_bridge_token",
+                "forget_copied_bridge_token"
             ]
             .iter()
             .map(|command| allow(command))
@@ -538,7 +540,12 @@ mod tests {
             !bridge_window.contains("invoke"),
             "the Paseo Bridge window must call commands through bridgeApi so this test can check them"
         );
-        let allowed_methods = ["bridgeInfo", "revealBridgeToken", "regenerateToken"];
+        let allowed_methods = [
+            "bridgeInfo",
+            "revealBridgeToken",
+            "regenerateToken",
+            "forgetCopiedBridgeToken",
+        ];
         let mut rest = bridge_window;
         while let Some(index) = rest.find("bridgeApi.") {
             rest = &rest[index + "bridgeApi.".len()..];

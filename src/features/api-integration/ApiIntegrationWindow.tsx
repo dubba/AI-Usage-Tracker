@@ -86,7 +86,8 @@ export function ApiIntegrationWindow() {
     }
   };
 
-  const copy = async (value: string, key: string) => {
+  /** Copies `value`; resolves to whether it reached the clipboard. */
+  const copy = async (value: string, key: string): Promise<boolean> => {
     try {
       await navigator.clipboard.writeText(value);
       setError(null);
@@ -96,8 +97,10 @@ export function ApiIntegrationWindow() {
         () => setCopiedKey((c) => (c === key ? null : c)),
         COPIED_FEEDBACK_MS
       );
+      return true;
     } catch (cause) {
       setError(describeError("api-integration", "Couldn't copy to the clipboard", cause));
+      return false;
     }
   };
 
@@ -111,10 +114,15 @@ export function ApiIntegrationWindow() {
     setFullToken(token);
     return token;
   };
+  // The token stays on the clipboard for a minute: the app then clears it, unless something
+  // else was copied by then. A failure here only means it stays, as before.
+  const forgetCopiedToken = () => {
+    bridgeApi.forgetCopiedBridgeToken().catch(() => undefined);
+  };
   const copyToken = async () => {
     try {
       const token = await confirmedToken();
-      await copy(token, "token");
+      if (await copy(token, "token")) forgetCopiedToken();
     } catch (cause) {
       setError(describeError("api-integration", "Couldn't copy the token", cause));
     }
@@ -124,10 +132,11 @@ export function ApiIntegrationWindow() {
     if (!bridge) return;
     try {
       const token = await confirmedToken();
-      await copy(
+      const copied = await copy(
         `PASEO_EXTERNAL_PROVIDER_USAGE_URL=${bridge.endpoint}\nPASEO_EXTERNAL_PROVIDER_USAGE_TOKEN=${token}`,
         "env",
       );
+      if (copied) forgetCopiedToken();
     } catch (cause) {
       setError(describeError("api-integration", "Couldn't copy the settings", cause));
     }

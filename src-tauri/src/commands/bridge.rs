@@ -214,6 +214,13 @@ pub(crate) async fn reveal_bridge_token(
     .map_err(Into::into)
 }
 
+/// Called by the Paseo Bridge window right after it copied the token (or the settings block that
+/// holds it): clears the clipboard a minute later unless something else was copied by then (N-15).
+#[tauri::command]
+pub(crate) fn forget_copied_bridge_token() {
+    crate::platform::clipboard::forget_after_lifetime();
+}
+
 pub(crate) fn bridge_status(state: &AppState) -> BridgeStatus {
     let runtime = state.api_runtime.read();
     BridgeStatus {

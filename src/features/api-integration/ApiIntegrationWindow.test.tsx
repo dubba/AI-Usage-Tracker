@@ -10,6 +10,7 @@ const bridgeApi = vi.hoisted(() => ({
   bridgeInfo: vi.fn(),
   revealBridgeToken: vi.fn(),
   regenerateToken: vi.fn(),
+  forgetCopiedBridgeToken: vi.fn(),
 }));
 
 vi.mock("../../shared/lib/api", () => ({ bridgeApi }));
@@ -85,6 +86,71 @@ describe("ApiIntegrationWindow bearer token", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toBe(
       "Couldn't generate a new token. Something unexpected went wrong. Try again. If it keeps happening, use Copy Diagnostics in Settings.",
     );
+  });
+});
+
+describe("ApiIntegrationWindow copied token", () => {
+  let app: Mounted | null = null;
+  const writeText = vi.fn();
+
+  beforeEach(() => {
+    bridgeApi.bridgeInfo.mockResolvedValue(info());
+    bridgeApi.revealBridgeToken.mockResolvedValue(FULL_TOKEN);
+    bridgeApi.forgetCopiedBridgeToken.mockResolvedValue(undefined);
+    writeText.mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  });
+
+  afterEach(() => {
+    app?.unmount();
+    app = null;
+    vi.clearAllMocks();
+  });
+
+  const copyButtonIn = (selector: string) =>
+    Array.from(document.querySelectorAll(`${selector} button`)).find((el) => el.textContent?.trim() === "Copy")!;
+  const copyAll = () =>
+    Array.from(document.querySelectorAll("button")).find((el) => el.textContent?.trim() === "Copy All")!;
+
+  it("asks the app to clear the clipboard after copying the token or the settings block", async () => {
+    app = mount(<ApiIntegrationWindow />);
+    await settle();
+
+    click(copyButtonIn(".bridge-token-value"));
+    await settle();
+    expect(writeText).toHaveBeenLastCalledWith(FULL_TOKEN);
+    expect(bridgeApi.forgetCopiedBridgeToken).toHaveBeenCalledTimes(1);
+
+    click(copyAll());
+    await settle();
+    expect(writeText.mock.lastCall?.[0]).toContain(FULL_TOKEN);
+    expect(bridgeApi.forgetCopiedBridgeToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the clipboard alone for an endpoint copy or a copy that failed", async () => {
+    app = mount(<ApiIntegrationWindow />);
+    await settle();
+
+    click(copyButtonIn(".bridge-detail-row:first-child"));
+    await settle();
+    expect(writeText).toHaveBeenLastCalledWith(info().endpoint);
+    expect(bridgeApi.forgetCopiedBridgeToken).not.toHaveBeenCalled();
+
+    writeText.mockRejectedValue(new Error("Clipboard is unavailable."));
+    click(copyButtonIn(".bridge-token-value"));
+    await settle();
+    expect(bridgeApi.forgetCopiedBridgeToken).not.toHaveBeenCalled();
+  });
+
+  it("still shows the copy as done when the clean-up request fails", async () => {
+    bridgeApi.forgetCopiedBridgeToken.mockRejectedValue(new Error("not allowed"));
+    app = mount(<ApiIntegrationWindow />);
+    await settle();
+
+    click(copyButtonIn(".bridge-token-value"));
+    await settle();
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    expect(copyButtonIn(".bridge-token-value") ?? null).toBeNull();
   });
 });
 

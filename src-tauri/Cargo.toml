@@ -81,9 +81,9 @@ zeroize = { version = "1", features = ["derive"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-# The share menu for transfer files (platform/share_sheet.rs). The same versions tao already
-# pulls in.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSSharingService", "NSView"] }
+# The share menu for transfer files (platform/share_sheet.rs) and clearing a copied API token
+# (platform/clipboard.rs). The same versions tao already pulls in.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSResponder", "NSSharingService", "NSView"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSArray", "NSError", "NSGeometry", "NSObject", "NSString", "NSURL"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
@@ -116,8 +116,9 @@ jni = "0.21"
 # tauri-plugin-autostart already pulls in through auto-launch.
 winreg = "0.10"
 # Lists and deletes the app's Credential Manager entries on uninstall (src/store/credentials/
-# uninstall.rs). The same version keyring already pulls in.
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+# uninstall.rs), and clears a copied API token (src/platform/clipboard.rs). The same version
+# keyring already pulls in.
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_DataExchange"] }
 # The share panel for transfer files (src/platform/share_sheet/windows.rs). The same versions
 # tauri already pulls in.
 windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Foundation", "Management_Deployment", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }

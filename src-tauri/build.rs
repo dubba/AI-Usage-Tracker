@@ -67,6 +67,7 @@ const APP_COMMANDS: &[&str] = &[
     "delete_account_bucket",
     "regenerate_bridge_token",
     "reveal_bridge_token",
+    "forget_copied_bridge_token",
     "check_for_app_update",
     "install_app_update",
     "get_pending_update_notice",

@@ -98,6 +98,8 @@ export const bridgeApi = {
   removeUnprotectedAccounts: () => invoke<string[]>("remove_unprotected_accounts"),
   regenerateToken: () => invoke<BridgeInfo>("regenerate_bridge_token"),
   revealBridgeToken: () => invoke<string>("reveal_bridge_token"),
+  /** Right after copying the token: the app clears the clipboard a minute later if it still holds it. */
+  forgetCopiedBridgeToken: () => invoke<void>("forget_copied_bridge_token"),
   checkForUpdate: (notify = true) => invoke<AppUpdateStatus>("check_for_app_update", { notify }),
   installUpdate: () => invoke<void>("install_app_update"),
   getPendingUpdateNotice: () => invoke<string | null>("get_pending_update_notice"),

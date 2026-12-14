@@ -82,6 +82,7 @@
     "allow-delete-account-bucket",
     "allow-regenerate-bridge-token",
     "allow-reveal-bridge-token",
+    "allow-forget-copied-bridge-token",
     "allow-check-for-app-update",
     "allow-install-app-update",
     "allow-get-pending-update-notice",
