@@ -12,9 +12,8 @@
 //!
 //! The Wi-Fi route's key exchange (`crypto::PakeExchange`) allows one guess at the code per
 //! connection. A file allows more: whoever gets a copy can try codes offline. So the code is long
-//! (23^12, about 2^54 codes) and each try costs Argon2id with 64 MiB and three passes. The
-//! six-digit codes kept for older versions never make or open a file. Everything in the header is
-//! bound into the encryption, so a changed byte anywhere stops the file opening.
+//! (23^12, about 2^54 codes) and each try costs Argon2id with 64 MiB and three passes. Everything
+//! in the header is bound into the encryption, so a changed byte anywhere stops the file opening.
 //!
 //! The files reach this module through the native open dialog, a tap in another app, or Downloads
 //! (`incoming_files`), all read by `commands::pairing`; the page never chooses a path. Once a file
@@ -22,7 +21,7 @@
 
 use super::{
     crypto::{decrypt_payload, encrypt_payload},
-    discovery::{is_legacy_code, is_link_code, normalize_code},
+    discovery::{is_link_code, normalize_code},
     payload::{create_export_payload, import_sync_payload, validate_payload, SyncSummary},
     protocol::MAX_FRAME_SIZE,
     transport::MORE_ACCOUNTS_THAN_SHOWN,
@@ -71,11 +70,9 @@ pub const OLDER_FORMAT: &str =
     "This file comes from an older version of AI Usage Tracker. Update the app on the other device and send it again.";
 pub const NO_CODE_SHOWN: &str =
     "Choose Receive on this device to show a link code, then open the file again.";
-pub const WIFI_ONLY_CODE: &str =
-    "A 6-digit code works only on the same Wi-Fi. To use a file, choose Receive on the other device and enter its 12-letter code.";
 pub const CODE_ALREADY_USED: &str =
     "This link code has already received a file. Show a new code to receive again.";
-pub const INVALID_CODE: &str = "Enter the 12-letter code shown on the other device.";
+pub const INVALID_CODE: &str = super::discovery::INVALID_CODE;
 pub const FILE_DOES_NOT_OPEN: &str =
     "This file doesn't match the code shown here, or it is damaged. Check the code on the sending device and send it again.";
 pub const STALE_PREVIEW: &str = "This isn't the file that was checked. Open the file again.";
@@ -156,12 +153,7 @@ fn aad(header: &[u8]) -> Vec<u8> {
 /// with `account_count` bound to it.
 pub fn build(code: &str, payload: &[u8], account_count: usize) -> Result<Vec<u8>, String> {
     if !is_link_code(code) {
-        return Err(if is_legacy_code(code) {
-            WIFI_ONLY_CODE
-        } else {
-            INVALID_CODE
-        }
-        .into());
+        return Err(INVALID_CODE.into());
     }
     if payload.len() > MAX_PAYLOAD_LEN {
         return Err("The accounts are too large to send in one file.".into());
@@ -211,12 +203,7 @@ fn decrypt(code: &str, file: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
 pub async fn seal(state: &AppState, code: &str) -> Result<Vec<u8>, String> {
     let code = Zeroizing::new(normalize_code(code));
     if !is_link_code(&code) {
-        return Err(if is_legacy_code(&code) {
-            WIFI_ONLY_CODE
-        } else {
-            INVALID_CODE
-        }
-        .into());
+        return Err(INVALID_CODE.into());
     }
     let payload = Zeroizing::new(create_export_payload(state)?);
     // Like the Wi-Fi sender: this transfer's choices do not carry into the next one.

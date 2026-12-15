@@ -26,8 +26,6 @@ export const STORAGE_KEYS = {
   openSection: "ai-usage-tracker:open-section",
   /** "on" | "off": whether Dashboard account cards render in compact single-row mode. */
   compactDashboard: "ai-usage-tracker:compact-dashboard",
-  /** "on" | "off": whether Sync Devices shows its "Other ways to connect" link. This device only. */
-  syncOtherWays: "ai-usage-tracker:sync-other-ways",
 } as const;
 
 export const STORAGE_PREFIXES = {
@@ -65,6 +63,8 @@ export const LEGACY_STORAGE = {
   opencodeAccountEmails: "ai-subscription-tracker:opencode-account-emails",
   accountEmailPrefix: "paseo-usage-bridge:account-email:",
   settingsAdvancedOpen: "ai-usage-tracker:settings-advanced-open",
+  /** The Legacy Features switch (six-digit codes and QR codes in Sync Devices), removed after 0.7.7. */
+  syncOtherWays: "ai-usage-tracker:sync-other-ways",
 } as const;
 
 type Area = "local" | "session";

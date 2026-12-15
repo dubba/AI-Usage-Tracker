@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { logIgnored } from "./log";
 import { storageGet, storageRemove, storageSet, STORAGE_KEYS } from "./storage";
-import type { Account, AccountBucket, AirgapExport, AirgapPreview, AppSettings, FilePreview, IncomingWatchInfo, AppUpdateStatus, DashboardSnapshot, LoginStart, LoginStatus, PairingHostInit, PairingStatus, Provider, StartupIssue, SyncSummary, UsageAlertSetting, WeeklyActivity } from "../../types";
+import type { Account, AccountBucket, AppSettings, FilePreview, IncomingWatchInfo, AppUpdateStatus, DashboardSnapshot, LoginStart, LoginStatus, PairingHostInit, PairingStatus, Provider, StartupIssue, SyncSummary, UsageAlertSetting, WeeklyActivity } from "../../types";
 
 export function rememberLoginAttempt(attemptId: string) {
   storageSet(STORAGE_KEYS.loginAttempt, attemptId, "session");
@@ -99,18 +99,13 @@ export const bridgeApi = {
 };
 
 export const pairingApi = {
-  ensureCameraPermission: () => invoke<void>("ensure_camera_permission"),
   /** Whether the phone is on Wi-Fi; Rust records it in the Sync Devices log. */
   wifiEnabled: () => invoke<boolean>("pairing_wifi_enabled"),
   /** Try Again after a failed sync: Rust records the role and screen in the Sync Devices log. */
   logRetry: (role: string, screen: string, method: string) =>
     invoke<void>("pairing_log_retry", { role, screen, method }),
-  /**
-   * Shows a twelve-letter link code, or six digits for a device with an older version (`legacyCode`,
-   * Wi-Fi only).
-   */
-  startHost: (legacyCode: boolean, role: "send" | "receive") =>
-    invoke<PairingHostInit>("pairing_start_host", { legacyCode, role }),
+  /** Shows a twelve-letter link code for the other device to type. */
+  startHost: (role: "send" | "receive") => invoke<PairingHostInit>("pairing_start_host", { role }),
   startClientByCode: (code: string) => invoke<void>("pairing_start_client_by_code", { code }),
   selectRole: (role: "send" | "receive") => invoke<void>("pairing_select_role", { role }),
   /** `acceptSettings`: the receiver's "Also sync settings and layout" choice (a sender's is ignored). */
@@ -122,17 +117,6 @@ export const pairingApi = {
     invoke<void>("pairing_set_include_settings", { include }),
   setPendingUiState: (uiState: Record<string, unknown>) =>
     invoke<void>("pairing_set_pending_ui_state", { uiState }),
-  prepareAirgapExport: (includeSettings: boolean, uiState?: Record<string, unknown>) =>
-    invoke<AirgapExport>("pairing_prepare_airgap_export", {
-      includeSettings,
-      uiState: uiState ?? null,
-    }),
-  /** Opens a complete capture and says how many accounts it holds; imports nothing. */
-  previewAirgapFrames: (chunks: string[]) =>
-    invoke<AirgapPreview>("pairing_verify_airgap", { chunks }),
-  /** Imports the frames a preview checked, with the ticket that preview returned (used once). */
-  importAirgapFrames: (chunks: string[], ticket: string, acceptSettings: boolean) =>
-    invoke<SyncSummary>("pairing_import_airgap", { chunks, ticket, acceptSettings }),
   // Transfer by file. Rust shows the native menus and dialogs and reads and writes the files; an
   // open or save resolves to null or false when the user cancels its dialog.
   /**

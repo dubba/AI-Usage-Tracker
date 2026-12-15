@@ -75,19 +75,16 @@ export function receiveVisibilityHelp(): ReceiveVisibilityHelp | null {
 
 export type ViewMode =
   | "select-role"
-  | "select-mode"
   | "host"
-  | "scanner"
   | "code"
-  | "airgap-sender"
   /** The sender making and sending the file of accounts. */
   | "file-send"
   /** The receiver adding the accounts of the file that arrived. */
   | "file-receive";
 export type IntendedRole = "send" | "receive";
-export type ActiveFlow = "wifi" | "airgap" | null;
+export type ActiveFlow = "wifi" | null;
 
-/** True before the devices are connected: the user is still choosing, showing a code, or scanning. */
+/** True before the devices are connected: the user is still choosing, showing a code, or typing one. */
 export function isWaitingStatus(status: PairingStatus["status"]): boolean {
   return status === "idle" || status === "hostWaiting";
 }
@@ -119,36 +116,23 @@ export type PairingHeader = {
 export function pairingHeader(input: {
   status: PairingStatus["status"];
   viewMode: ViewMode;
-  activeFlow: ActiveFlow;
   intendedRole: IntendedRole | null;
-  airgapVerifyPrompt: boolean;
   /** In the confirm step, whether this device is the one that sends. */
   isSender?: boolean;
   /** On the file-send view, whether the share menu has taken the file (`FileSendState.handedOff`). */
   fileHandedOff?: boolean;
 }): PairingHeader {
-  const { status, viewMode, activeFlow, intendedRole, airgapVerifyPrompt } = input;
+  const { status, viewMode, intendedRole } = input;
   const waiting = isWaitingStatus(status);
 
   let title = "Link Devices";
   let subtitle = "Sync accounts & credentials between devices.";
-  if (activeFlow === "airgap" || viewMode === "airgap-sender") {
-    subtitle = "On the other device, open Link Devices, choose Receive, then Scan QR Code (under Other Ways to Connect), and scan this QR code.";
-  }
   if (status === "clientConnecting") {
     title = "Connecting";
     subtitle = "Finding the other device on your Wi-Fi.";
-  } else if (waiting && viewMode === "airgap-sender") {
-    title = "Show QR Code";
   } else if (waiting && viewMode === "host") {
     title = "Show Link Code";
     subtitle = "To enter this code, go to Settings → Sync Devices → Send Accounts on the other device.";
-  } else if (waiting && viewMode === "scanner") {
-    title = "Scan QR Code";
-    subtitle =
-      activeFlow === "airgap"
-        ? "Point the camera at the animated QR code on the other device."
-        : "Point the camera at the QR code on the other device.";
   } else if (waiting && viewMode === "file-send") {
     title = `Sending by ${nearbyShareName()}`;
     subtitle = "Your accounts are encrypted and ready to send.";
@@ -178,27 +162,17 @@ export function pairingHeader(input: {
   } else if (status === "completed") {
     title = "Devices Linked";
     subtitle = "Accounts and credentials are synchronized.";
-  } else if (waiting && viewMode === "select-mode") {
-    title = "Other Ways to Connect";
-    subtitle = "For a device with an older version of the app, or one that is not on the same Wi-Fi.";
   } else if (waiting && viewMode === "select-role") {
     title = "Send or Receive Accounts";
     subtitle = "Choose a role for this device.";
   }
 
-  // The air-gap receiver has every frame: it asks to add the accounts.
-  if (waiting && viewMode === "scanner" && airgapVerifyPrompt) {
-    title = "Add the accounts";
-    subtitle = "Step 3: Add the accounts from the other device.";
-  }
-
   return {
     title,
     subtitle,
-    step: airgapVerifyPrompt || (viewMode === "file-send" && input.fileHandedOff) ? 3 : pairingStep(status, viewMode),
+    step: viewMode === "file-send" && input.fileHandedOff ? 3 : pairingStep(status, viewMode),
     showStepDots: status !== "failed",
-    // The receiver shows the code and the sender types it, unless Other Ways to Connect chose
-    // the screen after the role.
+    // The receiver shows the code and the sender types it.
     role:
       waiting && (viewMode === "host" || viewMode === "code")
         ? (intendedRole ?? (viewMode === "host" ? "receive" : "send"))
@@ -211,7 +185,7 @@ export function hasOwnActionButtons(status: PairingStatus["status"], viewMode: V
   return (
     status === "completed" ||
     status === "confirmTransfer" ||
-    (isWaitingStatus(status) && viewMode !== "host" && viewMode !== "select-mode" && viewMode !== "select-role")
+    (isWaitingStatus(status) && viewMode !== "host" && viewMode !== "select-role")
   );
 }
 
@@ -262,36 +236,21 @@ export function confirmFields(status: PairingStatus): {
  */
 export const LINK_CODE_LENGTH = 12;
 export const LINK_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ";
-/** The six digits a device with an older version shows and types: Wi-Fi only. */
-export const LEGACY_CODE_LENGTH = 6;
-
-/** Whether `code` is an older version's six digits rather than a link code: it starts with a digit. */
-export function isLegacyCode(code: string): boolean {
-  return /^\d/.test(code);
-}
 
 /**
- * What was typed, as a code: a link code's letters (capitalized; anything else dropped) or, when it
- * starts with a digit and `allowLegacy`, an older version's digits. Never longer than the code.
- * Without `allowLegacy` (Other ways to connect hidden) digits are dropped like any other character.
+ * What was typed, as a link code: its letters, capitalized, with anything else (digits included)
+ * dropped. Never longer than a link code.
  */
-export function cleanCode(typed: string, allowLegacy = true): string {
-  const compact = typed.toUpperCase().replace(/[\s-]/g, "");
-  if (allowLegacy && isLegacyCode(compact)) return compact.replace(/\D/g, "").slice(0, LEGACY_CODE_LENGTH);
-  return Array.from(compact)
+export function cleanCode(typed: string): string {
+  return Array.from(typed.toUpperCase())
     .filter((char) => LINK_CODE_ALPHABET.includes(char))
     .join("")
     .slice(0, LINK_CODE_LENGTH);
 }
 
-/** How many characters the code being typed has when complete. */
-export function codeLength(code: string): number {
-  return isLegacyCode(code) ? LEGACY_CODE_LENGTH : LINK_CODE_LENGTH;
-}
-
-/** Characters per group as a code is shown, for either kind: "KTQ MPR XDH WAB", "123 456". */
+/** Characters per group as a code is shown: "KTQ MPR XDH WAB". */
 export const CODE_GROUP_SIZE = 3;
-/** Groups per row of tiles: a link code fills two rows, six digits one. */
+/** Groups per row of tiles: a link code fills two rows. */
 const GROUPS_PER_ROW = 2;
 
 /** Whether the tile at `index` starts a group partway along its row, so a small gap goes before it. */
@@ -299,24 +258,19 @@ export function startsGroupInRow(index: number): boolean {
   return index % CODE_GROUP_SIZE === 0 && index % (CODE_GROUP_SIZE * GROUPS_PER_ROW) !== 0;
 }
 
-export function isCompleteCode(code: string): boolean {
-  return code.length === codeLength(code);
-}
-
-/** A complete link code (not six digits): the kind that can also go by file. */
+/** A complete link code: twelve letters from `LINK_CODE_ALPHABET`. */
 export function isLinkCode(code: string): boolean {
-  return !isLegacyCode(code) && code.length === LINK_CODE_LENGTH;
+  return code.length === LINK_CODE_LENGTH && cleanCode(code) === code;
 }
 
-/** "KTQMPRXDHWAB" -> "KTQ MPR XDH WAB", "123456" -> "123 456", after `cleanCode`. */
+/** "KTQMPRXDHWAB" -> "KTQ MPR XDH WAB", after `cleanCode`. */
 export function formatJoinCode(code: string): string {
   return cleanCode(code).match(new RegExp(`.{1,${CODE_GROUP_SIZE}}`, "g"))?.join(" ") ?? "";
 }
 
-/** Expands a cleaned code into fixed-length tile slots (12 letters or 6 legacy digits). */
+/** Expands a cleaned code into the twelve tile slots. */
 export function buildCodeSlots(code: string): string[] {
-  const length = codeLength(code);
-  return Array.from({ length }, (_, index) => code[index] ?? "");
+  return Array.from({ length: LINK_CODE_LENGTH }, (_, index) => code[index] ?? "");
 }
 
 /** Index of the last non-empty tile slot, or `-1` when all slots are empty. */
@@ -364,29 +318,10 @@ export function formattedOffsetForSlot(slots: readonly string[], slotIndex: numb
   return Math.min(formatted.length, slotIndex + groupsBefore + 1);
 }
 
-/**
- * Validates and capitalizes one typed character for `slotIndex`. Rejects characters that belong to
- * the other code kind when other slots are already filled, so typing a digit on an existing letter
- * code never wipes it.
- */
-export function normalizeSlotChar(
-  char: string,
-  slots: readonly string[],
-  slotIndex: number,
-  allowLegacy: boolean,
-): string | null {
+/** Capitalizes one typed character, or null when it cannot be part of a link code. */
+export function normalizeSlotChar(char: string): string | null {
   const upper = char.toUpperCase();
-  const hasOtherFilled = slots.some((s, i) => i !== slotIndex && s !== "");
-  const isCurrentlyLegacy = slots.some((s, i) => i !== slotIndex && /^\d$/.test(s));
-
-  if (!hasOtherFilled) {
-    if (allowLegacy && slotIndex === 0 && /^\d$/.test(upper)) return upper;
-    return LINK_CODE_ALPHABET.includes(upper) ? upper : null;
-  }
-  if (isCurrentlyLegacy) {
-    return allowLegacy && /^\d$/.test(upper) ? upper : null;
-  }
-  return LINK_CODE_ALPHABET.includes(upper) ? upper : null;
+  return upper.length === 1 && LINK_CODE_ALPHABET.includes(upper) ? upper : null;
 }
 
 export type SingleInputEdit =

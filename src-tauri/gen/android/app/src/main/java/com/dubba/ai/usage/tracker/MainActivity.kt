@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
-import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -469,20 +468,6 @@ class MainActivity : TauriActivity() {
   fun requestDownloadsAccess() = transferFiles.requestDownloadsAccess()
 
   fun downloadsDir(): String = transferFiles.downloadsDir()
-
-  /**
-   * Keeps this window out of screenshots, screen recordings and the recent-apps preview while
-   * the air-gap transfer codes are showing (capture_protection.rs).
-   */
-  fun setScreenCaptureBlocked(blocked: Boolean) {
-    runOnUiThread {
-      if (blocked) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      } else {
-        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      }
-    }
-  }
 
   // Sign-in Custom Tab (sign_in_tab.rs). openSignInTab is never called on the UI thread.
   fun openSignInTab(url: String, freshSession: Boolean): Int = signInTabs.open(url, freshSession)

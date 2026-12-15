@@ -359,48 +359,6 @@ export type StartupIssue = {
 };
 
 /**
- * A QR code: `size` × `size` modules, row by row, `'1'` for a dark one and `'0'` for a light
- * one. The quiet zone around the code is not included; whoever draws it adds that.
- */
-export type QrMatrix = {
-  size: number,
-  modules: string,
-};
-
-export type AirgapExportFrame = {
-  chunkIndex: number,
-  totalChunks: number,
-  uri: string,
-  /**
-   * The frame's QR code: `uri`, as the modules the sender draws.
-   */
-  qr: QrMatrix,
-};
-
-export type AirgapExport = {
-  sessionId: string,
-  totalChunks: number,
-  frames: Array<AirgapExportFrame>,
-};
-
-/**
- * What a complete capture holds, shown before the user agrees to import it.
- */
-export type AirgapPreview = {
-  sessionId: string,
-  totalChunks: number,
-  /**
-   * Accounts in the transfer. Ones this device already has are skipped on import.
-   */
-  accountCount: number,
-  /**
-   * One-time ticket for importing exactly these frames. The import must
-   * present it with the same frames (L-104).
-   */
-  ticket: string,
-};
-
-/**
  * What an opened file holds.
  */
 export type FilePreview = {

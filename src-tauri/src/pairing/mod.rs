@@ -1,4 +1,3 @@
-pub mod airgap;
 pub mod crypto;
 pub mod discovery;
 pub mod file_transfer;
@@ -200,12 +199,6 @@ impl PairingTransferOptions {
         }
     }
 
-    /// Drop a confirm-time snapshot so the next export reads the live fields.
-    /// The air-gap dialog sets those fields itself, after its own confirmation.
-    pub(crate) fn unfreeze(&mut self) {
-        self.frozen = None;
-    }
-
     /// What this transfer should send. A confirm-time snapshot wins over a later write.
     pub(crate) fn exported_extras(&self) -> (bool, Option<serde_json::Value>) {
         match &self.frozen {
@@ -238,8 +231,6 @@ pub struct ActiveSession {
 pub enum FileCode {
     /// A joiner: it shows no code.
     NotShown,
-    /// A six-digit code for an older version, too short to key a file.
-    WifiOnly,
     /// A link code that has not opened a file yet.
     Ready(zeroize::Zeroizing<String>),
     /// A file opened with the code: one file per code.
@@ -248,11 +239,7 @@ pub enum FileCode {
 
 impl FileCode {
     fn for_code(code: &str) -> Self {
-        if discovery::is_link_code(code) {
-            Self::Ready(zeroize::Zeroizing::new(code.to_string()))
-        } else {
-            Self::WifiOnly
-        }
+        Self::Ready(zeroize::Zeroizing::new(code.to_string()))
     }
 }
 
@@ -369,7 +356,6 @@ impl PairingSessionManager {
         match &session.file_code {
             FileCode::Ready(code) => Ok(code.clone()),
             FileCode::NotShown => Err(file_transfer::NO_CODE_SHOWN.into()),
-            FileCode::WifiOnly => Err(file_transfer::WIFI_ONLY_CODE.into()),
             FileCode::Used => Err(file_transfer::CODE_ALREADY_USED.into()),
         }
     }
@@ -387,7 +373,6 @@ impl PairingSessionManager {
                 FileCode::Ready(_) | FileCode::NotShown => {
                     return Err(file_transfer::NO_CODE_SHOWN.into())
                 }
-                FileCode::WifiOnly => return Err(file_transfer::WIFI_ONLY_CODE.into()),
                 FileCode::Used => return Err(file_transfer::CODE_ALREADY_USED.into()),
             }
             session.file_code = FileCode::Used;
@@ -424,13 +409,11 @@ impl PairingSessionManager {
     }
 
     /// Starts hosting: shows a link code and waits for the device that types it, on the network
-    /// or (a link code only) in a transfer file. `legacy_code` shows
-    /// six digits instead, for a device with an older version: Wi-Fi only. `role` is what this
-    /// device's user chose; a joiner that wants the same is refused.
+    /// or in a transfer file. `role` is what this device's user chose; a joiner that wants the
+    /// same is refused.
     pub async fn start_host(
         &self,
         state: Arc<AppState>,
-        legacy_code: bool,
         role: PairingRole,
     ) -> Result<PairingHostInit, String> {
         self.cancel().await;
@@ -458,11 +441,7 @@ impl PairingSessionManager {
 
         // The link code is the pairing secret: it is shown on this screen and
         // typed on the other device, and never sent or announced.
-        let join_code = if legacy_code {
-            discovery::generate_legacy_code()
-        } else {
-            discovery::generate_link_code()
-        };
+        let join_code = discovery::generate_link_code();
 
         let expires_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -654,7 +633,7 @@ impl PairingSessionManager {
         code: String,
     ) -> Result<(), String> {
         let code = discovery::normalize_code(&code);
-        if !discovery::is_valid_join_code(&code) {
+        if !discovery::is_link_code(&code) {
             return Err(discovery::INVALID_CODE.into());
         }
 

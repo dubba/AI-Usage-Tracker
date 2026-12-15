@@ -544,11 +544,9 @@ export function TooltipLayer() {
 
   if (!active || typeof document === "undefined") return null;
 
-  const compactMobile = active.trigger.matches(".pairing-switch-camera-fab");
   const className = [
     "app-tooltip",
     active.fading ? "" : "is-visible",
-    compactMobile ? "is-compact-mobile" : "",
   ]
     .filter(Boolean)
     .join(" ");

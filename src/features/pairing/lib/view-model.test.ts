@@ -3,14 +3,12 @@ import type { PairingStatus } from "../../../types";
 import {
   buildCodeSlots,
   cleanCode,
-  codeLength,
   confirmFields,
   diffSingleInputEdit,
   formatCodeSlots,
   formatCountdown,
   formatJoinCode,
   formattedOffsetForSlot,
-  isCompleteCode,
   isLinkCode,
   hasOwnActionButtons,
   hostWaitingFields,
@@ -28,9 +26,7 @@ const header = (over: Partial<Parameters<typeof pairingHeader>[0]> = {}) =>
   pairingHeader({
     status: "idle",
     viewMode: "select-role",
-    activeFlow: null,
     intendedRole: null,
-    airgapVerifyPrompt: false,
     ...over,
   });
 
@@ -38,7 +34,7 @@ describe("pairingStep", () => {
   it("is step 1 only while choosing a role", () => {
     expect(pairingStep("idle", "select-role")).toBe(1);
     expect(pairingStep("hostWaiting", "select-role")).toBe(1);
-    expect(pairingStep("idle", "select-mode")).toBe(2);
+    expect(pairingStep("idle", "code")).toBe(2);
     expect(pairingStep("idle", "host")).toBe(2);
     expect(pairingStep("roleSelection", "select-role")).toBe(2);
   });
@@ -53,11 +49,8 @@ describe("pairingStep", () => {
 describe("pairingHeader titles", () => {
   const cases: Array<[string, Partial<Parameters<typeof pairingHeader>[0]>, string]> = [
     ["role choice", {}, "Send or Receive Accounts"],
-    ["other ways to connect", { viewMode: "select-mode" }, "Other Ways to Connect"],
     ["showing a link code", { viewMode: "host" }, "Show Link Code"],
-    ["scanning", { viewMode: "scanner" }, "Scan QR Code"],
     ["entering a code", { viewMode: "code" }, "Enter Link Code"],
-    ["showing animated QR", { viewMode: "airgap-sender" }, "Show QR Code"],
     ["connecting as client", { status: "clientConnecting" }, "Connecting"],
     ["peer connected", { status: "peerConnected" }, "Connected"],
     ["asking for a role", { status: "roleSelection" }, "Send or Receive Accounts"],
@@ -67,7 +60,6 @@ describe("pairingHeader titles", () => {
     ["transferring", { status: "transferring" }, "Transferring"],
     ["done", { status: "completed" }, "Devices Linked"],
     ["failed", { status: "failed" }, "Pairing Failed"],
-    ["air-gap receiver with every frame", { viewMode: "scanner", airgapVerifyPrompt: true }, "Add the accounts"],
   ];
   it.each(cases)("%s", (_name, over, title) => {
     expect(header(over).title).toBe(title);
@@ -75,15 +67,12 @@ describe("pairingHeader titles", () => {
 });
 
 describe("pairingHeader subtitles and steps", () => {
-  it("describes scanning differently for the air-gap flow", () => {
-    expect(header({ viewMode: "scanner" }).subtitle).toBe("Point the camera at the QR code on the other device.");
-    expect(header({ viewMode: "scanner", activeFlow: "airgap" }).subtitle).toBe(
-      "Point the camera at the animated QR code on the other device.",
-    );
-  });
-
-  it("keeps the air-gap instructions while its sender is shown", () => {
-    expect(header({ viewMode: "airgap-sender" }).subtitle).toContain("Scan QR Code (under Other Ways to Connect)");
+  it("never mentions QR codes, the camera or other ways to connect", () => {
+    const views: ViewMode[] = ["select-role", "host", "code", "file-send", "file-receive"];
+    for (const viewMode of views) {
+      const { title, subtitle } = header({ viewMode });
+      expect(`${title} ${subtitle}`).not.toMatch(/QR|camera|Other Ways/i);
+    }
   });
 
   it("says the sender is waiting for confirmation and asks the receiver to confirm, with no code to compare", () => {
@@ -92,12 +81,10 @@ describe("pairingHeader subtitles and steps", () => {
     expect(sender).toContain("Waiting for the other device to confirm");
     expect(receiver).toContain("Confirm adding the accounts");
     // No flow compares a code any more.
-    const airgap = header({ viewMode: "scanner", airgapVerifyPrompt: true }).subtitle;
-    for (const subtitle of [sender, receiver, airgap]) expect(subtitle).not.toContain("same code");
+    for (const subtitle of [sender, receiver]) expect(subtitle).not.toContain("same code");
   });
 
-  it("is on step 3 while the air-gap receiver asks to add the accounts, whatever the status", () => {
-    expect(header({ viewMode: "scanner", airgapVerifyPrompt: true }).step).toBe(3);
+  it("is on step 1 for the role choice and step 2 while showing a code", () => {
     expect(header().step).toBe(1);
     expect(header({ viewMode: "host" }).step).toBe(2);
   });
@@ -115,8 +102,6 @@ describe("pairingHeader subtitles and steps", () => {
   it("badges only the two code screens with the way this device is going", () => {
     expect(header({ viewMode: "host" }).role).toBe("receive");
     expect(header({ viewMode: "code" }).role).toBe("send");
-    // Other Ways to Connect can pick either screen after the role is chosen.
-    expect(header({ viewMode: "code", intendedRole: "receive" }).role).toBe("receive");
     expect(header({ viewMode: "select-role" }).role).toBeNull();
     expect(header({ viewMode: "code", status: "failed" }).role).toBeNull();
   });
@@ -129,13 +114,13 @@ describe("pairingHeader subtitles and steps", () => {
 
 describe("hasOwnActionButtons", () => {
   it("leaves the footer to the choice and host views", () => {
-    for (const mode of ["host", "select-mode", "select-role"] as ViewMode[]) {
+    for (const mode of ["host", "select-role"] as ViewMode[]) {
       expect(hasOwnActionButtons("idle", mode)).toBe(false);
     }
   });
 
-  it("lets scanner, code entry and air-gap views draw their own buttons", () => {
-    for (const mode of ["scanner", "code", "airgap-sender"] as ViewMode[]) {
+  it("lets the code entry and file views draw their own buttons", () => {
+    for (const mode of ["code", "file-send", "file-receive"] as ViewMode[]) {
       expect(hasOwnActionButtons("idle", mode)).toBe(true);
     }
   });
@@ -152,8 +137,8 @@ describe("waiting-state fields", () => {
   const waiting = (data: object) => ({ status: "hostWaiting", data }) as unknown as PairingStatus;
 
   it("reads the host's code from camelCase or snake_case keys", () => {
-    expect(hostWaitingFields(waiting({ joinCode: "123456" }))).toEqual({ joinCode: "123456" });
-    expect(hostWaitingFields(waiting({ join_code: "654321" }))).toEqual({ joinCode: "654321" });
+    expect(hostWaitingFields(waiting({ joinCode: "KTQMPRXDHWAB" }))).toEqual({ joinCode: "KTQMPRXDHWAB" });
+    expect(hostWaitingFields(waiting({ join_code: "BAWHDXRPMQTK" }))).toEqual({ joinCode: "BAWHDXRPMQTK" });
   });
 
   it("treats missing or non-string values as empty, and other states as not hosting", () => {
@@ -208,29 +193,21 @@ describe("formatting", () => {
     expect(formatJoinCode("KTQMPRXDHWABZZ")).toBe("KTQ MPR XDH WAB");
   });
 
-  it("groups an older version's code in threes and ignores non-digits", () => {
-    expect(formatJoinCode("123456")).toBe("123 456");
-    expect(formatJoinCode("12")).toBe("12");
-    expect(formatJoinCode("123")).toBe("123");
-    expect(formatJoinCode("1a2b3c4d5e6f7")).toBe("123 456");
+  it("drops the digits of an older version's six-digit code", () => {
+    expect(formatJoinCode("123456")).toBe("");
+    expect(formatJoinCode("1a2b3c")).toBe("ABC");
     expect(formatJoinCode("")).toBe("");
   });
 
-  it("tells a link code from an older version's six digits by its first character", () => {
+  it("keeps only a link code's letters, and only twelve of them make a code", () => {
     expect(cleanCode(" kt-1qmILOp ")).toBe("KTQMP");
-    expect(cleanCode("1a2 3")).toBe("123");
-    // Without older versions' codes, a digit is dropped like any other character.
-    expect(cleanCode("1a2 3", false)).toBe("A");
-    expect(cleanCode("3kt9q", false)).toBe("KTQ");
-    expect(codeLength("")).toBe(12);
-    expect(codeLength("K")).toBe(12);
-    expect(codeLength("4")).toBe(6);
-    expect(isCompleteCode("KTQMPRXDHWAB")).toBe(true);
-    expect(isCompleteCode("KTQMPRXDHWA")).toBe(false);
-    expect(isCompleteCode("123456")).toBe(true);
+    expect(cleanCode("1a2 3")).toBe("A");
+    expect(cleanCode("3kt9q")).toBe("KTQ");
     expect(isLinkCode("KTQMPRXDHWAB")).toBe(true);
+    expect(isLinkCode("KTQMPRXDHWA")).toBe(false);
     expect(isLinkCode("123456")).toBe(false);
-    expect(isLinkCode("KTQMP")).toBe(false);
+    expect(isLinkCode("KTQMPRXDHWAO")).toBe(false);
+    expect(isLinkCode("ktqmprxdhwab")).toBe(false);
   });
 
   it("formats a countdown as minutes and zero-padded seconds", () => {
@@ -242,6 +219,11 @@ describe("formatting", () => {
 });
 
 describe("slot editing helpers", () => {
+  it("always builds twelve slots, even from digits", () => {
+    expect(buildCodeSlots("123456")).toHaveLength(12);
+    expect(buildCodeSlots("")).toHaveLength(12);
+  });
+
   it("builds slots, formats holes with underscores, and computes caret offsets", () => {
     const slots = buildCodeSlots("KTQMPR");
     expect(slots).toHaveLength(12);
@@ -257,21 +239,14 @@ describe("slot editing helpers", () => {
     expect(formattedOffsetForSlot(slots, 3)).toBe(5);
   });
 
-  it("normalizes single slot characters without letting digits wipe an existing letter code", () => {
-    const letters = buildCodeSlots("KTQMPR");
-    expect(normalizeSlotChar("n", letters, 3, true)).toBe("N");
-    expect(normalizeSlotChar("i", letters, 3, true)).toBeNull();
-    expect(normalizeSlotChar("l", letters, 3, true)).toBeNull();
-    expect(normalizeSlotChar("o", letters, 3, true)).toBeNull();
-    expect(normalizeSlotChar("1", letters, 0, true)).toBeNull();
-
-    const digits = buildCodeSlots("123456");
-    expect(normalizeSlotChar("9", digits, 2, true)).toBe("9");
-    expect(normalizeSlotChar("k", digits, 0, true)).toBeNull();
-
-    const empty = buildCodeSlots("");
-    expect(normalizeSlotChar("4", empty, 0, true)).toBe("4");
-    expect(normalizeSlotChar("4", empty, 0, false)).toBeNull();
+  it("accepts only a link code's letters in a slot, capitalized", () => {
+    expect(normalizeSlotChar("n")).toBe("N");
+    expect(normalizeSlotChar("i")).toBeNull();
+    expect(normalizeSlotChar("l")).toBeNull();
+    expect(normalizeSlotChar("o")).toBeNull();
+    expect(normalizeSlotChar("1")).toBeNull();
+    expect(normalizeSlotChar("4")).toBeNull();
+    expect(normalizeSlotChar("")).toBeNull();
   });
 
   it("detects single-character insertions, deletions, and replacements", () => {

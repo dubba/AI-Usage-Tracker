@@ -130,17 +130,14 @@ async fn only_a_device_showing_a_link_code_opens_a_file() {
         open(&nothing_shown, file.clone()).await.unwrap_err(),
         NO_CODE_SHOWN
     );
-
-    let (_l, legacy) = receiver("482019").await;
-    assert_eq!(open(&legacy, file).await.unwrap_err(), WIFI_ONLY_CODE);
 }
 
 #[tokio::test]
 async fn a_six_digit_code_or_a_mistyped_one_makes_no_file() {
     let (_s, sender) = sender().await;
-    assert_eq!(seal(&sender, "482019").await.unwrap_err(), WIFI_ONLY_CODE);
     for code in [
         "",
+        "482019",
         "KTQMPRXDHWA",
         "KTQMPRXDHWABC",
         "KTQMPRXDHWAO",

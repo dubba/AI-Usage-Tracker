@@ -130,9 +130,6 @@ export function getTooltipPlacement(trigger: HTMLElement): TooltipPlacementConfi
   if (trigger.matches(".reorder-grip")) {
     return { placement: "right", align: "center", offset: 10 };
   }
-  if (trigger.matches(".pairing-switch-camera-fab")) {
-    return { placement: "top", align: "center", offset: 8 };
-  }
   if (trigger.matches(".sidebar-settings-btn")) {
     return { placement: "top", align: "end", offset: 8 };
   }

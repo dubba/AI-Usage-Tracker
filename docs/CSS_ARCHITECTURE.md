@@ -54,7 +54,7 @@ Width breakpoints belong to individual components, so they are not collapsed int
 | 768 | The Link Devices dialog becomes a full-screen sheet |
 | 760 | Stacked rows in the remove-account confirmation |
 | 640, 600 | Release-notes dialog and alert toasts fill the width; summary grid spacing |
-| 480, 400, 360 | Small-phone tweaks (card text, camera button and tooltip, security note) |
+| 480, 360 | Small-phone tweaks (card text, security note) |
 
 Keep one `@media` block per width and file where you can, and check that a later unconditional rule on the same selector does not override it: an earlier media rule loses to a later plain rule of the same specificity.
 
@@ -93,7 +93,7 @@ About two thirds of the old `!important` flags were removed because nothing reli
 
 ## Checking a CSS change
 
-Static screenshots miss most regressions here. A change is only safe once computed styles are compared against the old CSS across the app's views, at widths either side of every breakpoint (360, 400, 480, 600, 640, 760, 768, 860, 1180), and with `:hover`, `:focus-visible` and `:active` applied. Note that below 768px the browser pane emulates a touch device, which also exercises the `(pointer: coarse)` rules.
+Static screenshots miss most regressions here. A change is only safe once computed styles are compared against the old CSS across the app's views, at widths either side of every breakpoint (360, 480, 600, 640, 760, 768, 860, 1180), and with `:hover`, `:focus-visible` and `:active` applied. Note that below 768px the browser pane emulates a touch device, which also exercises the `(pointer: coarse)` rules.
 
 `scripts/css-check/` holds the tool for that comparison. It loads the real app with fake accounts in headless Chrome and records the computed styles of every element at 12 widths, in both themes, on the Dashboard, Usage and Settings pages, with hover, focus and pressed states forced and a card menu open.
 

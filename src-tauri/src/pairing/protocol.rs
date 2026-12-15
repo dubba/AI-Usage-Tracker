@@ -1,7 +1,7 @@
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use uuid::Uuid;
 
-/// Version 2: the six-digit link code is the shared secret of a password-authenticated key
+/// Version 2: the link code is the shared secret of a password-authenticated key
 /// exchange. Version 1 announced the code on the network and relied on both users comparing a
 /// verification code; a version 1 device cannot pair with this one.
 pub const PROTOCOL_VERSION: u32 = 2;

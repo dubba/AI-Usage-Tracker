@@ -7,7 +7,7 @@ import { setNarrowWindow } from "../../test-utils/media";
 import { getBottomNavLabels, setBottomNavLabels } from "../../shared/lib/bottom-nav-labels";
 import { DEFAULT_ACCENT_COLOR, getAccentColor, hexToHsv, setAccentColor } from "../../shared/lib/accent-color";
 import { getThemePreference, setThemePreference } from "../../shared/lib/theme";
-import { getSyncOtherWays, setSyncOtherWays } from "../../shared/lib/sync-other-ways";
+import { LEGACY_STORAGE, storageRemove, storageSet } from "../../shared/lib/storage";
 import { SettingsView } from "./SettingsView";
 import { AppSettingsContext, AppUpdateContext, type AppSettingsState, type AppUpdateState } from "./settings-context";
 
@@ -105,20 +105,10 @@ describe("SettingsView accessibility", () => {
   });
 
   it("names every switch by its visible label", () => {
-    setSyncOtherWays("on");
-    try {
-      app = mount(view());
-      for (const id of [
-        "setting-autostart-label",
-        "setting-auto-update-label",
-        "setting-beta-label",
-        "setting-sync-other-ways-label",
-      ]) {
-        expect(document.getElementById(id), id).not.toBeNull();
-        expect(toggleLabelled(id), id).not.toBeNull();
-      }
-    } finally {
-      setSyncOtherWays("off");
+    app = mount(view());
+    for (const id of ["setting-autostart-label", "setting-auto-update-label", "setting-beta-label"]) {
+      expect(document.getElementById(id), id).not.toBeNull();
+      expect(toggleLabelled(id), id).not.toBeNull();
     }
   });
 
@@ -290,28 +280,20 @@ describe("General", () => {
     }
   });
 
-  it("hides legacy sync options by default, with a Legacy Features switch under Devices to show them", () => {
+  it("has no Legacy Features switch: six-digit codes and QR codes are gone", () => {
+    // A device that had the switch on still sees nothing of it.
+    storageSet(LEGACY_STORAGE.syncOtherWays, "on");
     try {
-      setSyncOtherWays("off");
       app = mount(view());
       const devicesCard = document.getElementById("settings-section-devices")?.closest(".settings-card");
       expect(devicesCard).not.toBeNull();
-      expect(document.getElementById("settings-section-sync-options")).toBeNull();
-      expect(document.getElementById("setting-sync-other-ways-label")?.textContent).toBe("Legacy Features");
-      expect(devicesCard?.textContent).toContain(
-        "Show a 6-digit code for older app versions and QR codes in Sync Devices.",
-      );
-      const toggle = toggleLabelled("setting-sync-other-ways-label");
-      expect(devicesCard?.contains(toggle)).toBe(true);
-      expect(toggle.getAttribute("aria-checked")).toBe("false");
-      click(toggle);
-      expect(getSyncOtherWays()).toBe("on");
-      expect(toggleLabelled("setting-sync-other-ways-label").getAttribute("aria-checked")).toBe("true");
-      // The Paseo Bridge was removed: Legacy Features no longer brings back an Integrations section.
+      expect(document.getElementById("setting-sync-other-ways-label")).toBeNull();
+      expect(devicesCard?.querySelectorAll('[role="switch"]').length).toBe(0);
+      expect(document.body.textContent).not.toMatch(/Legacy Features|6-digit|QR code/i);
       expect(document.getElementById("settings-section-integrations")).toBeNull();
       expect(document.body.textContent).not.toContain("Paseo");
     } finally {
-      setSyncOtherWays("off");
+      storageRemove(LEGACY_STORAGE.syncOtherWays);
     }
   });
 
@@ -482,7 +464,6 @@ describe("Devices and the local API", () => {
 
 describe("SettingsView section layout and jump navigation (L3)", () => {
   it("labels all Settings cards directly with h2 headings", () => {
-    setSyncOtherWays("off");
     app = mount(view());
     expect([...document.querySelectorAll("h2.settings-card-heading")].map((el) => el.textContent?.trim())).toEqual([
       "General",
@@ -491,19 +472,9 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
       "Data & Diagnostics",
       "Keyboard Shortcuts",
     ]);
-
-    setSyncOtherWays("on");
-    try {
-      app.rerender(view());
-      const headings = [...document.querySelectorAll("h2.settings-card-heading")].map((el) => el.textContent?.trim());
-      expect(headings).toEqual(["General", "Updates", "Devices", "Data & Diagnostics", "Keyboard Shortcuts"]);
-    } finally {
-      setSyncOtherWays("off");
-    }
   });
 
   it("scrolls the target section when jumpTarget changes", () => {
-    setSyncOtherWays("on");
     const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
       cb(0);
       return 1;
@@ -523,13 +494,11 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
       expect(scrollToSpy).toHaveBeenCalledTimes(2);
       expect(onActiveSectionChange).toHaveBeenCalledWith("shortcuts");
     } finally {
-      setSyncOtherWays("off");
       rafSpy.mockRestore();
     }
   });
 
   it("tracks Data & Diagnostics during scroll instead of skipping from Devices to Keyboard Shortcuts", () => {
-    setSyncOtherWays("on");
     const onActiveSectionChange = vi.fn();
     try {
       app = mount(view({ props: { onActiveSectionChange } }));
@@ -576,7 +545,6 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
       expect(activeAt(300)).toBe("data");
       expect(activeAt(240)).toBe("devices");
     } finally {
-      setSyncOtherWays("off");
       vi.restoreAllMocks();
     }
   });

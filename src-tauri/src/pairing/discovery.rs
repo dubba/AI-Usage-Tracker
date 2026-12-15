@@ -35,10 +35,9 @@ pub const SERVICE_TYPE: &str = "_aiut-pair._tcp.local.";
 #[cfg_attr(not(any(target_os = "ios", target_os = "macos")), allow(dead_code))]
 pub(crate) const DNSSD_REGTYPE: &str = "_aiut-pair._tcp";
 pub const NOT_FOUND: &str = "No device is showing a link code on this Wi-Fi network. Check that both devices are on the same Wi-Fi and that the other device is showing its code. If a VPN is on, turn it off on both devices and try again.";
-pub const INVALID_CODE: &str = "Enter the code shown on the other device: 12 letters, or 6 digits from an older version of the app.";
+pub const INVALID_CODE: &str =
+    "Enter the 12-letter code shown on the other device. If it shows 6 digits, update the app on that device first.";
 pub const OLDER_VERSION: &str = "The other device has an older version of AI Usage Tracker that can't pair with this one. Update the app on both devices and try again.";
-/// The digits of the link code kept for devices with an older version: Wi-Fi only.
-const LEGACY_CODE_DIGITS: usize = 6;
 /// The letters of a link code. It also keys a transfer file (`file_transfer`), which can be
 /// tested offline, so it is long: 23^12, about 2^54 codes.
 pub const LINK_CODE_LEN: usize = 12;
@@ -128,19 +127,9 @@ pub(crate) fn generate_instance_name() -> String {
     format!("{INSTANCE_PREFIX}{hex}")
 }
 
-/// A code this app shows: a link code ([`is_link_code`]) or, for an older version, six digits.
-pub fn is_valid_join_code(code: &str) -> bool {
-    is_link_code(code) || is_legacy_code(code)
-}
-
 /// A twelve-letter link code, as [`normalize_code`] leaves it.
 pub fn is_link_code(code: &str) -> bool {
     code.len() == LINK_CODE_LEN && code.bytes().all(|b| LINK_CODE_ALPHABET.contains(&b))
-}
-
-/// A six-digit code, the kind an older version shows and types.
-pub fn is_legacy_code(code: &str) -> bool {
-    code.len() == LEGACY_CODE_DIGITS && code.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// A typed code as the key exchange uses it: capitals, without the spaces and dashes it may be
@@ -151,34 +140,6 @@ pub fn normalize_code(typed: &str) -> String {
         .filter(|c| !c.is_whitespace() && *c != '-')
         .map(|c| c.to_ascii_uppercase())
         .collect()
-}
-
-/// Rejects the six-digit codes a guesser would try first (all identical digits or strictly
-/// sequential).
-pub fn is_weak_legacy_code(code: &str) -> bool {
-    if !is_legacy_code(code) {
-        return true;
-    }
-    let digits: Vec<u8> = code.bytes().map(|b| b - b'0').collect();
-    if digits.iter().all(|&d| d == digits[0]) {
-        return true;
-    }
-    let ascending = digits.windows(2).all(|w| w[1] == w[0] + 1);
-    let descending = digits.windows(2).all(|w| w[0] == w[1] + 1);
-    ascending || descending
-}
-
-/// A random six-digit code (leading zeros allowed) for a device with an older version, from the
-/// operating system's random source: the code is the pairing secret.
-pub fn generate_legacy_code() -> String {
-    let mut rng = rand::rngs::OsRng;
-    loop {
-        let value = rng.gen_range(0..1_000_000u32);
-        let code = format!("{value:06}");
-        if !is_weak_legacy_code(&code) {
-            return code;
-        }
-    }
 }
 
 /// A random twelve-letter link code from the operating system's random source.
@@ -678,7 +639,6 @@ mod tests {
         for _ in 0..100 {
             let code = generate_link_code();
             assert!(is_link_code(&code), "{code}");
-            assert!(is_valid_join_code(&code));
             assert!(!code.contains(['I', 'L', 'O']), "{code}");
         }
     }
@@ -690,28 +650,10 @@ mod tests {
     }
 
     #[test]
-    fn legacy_code_is_six_digits() {
-        for _ in 0..100 {
-            let code = generate_legacy_code();
-            assert!(is_legacy_code(&code));
-            assert!(!is_weak_legacy_code(&code));
-            assert!(is_valid_join_code(&code));
+    fn six_digit_codes_from_older_versions_are_not_link_codes() {
+        for code in ["482019", "000042", "123456"] {
+            assert!(!is_link_code(code), "{code}");
         }
-    }
-
-    #[test]
-    fn legacy_code_allows_leading_zeros() {
-        assert!(is_valid_join_code("000042"));
-        assert!(!is_weak_legacy_code("000042"));
-    }
-
-    #[test]
-    fn rejects_simple_and_sequential_legacy_codes() {
-        for code in ["000000", "111111", "123456", "234567", "654321", "987654"] {
-            assert!(is_weak_legacy_code(code), "{code}");
-        }
-        assert!(!is_weak_legacy_code("482019"));
-        assert!(!is_weak_legacy_code("102938"));
     }
 
     #[test]
@@ -728,7 +670,7 @@ mod tests {
             "ktqmprxdhwab",
             "KTQMPR XDHWAB",
         ] {
-            assert!(!is_valid_join_code(code), "{code}");
+            assert!(!is_link_code(code), "{code}");
         }
     }
 
@@ -748,14 +690,12 @@ mod tests {
         assert_eq!(keys, ["sid", "nonce", "v"]);
 
         let code = generate_link_code();
-        let legacy = generate_legacy_code();
         for _ in 0..50 {
             let name = generate_instance_name();
             assert!(name.starts_with("AIUT-") && name.len() == 13, "{name}");
-            assert!(!name.contains(&code) && !name.contains(&legacy), "{name}");
+            assert!(!name.contains(&code), "{name}");
             assert!(
-                !name["AIUT-".len()..].bytes().all(|b| b.is_ascii_digit())
-                    || name.len() != "AIUT-".len() + LEGACY_CODE_DIGITS,
+                !is_link_code(&name["AIUT-".len()..]),
                 "an instance name must not look like a link code: {name}"
             );
         }

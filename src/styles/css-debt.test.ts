@@ -18,7 +18,7 @@ const BUDGET: Record<string, { important: number; rawColors: number }> = {
   "app/bottom-nav.css": { important: 0, rawColors: 0 },
   "app/top-bar.css": { important: 2, rawColors: 0 },
   "features/activity/activity.css": { important: 4, rawColors: 3 },
-  "features/pairing/pairing.css": { important: 28, rawColors: 7 },
+  "features/pairing/pairing.css": { important: 25, rawColors: 3 },
   "features/startup/startup-gate.css": { important: 0, rawColors: 0 },
   "shared/ui/segment-indicator.css": { important: 3, rawColors: 0 },
   "styles/account-card-responsive.css": { important: 105, rawColors: 6 },
@@ -30,7 +30,7 @@ const BUDGET: Record<string, { important: number; rawColors: number }> = {
   "styles/sidebar-list.css": { important: 21, rawColors: 0 },
   "styles/theme-palette.css": { important: 0, rawColors: 0 },
   "styles/tokens.css": { important: 0, rawColors: 0 },
-  "styles/ui-refinements.css": { important: 219, rawColors: 6 },
+  "styles/ui-refinements.css": { important: 218, rawColors: 6 },
 };
 
 const TOKEN_FILES = new Set(["styles/tokens.css", "styles/theme-palette.css"]);

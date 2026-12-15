@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { cancelPairing, pairingApi } from "../../shared/lib/api";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, FolderIcon, NearbyShareIcon, ShieldIcon } from "../../shared/ui/icons";
-import { useAirgapCapture } from "./hooks/useAirgapCapture";
-import { useAirgapFlow } from "./hooks/useAirgapFlow";
 import { useFileTransfer } from "./hooks/useFileTransfer";
 import { useIncomingFile } from "./hooks/useIncomingFile";
 import { useTappedTransferFile } from "./hooks/useTappedTransferFile";
 import { usePairingStatus } from "./hooks/usePairingStatus";
-import { useQrScanner } from "./hooks/useQrScanner";
 import { useVirtualKeyboard } from "../../shared/hooks/useVirtualKeyboard";
-import { useSyncOtherWays } from "../../shared/hooks/usePreferences";
 import { logIgnored } from "../../shared/lib/log";
 import { isIOS, isMobileDevice } from "../../shared/lib/platform";
 import { flowReducer, INITIAL_FLOW } from "./lib/flow-state";
@@ -27,7 +23,6 @@ import {
   type IntendedRole,
   type ViewMode,
 } from "./lib/view-model";
-import { isAirgapFrameCode } from "./lib/airgap-frame";
 import { useLatestRequest } from "../../shared/hooks/useLatestRequest";
 import { usePairingSession } from "./hooks/usePairingSession";
 import { useDialogError } from "../../shared/hooks/useDialogError";
@@ -38,13 +33,10 @@ import type { SyncSummary } from "../../types";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { DialogError } from "../../shared/ui/DialogError";
 import { ModalDialog } from "../../shared/ui/ModalDialog";
-import { AirgapSenderView } from "./views/AirgapSenderView";
 import { CodeEntryView } from "./views/CodeEntryView";
 import { FileReceiveView, FileSendView } from "./views/FileTransferViews";
 import { HostCodeView } from "./views/HostCodeView";
-import { ModeSelectView } from "./views/ModeSelectView";
 import { RoleSelectView, SecurityNote } from "./views/RoleSelectView";
-import { ScannerView } from "./views/ScannerView";
 import {
   ApplyingRolePanel,
   CompletedCard,
@@ -78,26 +70,18 @@ export function PairingModal({
   const [joinCodeInput, setJoinCodeInput] = useState("");
   const [busy, setBusy] = useState(false);
   const { error: errorMessage, setError: setErrorMessage } = useDialogError(viewMode);
-  const { error: airgapPrepareError, setError: setAirgapPrepareError } = useDialogError(viewMode);
   const [confirmedTransfer, setConfirmedTransfer] = useState(false);
   const [includeSettings, setIncludeSettings] = useState(true);
   const [isKeyboardOpen, setIsKeyboardOpen] = useVirtualKeyboard(open);
-  const [scannerRestartKey, setScannerRestartKey] = useState(0);
-  // "Other ways to connect" (an older version's six digits, the QR codes) is hidden unless
-  // Settings > Device Sync shows it.
-  const [otherWaysShown] = useSyncOtherWays();
-  /** The code shown is six digits, for a device with an older version (Other ways to connect). */
-  const [legacyHost, setLegacyHost] = useState(false);
 
-  // Every start of a session, join or export is a request; a newer one (or leaving the view) makes
+  // Every start of a session or join is a request; a newer one (or leaving the view) makes
   // an older one's answer moot.
   const request = useLatestRequest();
 
-  /** Hides the dialog's own error messages (the camera's message is the scanner hook's). */
+  /** Hides the dialog's error message. */
   const clearAllErrors = useCallback(() => {
     setErrorMessage(null);
-    setAirgapPrepareError(null);
-  }, [setErrorMessage, setAirgapPrepareError]);
+  }, [setErrorMessage]);
 
   const showView = useCallback(
     (view: ViewMode, flow?: ActiveFlow) => {
@@ -117,55 +101,13 @@ export function PairingModal({
     setErrorMessage(describeError("pairing", context, cause));
   };
 
-  /** What the session and air-gap actions share with this dialog. */
+  /** What the session and file actions share with this dialog. */
   const actionContext = { request, busy, setBusy, setStatus, setErrorMessage, showError };
 
   // `showError` and `startLinkCode` are new on every render. The effects below call them through
   // these effect events, so they always run the current ones without listing them as
   // dependencies and re-running on every render.
   const showErrorFromEffect = useEffectEvent((context: string, cause: unknown) => showError(context, cause));
-
-  const capture = useAirgapCapture({
-    active: open && viewMode === "scanner",
-    onVerifyStart: () => setErrorMessage(null),
-    onVerifyError: (cause) => showError("Couldn't verify the scanned frames", cause),
-    onRescan: () => setScannerRestartKey((key) => key + 1),
-  });
-
-  const {
-    videoRef,
-    videoReady,
-    setVideoReady,
-    availableCameras,
-    isFrontCamera,
-    cameraError,
-    cameraFailed,
-    clearCameraError,
-    stopCamera,
-    handleScannerTap,
-    handleSwitchCamera,
-  } = useQrScanner({
-    active: viewMode === "scanner" && open,
-    restartKey: scannerRestartKey,
-    onDecoded: (code, controls) => {
-      if (isAirgapFrameCode(code)) capture.addFrame(code, controls.stopCamera);
-    },
-    // A scanned code that could not be acted on is dropped.
-    onError: (cause) => logIgnored("pairing.scan", cause),
-  });
-
-  const { airgapExport, clearExport, player, startAirgapSender, handleAirgapImport } = useAirgapFlow({
-    context: actionContext,
-    senderViewActive: viewMode === "airgap-sender",
-    acceptSettings: includeSettings,
-    capture,
-    stopCamera,
-    showView,
-    setAirgapPrepareError,
-    setStatus,
-    hasCompletedRef,
-    onCompleted,
-  });
 
   /** The receiver added the accounts of a file. */
   const completeWithFile = (summary: SyncSummary) => {
@@ -183,7 +125,7 @@ export function PairingModal({
   // network sends the accounts that way by itself, and the receiver picks up the file that comes.
   const fileFallback = hasNearbyShare();
   const nearbyName = fileFallback ? nearbyShareName() : undefined;
-  // The receiver waits for the file while it shows a twelve-letter code (six digits are Wi-Fi only).
+  // The receiver waits for the file while it shows a link code.
   const watchingForFile =
     open &&
     fileFallback &&
@@ -234,19 +176,16 @@ export function PairingModal({
     };
   }, [searchingForCode]);
 
-  // Drops the camera and the state of any pairing in progress. `stopCamera` and `capture` are new
-  // every render, so the open/close effect below calls this effect event instead of listing them
-  // and re-running on every render.
+  // Drops the state of any pairing in progress. `fileTransfer` is new every render, so the
+  // open/close effect below calls this effect event instead of listing it and re-running on every
+  // render.
   const discardSession = useEffectEvent(() => {
     hasCompletedRef.current = false;
     setStatus({ status: "idle" });
-    capture.resetAll();
-    stopCamera();
     fileTransfer.reset();
   });
 
   const handleClose = () => {
-    stopCamera();
     if (status.status === "completed" && !hasCompletedRef.current) {
       hasCompletedRef.current = true;
       onCompleted();
@@ -259,10 +198,7 @@ export function PairingModal({
   // backdrop, Cancel) may close the modal.
   const requestClose = useModalClosePolicy(status.status !== "transferring", handleClose);
 
-  /**
-   * Abandon the current attempt and go to `view`: the role choice, the other ways to connect, or
-   * (Try Again) the code entry.
-   */
+  /** Abandon the current attempt and go to `view`: the role choice or (Try Again) the code entry. */
   const leaveAttempt = useCallback((view: ViewMode, flow: ActiveFlow = null) => {
     cancelPairing();
     request.cancel();
@@ -277,26 +213,14 @@ export function PairingModal({
   /**
    * One step back from the view that is showing: the rule behind every Back button and the
    * Escape key. Returns false when there is no earlier step (the first view, or a pairing that
-   * has moved past choosing how to connect). The code screens follow the role choice directly;
-   * the QR screens are reached from the other ways to connect.
+   * has moved past choosing how to connect). The code screens follow the role choice directly.
    */
   const goBack = useCallback((): boolean => {
     if (!isWaitingState) return false;
     switch (viewMode) {
-      case "select-mode":
       case "host":
       case "code":
         leaveAttempt("select-role");
-        return true;
-      case "scanner":
-        stopCamera();
-        capture.clearCapture();
-        leaveAttempt("select-mode");
-        return true;
-      case "airgap-sender":
-        clearExport();
-        capture.clearCapture();
-        leaveAttempt("select-mode");
         return true;
       case "file-send":
         // Back to the code entry, with the code still typed.
@@ -309,16 +233,15 @@ export function PairingModal({
       case "select-role":
         return false;
     }
-  }, [isWaitingState, viewMode, leaveAttempt, stopCamera, capture, clearExport, showView]);
+  }, [isWaitingState, viewMode, leaveAttempt, showView]);
 
   const handleEscape = useCallback(() => {
-    if (errorMessage || airgapPrepareError || cameraError) {
+    if (errorMessage) {
       clearAllErrors();
-      clearCameraError();
       return;
     }
     if (!goBack()) requestClose();
-  }, [errorMessage, airgapPrepareError, cameraError, goBack, requestClose, clearAllErrors, clearCameraError]);
+  }, [errorMessage, goBack, requestClose, clearAllErrors]);
 
   useModalA11y(dialogRef, open, handleEscape);
 
@@ -423,15 +346,14 @@ export function PairingModal({
   // Receiving is the safe side when nothing was chosen: a receiver never sends.
   const chosenRole: IntendedRole = intendedRole ?? "receive";
 
-  // Start showing a link code (six digits for an older version when `legacy`), or entering one. A
-  // newer start (or leaving the view) makes an older one's result moot.
-  const startLinkCode = (action: "host" | "code", role: IntendedRole, legacy = false) => {
+  // Start showing a link code, or entering one. A newer start (or leaving the view) makes an older
+  // one's result moot.
+  const startLinkCode = (action: "host" | "code", role: IntendedRole) => {
     // For the diagnostics log only: whether the phone was on Wi-Fi when the code screen opened.
     if (isMobileDevice()) void pairingApi.wifiEnabled().catch((cause) => logIgnored("pairing.wifiEnabled", cause));
     if (action === "host") {
-      setLegacyHost(legacy);
       showView("host", "wifi");
-      void initHostSession(role, legacy);
+      void initHostSession(role);
       return;
     }
     showView("code", "wifi");
@@ -449,13 +371,11 @@ export function PairingModal({
     setBusy(false);
     setConfirmedTransfer(false);
     setIncludeSettings(true);
-    setLegacyHost(false);
     setFileAccessAsked(false);
     setReceiveVisibilityAsked(false);
-    clearExport();
     autoConfirmedRef.current = null;
     request.cancel();
-  }, [open, clearAllErrors, request, clearExport]);
+  }, [open, clearAllErrors, request]);
 
   if (!open) return null;
 
@@ -475,26 +395,21 @@ export function PairingModal({
     void pairingApi
       .logRetry(intendedRole ?? "none", viewMode, activeFlow ?? "none")
       .catch((cause) => logIgnored("pairing.logRetry", cause));
-    if (activeFlow === "airgap") {
-      void startAirgapSender();
-    } else if (viewMode === "host") {
-      void initHostSession(chosenRole, legacyHost);
+    if (viewMode === "host") {
+      void initHostSession(chosenRole);
     } else if (viewMode === "code") {
       // After a decline or cancel, start empty: letters left in the tiles read as a code to
       // type elsewhere. After a broken connection the other device may still show the same code.
       if (status.status === "failed" && status.data.error.code === "cancelled") setJoinCodeInput("");
       leaveAttempt("code", "wifi");
     } else {
-      leaveAttempt("select-mode");
+      leaveAttempt("select-role");
     }
   };
-  const showSwitchCamera = availableCameras.length > 1 || isMobileDevice() || Boolean(import.meta.env?.DEV);
   const { title: modalTitle, subtitle: modalSubtitle, step, showStepDots, role: roleBadge } = pairingHeader({
     status: status.status,
     viewMode,
-    activeFlow,
     intendedRole,
-    airgapVerifyPrompt: capture.verifyPrompt,
     isSender: confirmFields(status)?.isSender,
     fileHandedOff: fileTransfer.sendState?.handedOff,
   });
@@ -548,30 +463,11 @@ export function PairingModal({
           />
         )}
 
-        {isWaitingState && viewMode === "select-mode" && (
-          <ModeSelectView
-            intendedRole={intendedRole}
-            onShowCode={() => startLinkCode("host", chosenRole, true)}
-            onEnterCode={() => startLinkCode("code", chosenRole)}
-            onShowQr={() => {
-              dispatchFlow({ type: "set-flow", flow: "airgap" });
-              void startAirgapSender();
-            }}
-            onScan={() => {
-              dispatchFlow({ type: "set-flow", flow: "wifi" });
-              void pairingApi.ensureCameraPermission()
-                .catch((cause) => logIgnored("pairing.cameraPermission", cause))
-                .finally(() => showView("scanner"));
-            }}
-          />
-        )}
-
         {isWaitingState && viewMode === "host" && (
           <HostCodeView
             status={status}
             remainingSecs={remainingSecs}
-            onRegenerate={() => void initHostSession(chosenRole, legacyHost)}
-            onOtherWays={otherWaysShown ? () => leaveAttempt("select-mode") : undefined}
+            onRegenerate={() => void initHostSession(chosenRole)}
             nearbyName={nearbyName}
           />
         )}
@@ -604,77 +500,24 @@ export function PairingModal({
           />
         )}
 
-        {isWaitingState && viewMode === "scanner" && (
-          <ScannerView
-            airgapVerifyPrompt={capture.verifyPrompt}
-            airgapTotalChunks={capture.total}
-            airgapCaptureSecs={capture.captureSecs}
-            airgapVerifying={capture.verifying}
-            airgapAccountCount={capture.accountCount}
-            airgapImporting={capture.importing}
-            airgapCapturedChunks={capture.chunks}
-            acceptSettings={includeSettings}
-            onAcceptSettingsChange={setIncludeSettings}
-            cameraError={cameraError}
-            cameraFailed={cameraFailed}
-            isFrontCamera={isFrontCamera}
-            videoReady={videoReady}
-            showSwitchCamera={showSwitchCamera}
-            videoRef={videoRef}
-            setVideoReady={setVideoReady}
-            onScannerTap={() => void handleScannerTap()}
-            onSwitchCamera={() => void handleSwitchCamera()}
-            onRetryCamera={() => {
-              clearCameraError();
-              setScannerRestartKey((key) => key + 1);
-            }}
-            onAirgapBack={() => {
-              capture.rescan();
-              showView("scanner");
-              setScannerRestartKey((key) => key + 1);
-            }}
-            onAirgapImport={() => void handleAirgapImport()}
-            onBack={goBack}
-          />
-        )}
-
         {isWaitingState && viewMode === "code" && (
           <CodeEntryView
             value={joinCodeInput}
             busy={busy}
-            allowLegacy={otherWaysShown}
             onChange={setJoinCodeInput}
             onSubmit={(code) =>
               void handleConnectByCode(code, () => {
                 // The search found no one on the network: the file goes by AirDrop or Quick Share
                 // by itself, and its share sheet opens.
-                if (!fileFallback || !isLinkCode(code)) return false;
+                if (!fileFallback) return false;
                 fileTransfer.send(code, true);
                 return true;
               })
             }
             onBack={goBack}
-            onOtherWays={otherWaysShown ? () => leaveAttempt("select-mode") : undefined}
             nearbyName={nearbyName}
             fallback={searchingForCode ? { secsLeft: searchSecsLeft, totalSecs: WIFI_SEARCH_SECS } : undefined}
             setKeyboardOpen={setIsKeyboardOpen}
-          />
-        )}
-
-        {isWaitingState && viewMode === "airgap-sender" && (
-          <AirgapSenderView
-            exportData={airgapExport}
-            busy={busy}
-            error={airgapPrepareError}
-            onDismissError={() => setAirgapPrepareError(null)}
-            frameIndex={player.frameIndex}
-            playing={player.playing}
-            speed={player.speed}
-            onTogglePlaying={player.togglePlaying}
-            onToggleSpeed={player.toggleSpeed}
-            onDone={handleClose}
-            onRetry={() => void startAirgapSender()}
-            onBack={goBack}
           />
         )}
 
@@ -713,13 +556,13 @@ export function PairingModal({
       {!hasOwnActionButtons && (
         <div
           className={`modal-actions${
-            (isWaitingState && (viewMode === "host" || viewMode === "select-mode")) ||
+            (isWaitingState && viewMode === "host") ||
             status.status === "failed"
               ? " pairing-host-actions"
               : ""
           }`}
         >
-          {isWaitingState && (viewMode === "select-mode" || viewMode === "host") ? (
+          {isWaitingState && viewMode === "host" ? (
             <BackButton onClick={goBack} />
           ) : null}
           {/* Step 1: the encryption note on the left, Cancel on the right. */}
@@ -745,7 +588,7 @@ export function PairingModal({
         </div>
       )}
 
-      {errorMessage && !airgapPrepareError && (
+      {errorMessage && (
         <DialogError message={errorMessage} onDismiss={() => setErrorMessage(null)} />
       )}
     </ModalDialog>

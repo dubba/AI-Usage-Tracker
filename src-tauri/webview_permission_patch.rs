@@ -5,6 +5,8 @@
 //! microphone) to whatever page asked. Sign-in pages for Grok, OpenCode Go and Google AI Studio run
 //! in this same WebView, and so does anything they navigate to, so once the user had allowed the
 //! camera for the pairing QR scanner, any of those pages could open it without a prompt (N-04).
+//! The scanner and the app's camera permission are gone; the patch stays so that adding either
+//! back cannot hand them to a sign-in page.
 //!
 //! This patch refuses every request whose origin is not the app's own page before the template
 //! looks at it. The app's page keeps the behaviour it had, including the Android permission prompt.

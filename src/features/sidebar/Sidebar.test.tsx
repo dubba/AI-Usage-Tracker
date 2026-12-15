@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import { ALL_ACCOUNTS_GROUP_ID, type SidebarGroup } from "./sidebar-groups";
-import { setSyncOtherWays } from "../../shared/lib/sync-other-ways";
 import { Sidebar } from "./Sidebar";
 import type { AccountBucket } from "../../types";
 import type { Section } from "../../app/useSidebarNavigation";
@@ -174,8 +173,7 @@ describe("Sidebar", () => {
 
     it("renders Settings section jump links on desktop instead of accounts and groups (L3)", () => {
       const onJump = vi.fn();
-      setSyncOtherWays("off");
-      try {
+      {
         render({
           section: "settings",
           topBar: true,
@@ -202,28 +200,6 @@ describe("Sidebar", () => {
           "Keyboard Shortcuts",
         ]);
 
-        setSyncOtherWays("on");
-        render({
-          section: "settings",
-          topBar: true,
-          groups: mixed,
-          activeSettingsSection: "devices",
-          onJumpToSettingsSection: onJump,
-        });
-
-        const navOrderLegacy = [...mounted!.container.querySelector(".settings-jump-nav")!.children].map((el) =>
-          el.classList.contains("settings-jump-heading") ? `#${el.textContent}` : el.querySelector(".settings-jump-label")?.textContent,
-        );
-        expect(navOrderLegacy).toEqual([
-          "#Settings Section",
-          "General",
-          "Updates",
-          "Devices",
-          "#Advanced Section",
-          "Data & Diagnostics",
-          "Keyboard Shortcuts",
-        ]);
-
         const devicesBtn = [...mounted!.container.querySelectorAll<HTMLButtonElement>(".settings-jump-item")].find((btn) =>
           btn.textContent?.includes("Devices"),
         )!;
@@ -234,8 +210,6 @@ describe("Sidebar", () => {
         )!;
         click(dataBtn);
         expect(onJump).toHaveBeenCalledWith("data");
-      } finally {
-        setSyncOtherWays("off");
       }
     });
 

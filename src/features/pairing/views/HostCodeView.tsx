@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { PairingStatus } from "../../../types";
 import { NearbyShareIcon } from "../../../shared/ui/icons";
 import { isAndroid, isIOS } from "../../../shared/lib/platform";
-import { formatCountdown, formatJoinCode, hostWaitingFields, isLegacyCode, startsGroupInRow } from "../lib/view-model";
+import { formatCountdown, formatJoinCode, hostWaitingFields, startsGroupInRow } from "../lib/view-model";
 
 /** How long a link code lasts (`transport::SESSION_TIMEOUT_SECS`), for the bar under it. */
 const CODE_LIFETIME_SECS = 300;
@@ -12,18 +12,12 @@ export function HostCodeView({
   status,
   remainingSecs,
   onRegenerate,
-  onOtherWays,
   nearbyName,
 }: {
   status: PairingStatus;
   remainingSecs: number | null;
   /** The countdown hit zero; start a fresh session and code. */
   onRegenerate: () => void;
-  /**
-   * Ends this session and lists the other ways to connect (older versions, QR code). Absent while
-   * Settings > Device Sync hides them.
-   */
-  onOtherWays?: () => void;
   /** "AirDrop" or "Quick Share" where the accounts can come that way; absent where files aren't offered. */
   nearbyName?: string;
 }) {
@@ -52,8 +46,6 @@ export function HostCodeView({
   }
 
   const formatted = formatJoinCode(joinCode);
-  // Six digits for an older version go over Wi-Fi only.
-  const nearby = isLegacyCode(joinCode) ? undefined : nearbyName;
   const left = remainingSecs == null ? 1 : Math.max(0, Math.min(1, remainingSecs / CODE_LIFETIME_SECS));
 
   return (
@@ -75,21 +67,16 @@ export function HostCodeView({
         )}
       </div>
 
-      {nearby && (isAndroid() || isIOS()) ? <DiscoverableNote /> : null}
-
-      {onOtherWays ? <OtherWaysLink onClick={onOtherWays} /> : null}
+      {nearbyName && (isAndroid() || isIOS()) ? <DiscoverableNote /> : null}
     </div>
   );
 }
 
-/**
- * The code as tiles in groups of three, two groups to a row: twelve letters fill two rows, an
- * older version's six digits one.
- */
+/** The code as tiles in groups of three, two groups to a row: twelve letters fill two rows. */
 function CodeDigits({ code }: { code: string }) {
   const characters = formatJoinCode(code).replace(/ /g, "").split("");
   return (
-    <div className={`pairing-code-digits${isLegacyCode(code) ? "" : " is-long"}`} aria-hidden="true">
+    <div className="pairing-code-digits is-long" aria-hidden="true">
       {characters.map((character, index) => (
         <span key={index} className={`pairing-code-digit${startsGroupInRow(index) ? " group-start" : ""}`}>
           {character}
@@ -137,14 +124,5 @@ export function SearchingRow({ children }: { children: ReactNode }) {
       <span className="pairing-pulse" aria-hidden="true" />
       <span>{children}</span>
     </div>
-  );
-}
-
-/** Opens the other ways to connect from a code screen. */
-export function OtherWaysLink({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className="pairing-other-ways pairing-other-ways-quiet" disabled={disabled} onClick={onClick}>
-      Other ways to connect
-    </button>
   );
 }

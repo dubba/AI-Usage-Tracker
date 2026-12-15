@@ -76,7 +76,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const hostInit = { sessionId: "s1", joinCode: "123456", expiresAt: 1_790_000_000 };
+const hostInit = { sessionId: "s1", joinCode: "KTQMPRXDHWAB", expiresAt: 1_790_000_000 };
 
 beforeEach(() => {
   for (const spy of [...Object.values(api), ...Object.values(spies)]) spy.mockReset();
@@ -96,14 +96,7 @@ describe("usePairingSession: showing a link code", () => {
     expect(spies.setErrorMessage).toHaveBeenCalledWith(null);
     expect(spies.setStatus).toHaveBeenCalledWith({ status: "hostWaiting", data: hostInit });
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
-  });
-
-
-  it("asks for six digits for a device with an older version", async () => {
-    api.startHost.mockResolvedValue(hostInit);
-    render({ acceptSettings: true });
-    await act(() => session.initHostSession("send", true));
-    expect(api.startHost).toHaveBeenLastCalledWith(true, "send");
+    expect(api.startHost).toHaveBeenLastCalledWith("receive");
   });
 
   it("shows why the session could not start", async () => {
@@ -155,19 +148,19 @@ describe("usePairingSession: joining with a typed code", () => {
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("sends only the digits of an older version's code", async () => {
+  it("never sends an older version's six digits", async () => {
     render();
     await act(() => session.handleConnectByCode("12 34-56"));
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
+    expect(api.startClientByCode).not.toHaveBeenCalled();
+    expect(spies.setBusy).not.toHaveBeenCalled();
   });
-
 
   it("ignores a code that is too short, and any code while busy", async () => {
     render();
     await act(() => session.handleConnectByCode("12345"));
     await act(() => session.handleConnectByCode("KTQMPRXDHWA"));
     mounted?.rerender(<Harness busy />);
-    await act(() => session.handleConnectByCode("123456"));
+    await act(() => session.handleConnectByCode("KTQMPRXDHWAB"));
     expect(api.startClientByCode).not.toHaveBeenCalled();
     expect(spies.setBusy).not.toHaveBeenCalled();
   });
@@ -176,7 +169,7 @@ describe("usePairingSession: joining with a typed code", () => {
     const cause = new Error("wrong code");
     api.startClientByCode.mockRejectedValue(cause);
     render();
-    await act(() => session.handleConnectByCode("123456"));
+    await act(() => session.handleConnectByCode("KTQMPRXDHWAB"));
     expect(spies.showError).toHaveBeenCalledWith("Couldn't connect with that code", cause);
     expect(spies.setBusy).toHaveBeenLastCalledWith(false);
   });

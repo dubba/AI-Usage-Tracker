@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AirgapExport, PairingStatus } from "../../types";
+import type { PairingStatus } from "../../types";
 
 const api = vi.hoisted(() => ({
   startHost: vi.fn(),
@@ -12,10 +12,6 @@ const api = vi.hoisted(() => ({
   status: vi.fn(),
   setIncludeSettings: vi.fn(),
   setPendingUiState: vi.fn(),
-  prepareAirgapExport: vi.fn(),
-  previewAirgapFrames: vi.fn(),
-  importAirgapFrames: vi.fn(),
-  ensureCameraPermission: vi.fn(),
   wifiEnabled: vi.fn(),
   logRetry: vi.fn(),
   sendFile: vi.fn(),
@@ -44,71 +40,15 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-type ScannerOptions = {
-  active: boolean;
-  restartKey: number;
-  onDecoded: (code: string, controls: { stopCamera: () => void }) => boolean | void | Promise<boolean | void>;
-  onError?: (cause: unknown) => void;
-};
-const scanner = vi.hoisted(() => ({
-  options: null as null | ScannerOptions,
-  // Camera error shown by the scanner view; tests set it the way the real hook would.
-  setCameraError: null as null | ((message: string | null) => void),
-  videoRef: { current: null },
-  stopCamera: vi.fn(),
-  handleScannerTap: vi.fn(),
-  handleSwitchCamera: vi.fn(),
-}));
-vi.mock("./hooks/useQrScanner", async () => {
-  const { useEffect, useState } = await import("react");
-  return {
-    useQrScanner: (options: ScannerOptions) => {
-      scanner.options = options;
-      const [cameraError, setCameraErrorMessage] = useState<string | null>(null);
-      const [cameraFailed, setCameraFailed] = useState(false);
-      const [videoReady, setVideoReady] = useState(false);
-      // Like the real hook: a failure outlives its message and ends when the camera starts again.
-      const setCameraError = (message: string | null) => {
-        setCameraErrorMessage(message);
-        if (message !== null) setCameraFailed(true);
-      };
-      useEffect(() => {
-        setCameraFailed(false);
-        setCameraErrorMessage(null);
-      }, [options.active, options.restartKey]);
-      scanner.setCameraError = setCameraError;
-      return {
-        videoRef: scanner.videoRef,
-        videoReady,
-        setVideoReady,
-        availableCameras: [],
-        isFrontCamera: false,
-        cameraError,
-        cameraFailed,
-        clearCameraError: () => setCameraErrorMessage(null),
-        stopCamera: scanner.stopCamera,
-        handleScannerTap: scanner.handleScannerTap,
-        handleSwitchCamera: scanner.handleSwitchCamera,
-      };
-    },
-  };
-});
 vi.mock("../layout/ui-state", () => ({ collectUiState: () => ({ marker: true }) }));
 
 import { click, mount, settle, typeInto, type Mounted } from "../../test-utils/react";
 import { PairingModal } from "./PairingModal";
 import { TRANSFER_FILE_TAPPED_EVENT } from "./hooks/useTappedTransferFile";
-import { setSyncOtherWays } from "../../shared/lib/sync-other-ways";
 
 const onClose = vi.fn();
 const onCompleted = vi.fn();
 let mounted: Mounted;
-
-const QR = { size: 1, modules: "1" };
-const AIRGAP: AirgapExport = {
-  frames: [{ qr: QR }, { qr: QR }, { qr: QR }],
-  totalChunks: 3,
-} as unknown as AirgapExport;
 
 function render(props: { open?: boolean } = {}) {
   mounted = mount(<PairingModal open={props.open ?? true} onClose={onClose} onCompleted={onCompleted} />);
@@ -153,7 +93,6 @@ const CONFIRM = (role: "sender" | "receiver", extra: object = {}) =>
 beforeEach(() => {
   vi.clearAllMocks();
   events.handler = null;
-  scanner.options = null;
   api.status.mockResolvedValue({ status: "idle" });
   api.startHost.mockResolvedValue(HOST_INIT);
   api.startClientByCode.mockResolvedValue(undefined);
@@ -162,8 +101,6 @@ beforeEach(() => {
   api.cancel.mockResolvedValue(undefined);
   api.setIncludeSettings.mockResolvedValue(undefined);
   api.setPendingUiState.mockResolvedValue(undefined);
-  api.prepareAirgapExport.mockResolvedValue(AIRGAP);
-  api.ensureCameraPermission.mockResolvedValue(undefined);
   api.wifiEnabled.mockResolvedValue(false);
   api.logRetry.mockResolvedValue(undefined);
   // Downloads is watched, and nothing has arrived yet.
@@ -182,8 +119,6 @@ beforeEach(() => {
   api.openTappedFile.mockResolvedValue(null);
   Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh)", configurable: true });
   window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia;
-  // Most tests reach the six-digit code and the QR codes; the hidden default has its own tests.
-  setSyncOtherWays("on");
 });
 
 afterEach(() => {
@@ -219,7 +154,7 @@ describe("choosing a role and a way to connect", () => {
     render();
     await press("Receive on this device");
     expect(title()).toBe("Show Link Code");
-    expect(api.startHost).toHaveBeenCalledWith(false, "receive");
+    expect(api.startHost).toHaveBeenCalledWith("receive");
     expect(text()).toContain("To enter this code, go to Settings → Sync Devices → Send Accounts on the other device.");
     expect(button("Back").classList.contains("button-tertiary")).toBe(true);
   });
@@ -235,52 +170,15 @@ describe("choosing a role and a way to connect", () => {
     expect(button("Connect").classList.contains("primary")).toBe(true);
   });
 
-  it("lists every way to connect under the other ways when sending, ending the code session", async () => {
+  it("offers no other ways to connect: no six digits, no QR codes", async () => {
     render();
     await press("Send from this device");
-    cancelPairing.mockClear();
-    await press("Other ways to connect");
-    expect(cancelPairing).toHaveBeenCalledTimes(1);
-    expect(title()).toBe("Other Ways to Connect");
-    for (const label of ["Show Link Code", "Enter Link Code", "Show QR Code", "Scan QR Code"]) expect(text()).toContain(label);
-  });
-
-  it("does not offer the animated QR code when receiving", async () => {
-    render();
-    await press("Receive on this device");
-    await press("Other ways to connect");
-    expect(text()).toContain("Show Link Code");
-    expect(text()).not.toContain("Show QR Code");
-  });
-
-  it("lets a sender show six digits instead, for an older receiver", async () => {
-    render();
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Show Link Code");
-    expect(title()).toBe("Show Link Code");
-    expect(api.startHost).toHaveBeenCalledWith(true, "send");
-  });
-
-  it("hides Other ways to connect on both code screens until Settings shows it", async () => {
-    setSyncOtherWays("off");
-    render();
-    await press("Send from this device");
-    expect(text()).not.toContain("Other ways to connect");
+    expect(text()).not.toMatch(/Other ways to connect|QR|6-digit/i);
     await press("Back");
     await press("Receive on this device");
     expect(title()).toBe("Show Link Code");
-    expect(text()).not.toContain("Other ways to connect");
-    await act(async () => setSyncOtherWays("on"));
-    expect(text()).toContain("Other ways to connect");
-  });
-
-  it("goes back from the other ways to the role choice", async () => {
-    render();
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Back");
-    expect(title()).toBe("Send or Receive Accounts");
+    expect(text()).not.toMatch(/Other ways to connect|QR|6-digit/i);
+    expect(api.startHost).toHaveBeenCalledWith("receive");
   });
 });
 
@@ -356,16 +254,6 @@ describe("showing a link code", () => {
     expect(title()).toBe("Send or Receive Accounts");
   });
 
-  it("shows an older version's six digits in two groups of three", async () => {
-    api.startHost.mockResolvedValue({ ...HOST_INIT, joinCode: "123456" });
-    render();
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Show Link Code");
-    expect(document.querySelector(".pairing-code-hero")?.getAttribute("aria-label")).toBe("Link code 123 456");
-    expect(document.querySelectorAll(".pairing-code-digit")).toHaveLength(6);
-  });
-
   it("offers a new code when the countdown expires", async () => {
     await openHost();
     await emit({
@@ -414,30 +302,27 @@ describe("entering a link code", () => {
     expect(gapBefore).toEqual([3, 9]);
   });
 
-  it("ignores digits while Other ways to connect is hidden, keeping twelve tiles", async () => {
-    setSyncOtherWays("off");
+  it("ignores digits, so an older version's six-digit code never connects, and says why", async () => {
+    const hint = () => document.querySelector(".pairing-code-digit-hint")?.textContent ?? "";
     await openCodeEntry();
+    expect(hint()).toBe("");
     typeInto(input(), "3");
     expect(input().value).toBe("");
     expect(document.querySelectorAll(".pairing-code-tile")).toHaveLength(12);
+    expect(hint()).toBe("Codes are 12 letters, with no numbers. If the other device shows 6 digits, update the app on it first.");
+    expect(text()).not.toContain("Connects over Wi-Fi");
+    // The next letter typed clears it.
+    typeInto(input(), "k");
+    expect(hint()).toBe("");
+    expect(text()).toContain("Connects over Wi-Fi");
     typeInto(input(), "3kt9q");
     expect(input().value).toBe("KTQ");
-    expect(text()).not.toContain("6-digit code");
-  });
-
-  it("takes an older version's six digits, in two groups of three, and connects by itself at six", async () => {
-    await openCodeEntry();
-    typeInto(input(), "12a");
-    expect(input().value).toBe("12");
-    typeInto(input(), "12ab34c");
-    expect(input().value).toBe("123 4");
-    expect(button("Connect").disabled).toBe(true);
-    expect(api.startClientByCode).not.toHaveBeenCalled();
-    typeInto(input(), "1234567890");
-    expect(input().value).toBe("123 456");
+    expect(hint()).not.toBe("");
+    typeInto(input(), "123456");
     await settle();
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
-    expect(Array.from(document.querySelectorAll(".pairing-code-tile"), (t) => t.textContent).join("")).toBe("123456");
+    expect(input().value).toBe("");
+    expect(api.startClientByCode).not.toHaveBeenCalled();
+    expect(hint()).toContain("6 digits");
   });
 
   it("sends a code pasted with its space as its letters only", async () => {
@@ -455,25 +340,25 @@ describe("entering a link code", () => {
 
   it("connects with the code", async () => {
     await openCodeEntry();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     await press("Connect");
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
+    expect(api.startClientByCode).toHaveBeenCalledWith(CODE);
   });
 
   it("connects when Enter is pressed on a full code only", async () => {
     await openCodeEntry();
-    typeInto(input(), "123");
+    typeInto(input(), "KTQ");
     act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(api.startClientByCode).not.toHaveBeenCalled();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-    expect(api.startClientByCode).toHaveBeenCalledWith("123456");
+    expect(api.startClientByCode).toHaveBeenCalledWith(CODE);
   });
 
   it("shows a connection error and lets the user retry", async () => {
     api.startClientByCode.mockRejectedValue(new Error("code not found"));
     await openCodeEntry();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     await press("Connect");
     expect(text()).toContain("code not found");
     expect(button("Connect").disabled).toBe(false);
@@ -482,7 +367,7 @@ describe("entering a link code", () => {
   it("clears connection error when going back to the role choice", async () => {
     api.startClientByCode.mockRejectedValue(new Error("code not found"));
     await openCodeEntry();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     await press("Connect");
     expect(text()).toContain("code not found");
     expect(document.querySelector(".modal-error")).not.toBeNull();
@@ -498,7 +383,7 @@ describe("entering a link code", () => {
       () => new Promise((_, reject) => { rejectConnect = reject; })
     );
     await openCodeEntry();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     await press("Connect");
     // Connect is still in-flight. User hits Back now.
     await press("Back");
@@ -518,7 +403,7 @@ describe("entering a link code", () => {
   it("dismisses active error message when Escape is pressed", async () => {
     api.startClientByCode.mockRejectedValue(new Error("code not found"));
     await openCodeEntry();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     await press("Connect");
     expect(document.querySelector(".modal-error")).not.toBeNull();
 
@@ -536,7 +421,7 @@ describe("entering a link code", () => {
   it("hides the connection error from its X", async () => {
     api.startClientByCode.mockRejectedValue(new Error("code not found"));
     await openCodeEntry();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     await press("Connect");
     expect(document.querySelector(".modal-error")?.textContent).toContain("code not found");
     click(document.querySelector<HTMLButtonElement>('.modal-error [aria-label="Dismiss error"]')!);
@@ -550,7 +435,7 @@ describe("entering a link code", () => {
     try {
       api.startClientByCode.mockRejectedValue(new Error("code not found"));
       await openCodeEntry();
-      typeInto(input(), "123456");
+      typeInto(input(), CODE);
       await press("Connect");
       expect(text()).toContain("code not found");
       expect(document.querySelector(".modal-error")).not.toBeNull();
@@ -575,13 +460,13 @@ describe("entering a link code", () => {
 
   it("keeps the typed code when Try Again follows a failed connection", async () => {
     await openCodeEntry();
-    typeInto(input(), "123456");
+    typeInto(input(), CODE);
     await press("Connect");
     await emit({ status: "failed", data: { error: { code: "pairing" as const, message: "The link to the other device broke." } } });
     await press("Try Again");
     expect(api.logRetry).toHaveBeenCalledWith("send", "code", "wifi");
     expect(title()).toBe("Enter Link Code");
-    expect(input().value).toBe("123 456");
+    expect(input().value).toBe("KTQ MPR XDH WAB");
   });
 
   it("starts with an empty code when Try Again follows the other device declining", async () => {
@@ -704,17 +589,6 @@ describe("entering a link code", () => {
 
     act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
     expect(tiles()[6].classList.contains("is-active")).toBe(true);
-  });
-
-  it("returns from 6 legacy tiles to 12 tiles when the last digit is cleared", async () => {
-    await openCodeEntry();
-    typeInto(input(), "1");
-    expect(document.querySelectorAll(".pairing-code-tile")).toHaveLength(6);
-    const tiles = () => Array.from(document.querySelectorAll<HTMLElement>(".pairing-code-tile"));
-    click(tiles()[0]);
-    act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true })));
-    expect(input().value).toBe("");
-    expect(document.querySelectorAll(".pairing-code-tile")).toHaveLength(12);
   });
 });
 
@@ -917,33 +791,12 @@ describe("transfer by file", () => {
     expect(title()).toBe("Send or Receive Accounts");
   }, 10_000);
 
-  it("watches Downloads only while a twelve-letter code is shown", async () => {
+  it("watches Downloads only while a link code is shown", async () => {
     render();
     await press("Receive on this device");
     expect(api.watchForFile).toHaveBeenCalledTimes(1);
     await press("Back");
     expect(api.stopWatchingForFile).toHaveBeenCalled();
-
-    // Six digits for an older version go over Wi-Fi only.
-    api.startHost.mockResolvedValue({ ...HOST_INIT, joinCode: "123456" });
-    await press("Receive on this device");
-    await press("Other ways to connect");
-    await press("Show Link Code");
-    expect(api.startHost).toHaveBeenLastCalledWith(true, "receive");
-    expect(text()).toContain("Waiting for the other device to connect…");
-    expect(text()).not.toContain("Use AirDrop");
-    expect(api.watchForFile).toHaveBeenCalledTimes(1);
-  });
-
-  it("never sends an older version's six digits by file", async () => {
-    api.startClientByCode.mockRejectedValue(new Error("No device is showing a link code on this Wi-Fi network."));
-    render();
-    await press("Send from this device");
-    typeInto(codeInput(), "123456");
-    await settle();
-    expect(text()).toContain("No device is showing a link code");
-    expect(text()).not.toContain("Use AirDrop");
-    expect(api.sendFile).not.toHaveBeenCalled();
   });
 
   it("asks an Android receiver for file access in a popup, and nothing about being discoverable", async () => {
@@ -1067,15 +920,6 @@ describe("transfer by file", () => {
     expect(popup()?.textContent).toContain("In the Quick Share app, set Receiving to Everyone, then return here.");
     await pressIn("Open Nearby Sharing Settings");
     expect(api.openReceiveSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("asks nothing about being discoverable for an older version's six digits", async () => {
-    api.startHost.mockResolvedValue({ ...HOST_INIT, joinCode: "123456" });
-    render();
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Show Link Code");
-    expect(popup()).toBeNull();
   });
 
   it("asks nothing about visibility where there is no AirDrop or Quick Share", async () => {
@@ -1338,14 +1182,6 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
     typeInto(codeInput(), CODE);
     await settle();
     expect(text()).toContain("within 10 seconds,");
-  });
-
-  it("keeps an older version's six digits to Wi-Fi", async () => {
-    await searchForCode("123456");
-    expect(text()).not.toContain("Quick Share will be used instead");
-    await notFound();
-    expect(api.sendFile).not.toHaveBeenCalled();
-    expect(text()).toContain(NOT_FOUND);
   });
 
   it("shows any other failure of the search as it is, without sending the file in its place", async () => {
@@ -1675,18 +1511,16 @@ describe("finishing", () => {
     expect(cancelPairing).toHaveBeenCalled();
   });
 
-  it("shows a failure with Try Again, which returns to the other ways to connect", async () => {
+  it("shows a failure with Try Again, which returns to the role choice before a code step", async () => {
     render();
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Scan QR Code");
+    await settle();
     await emit({ status: "failed", data: { error: { code: "pairing" as const, message: "peer vanished" } } });
     expect(text()).toContain("Pairing Failed");
     expect(text()).toContain("peer vanished");
     expect(document.querySelector(".pairing-step-dots")).toBeNull();
     await press("Try Again");
     expect(cancelPairing).toHaveBeenCalled();
-    expect(title()).toBe("Other Ways to Connect");
+    expect(title()).toBe("Send or Receive Accounts");
   });
 
   it("keeps the pairing-failed reason past 10 seconds, until its X closes it", async () => {
@@ -1694,8 +1528,6 @@ describe("finishing", () => {
     try {
       render();
       await press("Send from this device");
-      await press("Other ways to connect");
-      await press("Scan QR Code");
       const failed = { status: "failed" as const, data: { error: { code: "pairing" as const, message: "peer vanished" } } };
       api.status.mockResolvedValue(failed);
       await emit(failed);
@@ -1759,203 +1591,7 @@ describe("finishing", () => {
   });
 });
 
-describe("air-gap transfer: sending", () => {
-  async function openSender() {
-    render();
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Show QR Code");
-  }
-
-  it("prepares the export and shows the first frame with settings by default", async () => {
-    await openSender();
-    expect(api.prepareAirgapExport).toHaveBeenCalledWith(true, { marker: true });
-    expect(title()).toBe("Show QR Code");
-    expect(text()).toContain("A photo or screen recording of these frames can decrypt the accounts in this transfer.");
-    expect(text()).toContain("Frame 1/3");
-    // Drawn from the frame's modules inside the 4-module quiet zone, not from backend markup.
-    expect(document.querySelector(".airgap-qr-card svg path")?.getAttribute("d")).toBe("M4 4h1v1h-1z");
-    expect(document.querySelector(".airgap-qr-card svg")?.getAttribute("viewBox")).toBe("0 0 9 9");
-  });
-
-
-  it("pauses, resumes, and changes speed", async () => {
-    await openSender();
-    expect(button("Pause").classList.contains("primary")).toBe(true);
-    expect(button("Pause").classList.contains("airgap-play-btn")).toBe(true);
-    await press("Pause");
-    expect(button("Play")).toBeDefined();
-    expect(button("Play").classList.contains("primary")).toBe(true);
-    expect(button("Play").classList.contains("airgap-play-btn")).toBe(true);
-    await press("Play");
-    expect(text()).toContain("Speed: Normal");
-    await press("Speed: Normal");
-    expect(text()).toContain("Speed: Slow");
-  });
-
-  it("steps through the frames while playing", async () => {
-    await openSender();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    });
-    expect(text()).toMatch(/Frame [23]\/3/);
-  });
-
-  it("has no code to compare: Done closes the dialog and ends the transfer", async () => {
-    await openSender();
-    expect(text()).not.toContain("click here to continue");
-    expect(document.querySelector(".pairing-sas-badge")).toBeNull();
-    expect(text()).toContain("it asks there to add the accounts");
-    await press("Done");
-    expect(cancelPairing).toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows why the export failed, with a retry instead of an endless spinner", async () => {
-    api.prepareAirgapExport.mockRejectedValueOnce(new Error("too many accounts"));
-    await openSender();
-    expect(text()).toContain("Couldn't prepare the transfer");
-    expect(document.querySelector(".pairing-panel-status .pairing-nav-row button")?.textContent).toContain("Back");
-    expect(document.querySelectorAll(".error-panel.modal-error")).toHaveLength(1);
-    expect(text()).toContain("too many accounts");
-    expect(text()).not.toContain("Preparing animated transfer…");
-    expect(document.querySelector(".spinner")).toBeNull();
-    await press("Try Again");
-    expect(api.prepareAirgapExport).toHaveBeenCalledTimes(2);
-    expect(text()).toContain("Frame 1/3");
-  });
-
-  it("keeps the export error visible over time until its X dismisses it", async () => {
-    vi.useFakeTimers();
-    try {
-      api.prepareAirgapExport.mockRejectedValueOnce(new Error("too many accounts"));
-      await openSender();
-      expect(text()).toContain("Couldn't prepare the transfer");
-      expect(document.querySelector(".error-panel.modal-error")).not.toBeNull();
-      await act(async () => {
-        vi.advanceTimersByTime(60_000);
-      });
-      expect(document.querySelector(".error-panel.modal-error")).not.toBeNull();
-      expect(text()).toContain("too many accounts");
-      expect(button("Try Again")).toBeDefined();
-      click(document.querySelector<HTMLButtonElement>('.error-panel.modal-error [aria-label="Dismiss error"]')!);
-      expect(document.querySelector(".error-panel.modal-error")).toBeNull();
-      expect(text()).toContain("Couldn't prepare the transfer");
-      expect(text()).not.toContain("Preparing animated transfer…");
-      expect(button("Try Again")).toBeDefined();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("goes back to the other ways to connect when the export failed without carrying the error", async () => {
-    api.prepareAirgapExport.mockRejectedValueOnce(new Error("The transfer was cancelled."));
-    await openSender();
-    expect(text()).toContain("The transfer was cancelled.");
-    expect(document.querySelector(".airgap-sender-view")).not.toBeNull();
-    await press("Back");
-    expect(title()).toBe("Other Ways to Connect");
-    expect(document.querySelector(".airgap-sender-view")).toBeNull();
-    expect(document.querySelector(".modal-error")).toBeNull();
-    expect(text()).not.toContain("The transfer was cancelled.");
-
-    // Navigating forward to "Enter Link Code" also has no leftover error banner
-    await press("Enter Link Code");
-    expect(title()).toBe("Enter Link Code");
-    expect(document.querySelector(".modal-error")).toBeNull();
-    expect(text()).not.toContain("The transfer was cancelled.");
-  });
-
-  it("returns to the other ways to connect from Back", async () => {
-    await openSender();
-    await press("Back");
-    expect(title()).toBe("Other Ways to Connect");
-    expect(document.querySelector(".airgap-sender-view")).toBeNull();
-  });
-
-  it("cancels the transfer on Back exactly as Escape does", async () => {
-    await openSender();
-    cancelPairing.mockClear();
-    await press("Back");
-    expect(cancelPairing).toHaveBeenCalledTimes(1);
-    expect(title()).toBe("Other Ways to Connect");
-
-    await press("Show QR Code");
-    cancelPairing.mockClear();
-    await act(async () => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
-    expect(cancelPairing).toHaveBeenCalledTimes(1);
-    expect(title()).toBe("Other Ways to Connect");
-    expect(document.querySelector(".airgap-sender-view")).toBeNull();
-  });
-});
-
-describe("scanning", () => {
-  async function openScanner() {
-    render();
-    await press("Receive on this device");
-    await press("Other ways to connect");
-    await press("Scan QR Code");
-  }
-
-  it("asks for camera permission, then shows the scanner", async () => {
-    await openScanner();
-    expect(api.ensureCameraPermission).toHaveBeenCalled();
-    expect(title()).toBe("Scan QR Code");
-    expect(document.querySelector(".pairing-scanner-view")).not.toBeNull();
-    expect(scanner.options?.active).toBe(true);
-  });
-
-  it("still shows the scanner when the permission request fails", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    api.ensureCameraPermission.mockRejectedValue(new Error("denied"));
-    await openScanner();
-    expect(document.querySelector(".pairing-scanner-view")).not.toBeNull();
-  });
-
-  it("shows a camera error, hides the scan beam, and retries the camera", async () => {
-    await openScanner();
-    const video = document.querySelector<HTMLVideoElement>(".pairing-scanner-video")!;
-    await act(async () => {
-      video.dispatchEvent(new Event("playing"));
-    });
-    expect(document.querySelector(".pairing-scan-beam")).not.toBeNull();
-    await act(async () => scanner.setCameraError!("No camera found"));
-    expect(text()).toContain("No camera found");
-    expect(document.querySelector(".pairing-scan-beam")).toBeNull();
-    const restartKey = scanner.options!.restartKey;
-    await press("Retry Camera");
-    expect(scanner.options!.restartKey).toBe(restartKey + 1);
-    expect(text()).not.toContain("No camera found");
-    expect(document.querySelector(".pairing-scan-beam")).not.toBeNull();
-  });
-
-  it("keeps Retry Camera and hides the scan beam after the camera error message goes away", async () => {
-    await openScanner();
-    const video = document.querySelector<HTMLVideoElement>(".pairing-scanner-video")!;
-    await act(async () => {
-      video.dispatchEvent(new Event("playing"));
-    });
-    await act(async () => scanner.setCameraError!("No camera found"));
-    expect(text()).toContain("No camera found");
-    // Clearing the camera error text still keeps Retry Camera visible.
-    await act(async () => scanner.setCameraError!(null));
-    expect(text()).not.toContain("No camera found");
-    expect(button("Retry Camera")).toBeDefined();
-    expect(document.querySelector(".pairing-scan-beam")).toBeNull();
-  });
-
-  it("places the camera error message below the Back button and controls", async () => {
-    await openScanner();
-    await act(async () => scanner.setCameraError!("Camera permission was denied."));
-    const errorEl = document.querySelector(".pairing-camera-error")!;
-    const backBtn = document.querySelector(".pairing-scan-actions .pairing-back-btn")!;
-    expect(errorEl).not.toBeNull();
-    expect(backBtn).not.toBeNull();
-    expect(Boolean(backBtn.compareDocumentPosition(errorEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-  });
-
+describe("accessibility", () => {
   it("announces status changes through a live region", async () => {
     render();
     await settle();
@@ -1987,139 +1623,5 @@ describe("scanning", () => {
     expect(document.querySelector(".pairing-role-card p")).toBeNull();
     expect(document.querySelector(".pairing-role-card .pairing-role-card-title")?.textContent).toBe("Send from this device");
   });
-
-  it("forwards taps and camera switches to the scanner", async () => {
-    await openScanner();
-    click(document.querySelector(".pairing-scanner-box")!);
-    expect(scanner.handleScannerTap).toHaveBeenCalled();
-    click(document.querySelector('[aria-label="Switch camera"]') ?? document.createElement("i"));
-  });
-
-  it("styles the Back button as a muted tertiary footer button", async () => {
-    await openScanner();
-    const backBtn = document.querySelector(".pairing-scan-actions .pairing-back-btn");
-    expect(backBtn?.classList.contains("ghost")).toBe(true);
-    expect(backBtn?.classList.contains("button-tertiary")).toBe(true);
-    expect(backBtn?.classList.contains("primary")).toBe(false);
-    expect(backBtn?.classList.contains("button")).toBe(true);
-  });
-
-  it("places the switch camera button in the same controls row as the Back button", async () => {
-    await openScanner();
-    const controls = document.querySelector(".pairing-scan-actions")!;
-    const switchBtn = controls.querySelector(".pairing-switch-camera-fab");
-    const backBtn = controls.querySelector(".pairing-back-btn");
-    expect(controls).not.toBeNull();
-    expect(switchBtn).not.toBeNull();
-    expect(backBtn).not.toBeNull();
-  });
-
-  it("cancels the pairing and goes back from Back", async () => {
-    await openScanner();
-    await press("Back");
-    expect(cancelPairing).toHaveBeenCalled();
-    expect(title()).toBe("Other Ways to Connect");
-    expect(scanner.options?.active).toBe(false);
-  });
-
-  it("scans for the air-gap sender's animated code", async () => {
-    render();
-    await press("Send from this device");
-    await press("Other ways to connect");
-    await press("Scan QR Code");
-    expect(title()).toBe("Scan QR Code");
-    expect(text()).toContain("Point the camera at the QR code on the other device.");
-  });
 });
 
-describe("air-gap transfer: receiving", () => {
-  const FRAME_1 = "aiut-airgap://1/sess-1/1/2/aa?d=a";
-  const FRAME_2 = "aiut-airgap://1/sess-1/2/2/bb?d=b";
-
-  /** Feeds scanned frames to the screen the way the scanner hook does. */
-  async function scan(...codes: string[]) {
-    for (const code of codes) {
-      await act(async () => {
-        await scanner.options!.onDecoded(code, { stopCamera: scanner.stopCamera });
-      });
-    }
-  }
-
-  async function captureAll() {
-    render();
-    await press("Receive on this device");
-    await press("Other ways to connect");
-    await press("Scan QR Code");
-    const now = vi.spyOn(Date, "now");
-    now.mockReturnValue(1_000_000);
-    await scan(FRAME_1);
-    now.mockReturnValue(1_007_000);
-    await scan(FRAME_2);
-    now.mockRestore();
-    await settle();
-  }
-
-  it("opens the captured frames and asks to add the accounts, with no code to compare", async () => {
-    api.previewAirgapFrames.mockResolvedValue({ sessionId: "sess-1", totalChunks: 2, accountCount: 3, ticket: "ticket-1" });
-    await captureAll();
-    expect(api.previewAirgapFrames).toHaveBeenCalledWith([FRAME_1, FRAME_2]);
-    expect(title()).toBe("Add the accounts");
-    expect(text()).toContain("Captured all 2 frames in 7 seconds");
-    expect(text()).toContain("Add 3 accounts from the other device?");
-    expect(document.querySelector(".pairing-sas-badge")).toBeNull();
-    // Nothing is imported until the user agrees.
-    expect(api.importAirgapFrames).not.toHaveBeenCalled();
-  });
-
-  it("imports the frames once the user agrees to add them", async () => {
-    api.previewAirgapFrames.mockResolvedValue({ sessionId: "sess-1", totalChunks: 2, accountCount: 3, ticket: "ticket-1" });
-    api.importAirgapFrames.mockResolvedValue({ added: 1, updated: 0, skipped: 0 });
-    await captureAll();
-    await press("Add Accounts");
-    // The receiving device's own "Also sync settings and layout" choice goes with the import.
-    expect(api.importAirgapFrames).toHaveBeenCalledWith([FRAME_1, FRAME_2], "ticket-1", true);
-    expect(title()).toBe("Devices Linked");
-    expect(onCompleted).toHaveBeenCalledTimes(1);
-  });
-
-  it("asks beside Add Accounts whether to take the settings too", async () => {
-    api.previewAirgapFrames.mockResolvedValue({ sessionId: "sess-1", totalChunks: 2, accountCount: 3, ticket: "ticket-1" });
-    await captureAll();
-    click(document.querySelector<HTMLElement>(".pairing-settings-toggle [role=switch]")!);
-    await press("Add Accounts");
-    expect(api.importAirgapFrames).toHaveBeenCalledWith([FRAME_1, FRAME_2], "ticket-1", false);
-  });
-
-  it("shows an import error and stays on the comparison", async () => {
-    api.previewAirgapFrames.mockResolvedValue({ sessionId: "sess-1", totalChunks: 2, accountCount: 3, ticket: "ticket-1" });
-    api.importAirgapFrames.mockRejectedValue(new Error("wrong key"));
-    await captureAll();
-    await press("Add Accounts");
-    expect(text()).toContain("wrong key");
-    expect(onCompleted).not.toHaveBeenCalled();
-  });
-
-  it("restarts the scan when the frames fail verification", async () => {
-    api.previewAirgapFrames.mockRejectedValue(new Error("frames damaged"));
-    render();
-    await press("Receive on this device");
-    await press("Other ways to connect");
-    await press("Scan QR Code");
-    const before = scanner.options!.restartKey;
-    await scan("aiut-airgap://1/sess-1/1/1/aa?d=a");
-    await settle();
-    expect(text()).toContain("frames damaged");
-    expect(scanner.options!.restartKey).toBe(before + 1);
-    expect(document.querySelector(".airgap-pin-prompt-card")).toBeNull();
-  });
-
-  it("returns to scanning from Back on the prompt", async () => {
-    api.previewAirgapFrames.mockResolvedValue({ sessionId: "sess-1", totalChunks: 2, accountCount: 3, ticket: "ticket-1" });
-    await captureAll();
-    const before = scanner.options!.restartKey;
-    await press("Back");
-    expect(document.querySelector(".airgap-pin-prompt-card")).toBeNull();
-    expect(document.querySelector(".pairing-scanner-view")).not.toBeNull();
-    expect(scanner.options!.restartKey).toBe(before + 1);
-  });
-});

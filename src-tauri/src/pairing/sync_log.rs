@@ -1,5 +1,5 @@
 //! A record of each Sync Devices step in the diagnostics log, so Copy Diagnostics shows how a
-//! sync went: which way it ran (link code, QR codes, a transfer file), whether the phone was on
+//! sync went: which way it ran (Wi-Fi or a transfer file), whether the phone was on
 //! Wi-Fi, which interface the connection used, and how it ended.
 //!
 //! Every line starts with `Sync:` and is built here from fixed text, counts and kinds only. The
@@ -101,18 +101,9 @@ fn describe_retry(role: &str, screen: &str, method: &str) -> String {
         known(role, &["send", "receive", "none"]),
         known(
             screen,
-            &[
-                "select-role",
-                "select-mode",
-                "host",
-                "scanner",
-                "code",
-                "airgap-sender",
-                "file-send",
-                "file-receive",
-            ]
+            &["select-role", "host", "code", "file-send", "file-receive",]
         ),
-        known(method, &["wifi", "airgap", "none"]),
+        known(method, &["wifi", "none"]),
     )
 }
 

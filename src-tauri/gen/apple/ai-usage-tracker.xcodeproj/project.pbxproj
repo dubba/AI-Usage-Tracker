@@ -42,7 +42,6 @@
 		3337C8C45B51F8717B69C257 /* google_ai_studio.rs */ = {isa = PBXFileReference; path = google_ai_studio.rs; sourceTree = "<group>"; };
 		357E44372D4E0615CACD0754 /* refresh_loop.rs */ = {isa = PBXFileReference; path = refresh_loop.rs; sourceTree = "<group>"; };
 		3D44881E06081C27C872B7F1 /* account_order.rs */ = {isa = PBXFileReference; path = account_order.rs; sourceTree = "<group>"; };
-		3EEA2896808CC3A1992DA0BE /* bridge_api.rs */ = {isa = PBXFileReference; path = bridge_api.rs; sourceTree = "<group>"; };
 		3FF83ACBDF6DC4D3802CD393 /* oauth.rs */ = {isa = PBXFileReference; path = oauth.rs; sourceTree = "<group>"; };
 		4C63DBC4688A4FD12557313C /* android_keystore.rs */ = {isa = PBXFileReference; path = android_keystore.rs; sourceTree = "<group>"; };
 		4E77234EB777C3148F74C21B /* android_context.rs */ = {isa = PBXFileReference; path = android_context.rs; sourceTree = "<group>"; };
@@ -64,7 +63,6 @@
 		91E5B99D4FFA2C945B76FCB8 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		93BCD563F0B1C35326F6B0FE /* google_ai_studio_oauth.rs */ = {isa = PBXFileReference; path = google_ai_studio_oauth.rs; sourceTree = "<group>"; };
 		93D348AA7DDF9045B9319549 /* state.rs */ = {isa = PBXFileReference; path = state.rs; sourceTree = "<group>"; };
-		9553FE9DE89E692D85AA9D9D /* airgap.rs */ = {isa = PBXFileReference; path = airgap.rs; sourceTree = "<group>"; };
 		95BE7E03187524546E879471 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		98CE314EB6EF4F0F6F4BE8AA /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		9A6F12432DAAA9D8331C4998 /* oauth_refresh.rs */ = {isa = PBXFileReference; path = oauth_refresh.rs; sourceTree = "<group>"; };
@@ -88,7 +86,6 @@
 		D02029326FF5E43E7CEBA0AE /* accounts.rs */ = {isa = PBXFileReference; path = accounts.rs; sourceTree = "<group>"; };
 		D117B61E4DCE2B5453BCE2E4 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		D588064895A99D19D64F9B1D /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
-		D77F5AFFC7CA6CA0A3FE8171 /* camera_permission.rs */ = {isa = PBXFileReference; path = camera_permission.rs; sourceTree = "<group>"; };
 		D7A558403BE7E87B21A42372 /* settings.rs */ = {isa = PBXFileReference; path = settings.rs; sourceTree = "<group>"; };
 		D85E9EFBF4CCEA17E2F29634 /* discovery.rs */ = {isa = PBXFileReference; path = discovery.rs; sourceTree = "<group>"; };
 		D9568B5BAE692D6A8AAA9933 /* crypto.rs */ = {isa = PBXFileReference; path = crypto.rs; sourceTree = "<group>"; };
@@ -156,7 +153,6 @@
 		1A01865393556178401891B6 /* pairing */ = {
 			isa = PBXGroup;
 			children = (
-				9553FE9DE89E692D85AA9D9D /* airgap.rs */,
 				D9568B5BAE692D6A8AAA9933 /* crypto.rs */,
 				D85E9EFBF4CCEA17E2F29634 /* discovery.rs */,
 				D588064895A99D19D64F9B1D /* mod.rs */,
@@ -192,9 +188,7 @@
 				4C63DBC4688A4FD12557313C /* android_keystore.rs */,
 				229FF4FC27B5CC81CE54809A /* apk_install.rs */,
 				1908DB567091E808F4A93FEB /* backend.rs */,
-				3EEA2896808CC3A1992DA0BE /* bridge_api.rs */,
 				2BB95BE2B7B853D3155C8F96 /* buckets.rs */,
-				D77F5AFFC7CA6CA0A3FE8171 /* camera_permission.rs */,
 				A9B84E4D18E89FA003EFF8F3 /* credential_file.rs */,
 				2BAB4476D9FF8BADAC30BF01 /* credential_store.md */,
 				FC21E5C2FA8085FBE7678162 /* diagnostics.rs */,

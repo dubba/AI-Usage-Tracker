@@ -2,17 +2,17 @@
 
 ## Unreleased (6 changes)
 
-### Security (5)
+### Security (4)
 
-- On Android, only the app's own QR scanner can use the camera. Sign-in pages shown inside the app, and any page they lead to, can no longer turn it on once you have allowed the camera for scanning.
 - On iPhone and iPad, the app's data (your account list, usage history, logs and the website data from sign-ins) is no longer copied into iCloud or computer backups. Restoring a backup now brings the app back empty, ready to sign in again; your sign-ins were never in backups, so restored accounts could not have worked anyway.
 - On Mac, iPhone, iPad and Windows, sign-ins left behind by accounts you have removed, by older versions or by an interrupted save are now deleted when the app starts, so old refresh tokens no longer sit in the Keychain or Windows Credential Manager. Nothing is deleted if the account list could not be read cleanly.
 - On Windows, saved sign-ins now stay on this PC. They were stored in a form that, on a work or school PC with a roaming profile, could be copied to other computers you sign in to; existing ones are moved over when the app starts.
 - On Android, another app can no longer make this app open one of its own private files by sending it a file link.
 
-### Removed (1)
+### Removed (2)
 
-- Removed the **Paseo Bridge**, the optional local API that let other programs on this computer read your usage (Settings > Integrations, shown with Legacy Features on). The app no longer opens a local server, and the access token earlier versions saved for it is deleted from the Keychain, Credential Manager or the app's folder when the app starts. Sync Devices still works with older versions.
+- Removed the **Paseo Bridge**, the optional local API that let other programs on this computer read your usage (Settings > Integrations, shown with Legacy Features on). The app no longer opens a local server, and the access token earlier versions saved for it is deleted from the Keychain, Credential Manager or the app's folder when the app starts. Sync Devices still works with older versions from 0.7.1 on.
+- Removed the **Legacy Features** switch in Settings > Devices and everything it turned on in Sync Devices: the 6-digit code for older app versions and the QR codes (Show QR Code and Scan QR Code). Sync Devices now always uses the 12-letter link code, over Wi-Fi or as a file by AirDrop or Quick Share; typing a number in the code box says that codes are letters only and that a device showing 6 digits needs updating. The app no longer asks for the camera on any device, and no longer blocks screenshots, which it did only while QR codes were shown. A device on a version before 0.7.1, which shows only 6 digits, must be updated before it can sync with this one.
 
 ## v0.7.7 - 2026-12-13 (2 changes)
 

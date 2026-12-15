@@ -2,21 +2,19 @@ import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, useLayoutEffe
 import {
   buildCodeSlots,
   cleanCode,
-  codeLength,
   diffSingleInputEdit,
   formatCodeSlots,
   formattedOffsetForSlot,
-  isCompleteCode,
-  isLegacyCode,
+  isLinkCode,
   lastFilledSlotIndex,
   normalizeSlotChar,
   slotsHaveHoles,
   startsGroupInRow,
 } from "../lib/view-model";
 
-import { ArrowLeftIcon, WifiIcon } from "../../../shared/ui/icons";
+import { ArrowLeftIcon, InfoIcon, WifiIcon } from "../../../shared/ui/icons";
 import { isMobileDevice } from "../../../shared/lib/platform";
-import { OtherWaysLink, SearchingRow } from "./HostCodeView";
+import { SearchingRow } from "./HostCodeView";
 
 /**
  * Finds the tile index at `(clientX, clientY)`, or the nearest tile on that row if the click
@@ -49,19 +47,16 @@ function findTileIndexAtPoint(tiles: (HTMLSpanElement | null)[], clientX: number
 }
 
 /**
- * Typing in the link code shown on the other device: twelve letters, or six digits from a device with
- * an older version. The last character connects by itself over Wi-Fi. For a twelve-letter code where
- * there is AirDrop or Quick Share, a search that finds no one sends the accounts that way by itself
- * (`PairingModal`).
+ * Typing in the twelve-letter link code shown on the other device. The last letter connects by
+ * itself over Wi-Fi. Where there is AirDrop or Quick Share, a search that finds no one sends the
+ * accounts that way by itself (`PairingModal`).
  */
 export function CodeEntryView({
   value,
   busy,
   onChange,
-  allowLegacy,
   onSubmit,
   onBack,
-  onOtherWays,
   nearbyName,
   fallback,
   setKeyboardOpen,
@@ -70,16 +65,9 @@ export function CodeEntryView({
   busy: boolean;
   /** Receives the code as `cleanCode` leaves it. */
   onChange: (code: string) => void;
-  /**
-   * Whether an older version's six digits may be typed (Other ways to connect shown). Otherwise
-   * digits are ignored, so a stray one never turns the field into six tiles.
-   */
-  allowLegacy: boolean;
   /** Connect with `code`, complete. */
   onSubmit: (code: string) => void;
   onBack: () => void;
-  /** Lists the other ways to connect (older versions, QR code). Absent while Settings > Device Sync hides them. */
-  onOtherWays?: () => void;
   /** "AirDrop" or "Quick Share" where the request can go that way; absent where it can't. */
   nearbyName?: string;
   /** While the Wi-Fi search runs: the seconds left in it. */
@@ -90,6 +78,9 @@ export function CodeEntryView({
   const [slots, setSlots] = useState<string[]>(() => buildCodeSlots(value));
   const [syncedValue, setSyncedValue] = useState(value);
   const [cursorIndex, setCursorIndex] = useState<number | null>(null);
+  // A digit was just typed or pasted. Codes are letters only, so it was dropped; say why, since
+  // an older version's six digits would otherwise leave the field empty with no explanation.
+  const [digitTyped, setDigitTyped] = useState(false);
   const [, bumpCaret] = useReducer((n: number) => n + 1, 0);
   const inputRef = useRef<HTMLInputElement>(null);
   const tileRefs = useRef<(HTMLSpanElement | null)[]>([]);
@@ -108,15 +99,12 @@ export function CodeEntryView({
 
   const lastFilled = lastFilledSlotIndex(slots);
   const hasHoles = slotsHaveHoles(slots);
-  const complete = !hasHoles && isCompleteCode(value);
-  const legacy = isLegacyCode(value);
+  const complete = !hasHoles && isLinkCode(value);
   const length = slots.length;
   const searching = busy && fallback != null;
   const defaultActiveIndex = complete ? -1 : Math.min(lastFilled + 1, length - 1);
   const activeTileIndex = busy ? -1 : (cursorIndex ?? defaultActiveIndex);
   const displayValue = formatCodeSlots(slots);
-  // Only a twelve-letter code can go by file.
-  const nearby = legacy ? undefined : nearbyName;
 
   useLayoutEffect(() => {
     const el = inputRef.current;
@@ -160,15 +148,13 @@ export function CodeEntryView({
 
   function applyTypedChar(rawChar: string) {
     const target = cursorIndex ?? Math.min(lastFilled + 1, length - 1);
-    const normalized = normalizeSlotChar(rawChar, slots, target, allowLegacy);
+    const normalized = normalizeSlotChar(rawChar);
     if (!normalized) {
       bumpCaret();
       return;
     }
 
-    const onlyTargetFilled = slots.every((s, i) => i === target || s === "");
-    const nextLength = onlyTargetFilled ? codeLength(normalized) : length;
-    const nextSlots = Array.from({ length: nextLength }, (_, i) => slots[i] ?? "");
+    const nextSlots = [...slots];
     nextSlots[target] = normalized;
 
     const nextLast = lastFilledSlotIndex(nextSlots);
@@ -176,13 +162,13 @@ export function CodeEntryView({
     const nextCursor =
       cursorIndex === null
         ? null
-        : target + 1 >= nextLength || (!nextHasHoles && target + 1 > nextLast)
+        : target + 1 >= length || (!nextHasHoles && target + 1 > nextLast)
           ? null
           : target + 1;
 
     commitSlots(nextSlots, nextCursor);
     const nextCode = nextSlots.join("");
-    if (!nextHasHoles && isCompleteCode(nextCode) && !isCompleteCode(value)) {
+    if (!nextHasHoles && isLinkCode(nextCode) && !isLinkCode(value)) {
       onSubmit(nextCode);
     }
   }
@@ -243,11 +229,12 @@ export function CodeEntryView({
   }
 
   function handleInputChange(nextRaw: string) {
+    setDigitTyped(/\d/.test(nextRaw));
     if (cursorIndex === null && !hasHoles) {
-      const code = cleanCode(nextRaw, allowLegacy);
+      const code = cleanCode(nextRaw);
       commitSlots(buildCodeSlots(code), null);
       // The last character connects: there is nothing else to decide.
-      if (isCompleteCode(code) && !isCompleteCode(value)) onSubmit(code);
+      if (isLinkCode(code) && !isLinkCode(value)) onSubmit(code);
       return;
     }
 
@@ -261,30 +248,31 @@ export function CodeEntryView({
       return;
     }
 
-    const code = cleanCode(nextRaw, allowLegacy);
+    const code = cleanCode(nextRaw);
     commitSlots(buildCodeSlots(code), null);
-    if (isCompleteCode(code) && !isCompleteCode(value)) onSubmit(code);
+    if (isLinkCode(code) && !isLinkCode(value)) onSubmit(code);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
     const pasted = event.clipboardData?.getData("text") ?? "";
-    const cleaned = cleanCode(pasted, allowLegacy);
+    const cleaned = cleanCode(pasted);
     if (!cleaned) return;
 
-    if (isCompleteCode(cleaned)) {
+    if (isLinkCode(cleaned)) {
       event.preventDefault();
       commitSlots(buildCodeSlots(cleaned), null);
-      if (!isCompleteCode(value)) onSubmit(cleaned);
+      if (!isLinkCode(value)) onSubmit(cleaned);
       return;
     }
 
     if (cursorIndex !== null) {
       event.preventDefault();
+      setDigitTyped(/\d/.test(pasted));
       let pos = cursorIndex;
       const nextSlots = [...slots];
       for (const ch of pasted) {
         if (pos >= nextSlots.length) break;
-        const normalized = normalizeSlotChar(ch, nextSlots, pos, allowLegacy);
+        const normalized = normalizeSlotChar(ch);
         if (!normalized) continue;
         nextSlots[pos] = normalized;
         pos++;
@@ -294,7 +282,7 @@ export function CodeEntryView({
       const nextCursor = pos >= nextSlots.length || (!nextHasHoles && pos > nextLast) ? null : pos;
       commitSlots(nextSlots, nextCursor);
       const nextCode = nextSlots.join("");
-      if (!nextHasHoles && isCompleteCode(nextCode) && !isCompleteCode(value)) {
+      if (!nextHasHoles && isLinkCode(nextCode) && !isLinkCode(value)) {
         onSubmit(nextCode);
       }
     }
@@ -354,7 +342,7 @@ export function CodeEntryView({
         <span className="pairing-code-hero-tag" aria-hidden="true">
           Type code here
         </span>
-        <label className={`pairing-code-tiles${busy ? " is-busy" : ""}${legacy ? "" : " is-long"}`}>
+        <label className={`pairing-code-tiles is-long${busy ? " is-busy" : ""}`}>
           <input
             ref={inputRef}
             id="pairing-join-code-input"
@@ -418,7 +406,7 @@ export function CodeEntryView({
                 </div>
                 <p className="pairing-code-help">
                   If not found within <strong>{fallback.secsLeft} {fallback.secsLeft === 1 ? "second" : "seconds"}</strong>,{" "}
-                  <strong>{nearby}</strong> will be used instead.
+                  <strong>{nearbyName}</strong> will be used instead.
                 </p>
               </>
             ) : (
@@ -426,15 +414,20 @@ export function CodeEntryView({
             )
           ) : busy ? (
             <SearchingRow>Looking for the other device on Wi-Fi…</SearchingRow>
+          ) : digitTyped ? (
+            <p className="pairing-code-help pairing-code-help-footer pairing-code-digit-hint">
+              <InfoIcon className="pairing-code-help-icon" />
+              <span>
+                Codes are 12 letters, with no numbers. If the other device shows 6 digits, update the app on it first.
+              </span>
+            </p>
           ) : (
             <p className="pairing-code-help pairing-code-help-footer">
               <WifiIcon className="pairing-code-help-icon" />
               <span>
-                {legacy ? (
-                  "A 6-digit code from an older version connects over Wi-Fi only."
-                ) : nearby ? (
+                {nearbyName ? (
                   <>
-                    Connects over Wi-Fi or hotspot, with <strong>{nearby}</strong> as a fallback.
+                    Connects over Wi-Fi or hotspot, with <strong>{nearbyName}</strong> as a fallback.
                   </>
                 ) : (
                   "Both devices must be connected to the same Wi-Fi network."
@@ -444,8 +437,6 @@ export function CodeEntryView({
           )}
         </div>
       </div>
-
-      {onOtherWays ? <OtherWaysLink disabled={busy && !searching} onClick={onOtherWays} /> : null}
 
       <div className="pairing-scanner-controls pairing-code-actions">
         <button type="button" className="button ghost button-tertiary pairing-back-btn" onClick={onBack}>

@@ -33,25 +33,6 @@ use tokio::{
 use uuid::Uuid;
 
 #[test]
-fn air_gap_qr_codes_are_a_square_grid_of_modules() {
-    let uri = "aiut-airgap://1/abcd1234/1/1/00000000?d=AAAA";
-    let qr = crate::pairing::transport::qr_matrix(uri).unwrap();
-    assert_eq!(qr.modules.len(), qr.size * qr.size);
-    assert!(qr
-        .modules
-        .chars()
-        .all(|module| module == '0' || module == '1'));
-    // Every QR code starts with a finder pattern: a full dark row of seven modules.
-    assert_eq!(&qr.modules[..7], "1111111");
-    // A full-size air-gap frame (its longest URI) still fits a QR code.
-    let longest = format!(
-        "aiut-airgap://1/abcd1234/999/999/0a1b2c3d?d={}",
-        "A".repeat(crate::pairing::airgap::CHUNK_BINARY_SIZE.div_ceil(3) * 4)
-    );
-    assert!(crate::pairing::transport::qr_matrix(&longest).is_ok());
-}
-
-#[test]
 fn test_payload_encryption_and_tamper_detection() {
     let key = [42u8; 32];
     let transcript = b"transcript-test-aad";
@@ -1201,7 +1182,7 @@ async fn starting_a_host_session_resets_the_transfer_options() {
     // reset, which is the part under test.
     let _ = state
         .pairing
-        .start_host(state.clone(), false, PairingRole::Receive)
+        .start_host(state.clone(), PairingRole::Receive)
         .await;
     state.pairing.cancel().await;
     let options = state.pairing_options.read();
@@ -1439,45 +1420,6 @@ async fn declining_the_transfer_does_not_freeze_the_extras() {
     assert!(exported_payload(&state).settings.is_none());
 }
 
-#[tokio::test]
-async fn unfreeze_lets_the_next_export_read_the_live_choice() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
-    {
-        let mut options = state.pairing_options.write();
-        options.include_settings = true;
-        options.freeze();
-        options.include_settings = false;
-        options.unfreeze();
-    }
-    assert!(exported_payload(&state).settings.is_none());
-    state.pairing_options.write().include_settings = true;
-    assert!(exported_payload(&state).settings.is_some());
-}
-
-#[test]
-fn airgap_export_clears_a_confirm_freeze_before_using_the_live_choice() {
-    // The air-gap command sets the live flags itself, after its own dialog.
-    // A leftover LAN confirm must be dropped first, or the export would send
-    // the earlier choice instead of the one this dialog just confirmed.
-    let source = include_str!("../commands/pairing.rs").replace("\r\n", "\n");
-    let start = source
-        .find("fn pairing_prepare_airgap_export(")
-        .expect("airgap export command");
-    let body = &source[start..];
-    let body = &body[..body.find("\n}\n").expect("end of function")];
-    let unfreeze = body
-        .find(".unfreeze()")
-        .expect("airgap must drop a leftover freeze");
-    let write = body
-        .find("include_settings = include_settings")
-        .expect("airgap writes the live choice");
-    let export = body
-        .find("airgap::prepare_airgap_export(")
-        .expect("airgap builds the payload");
-    assert!(unfreeze < write && write < export);
-}
-
 // ---------------------------------------------------------------------------
 // Link-code key exchange and the pairing flow it gates
 // ---------------------------------------------------------------------------
@@ -1563,7 +1505,6 @@ fn only_the_encrypted_payload_is_read_with_the_large_frame_budget() {
         include_str!("transport/transfer.rs"),
         include_str!("transport/events.rs"),
         include_str!("transport/lan.rs"),
-        include_str!("transport/qr.rs"),
     ]
     .concat()
     .replace("\r\n", "\n");
@@ -2317,16 +2258,22 @@ async fn a_replaced_session_leaves_the_new_codes_status_alone() {
     // after the new session is up.
     let _first = state
         .pairing
-        .start_host(state.clone(), false, PairingRole::Receive)
+        .start_host(state.clone(), PairingRole::Receive)
         .await
         .unwrap();
     // Let the first listener start waiting.
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let second = state
         .pairing
-        .start_host(state.clone(), false, PairingRole::Receive)
+        .start_host(state.clone(), PairingRole::Receive)
         .await
         .unwrap();
+    // A host only ever shows a twelve-letter link code; the six-digit codes are gone.
+    assert!(
+        super::discovery::is_link_code(&second.join_code),
+        "{}",
+        second.join_code.len()
+    );
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     let status = state.pairing.get_status().await;
     assert!(
@@ -2348,7 +2295,7 @@ async fn the_receiver_chooses_to_take_settings_when_it_adds_the_accounts() {
         // options are reset, which is the part under test.
         let _ = state
             .pairing
-            .start_host(state.clone(), false, PairingRole::Receive)
+            .start_host(state.clone(), PairingRole::Receive)
             .await;
         assert!(!state.pairing_options.read().accept_incoming_settings);
         state.pairing.cancel().await;
@@ -2373,15 +2320,18 @@ async fn the_receiver_chooses_to_take_settings_when_it_adds_the_accounts() {
 }
 
 #[tokio::test]
-async fn joining_with_a_malformed_code_says_what_a_code_looks_like() {
+async fn joining_with_a_malformed_or_six_digit_code_says_what_a_code_looks_like() {
     let dir = tempfile::tempdir().unwrap();
     let state = state_in(&dir).await;
-    let error = state
-        .pairing
-        .start_client_by_code(state.clone(), "12345".into())
-        .await
-        .unwrap_err();
-    assert_eq!(error, super::discovery::INVALID_CODE);
+    // "482019" is the kind of code an older version shows; this version no longer joins one.
+    for code in ["12345", "482019"] {
+        let error = state
+            .pairing
+            .start_client_by_code(state.clone(), code.into())
+            .await
+            .unwrap_err();
+        assert_eq!(error, super::discovery::INVALID_CODE, "{code}");
+    }
 }
 
 // Discovery between Bonjour (iOS) and mdns-sd (every other platform), in

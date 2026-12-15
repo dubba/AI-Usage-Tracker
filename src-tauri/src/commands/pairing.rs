@@ -5,31 +5,15 @@ use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub async fn pairing_start_host(
-    app: AppHandle,
     state: State<'_, Arc<AppState>>,
-    legacy_code: bool,
     role: String,
 ) -> CommandResult<crate::pairing::PairingHostInit> {
     let role = pairing::PairingRole::parse(&role)?;
-    crate::platform::capture_protection::release(&app);
     crate::platform::lan_binding::prepare_pairing_network().await;
     state
         .pairing
-        .start_host(state.inner().clone(), legacy_code, role)
+        .start_host(state.inner().clone(), role)
         .await
-        .map_err(Into::into)
-}
-
-#[tauri::command]
-pub async fn ensure_camera_permission() -> CommandResult<()> {
-    tauri::async_runtime::spawn_blocking(crate::platform::camera_permission::ensure)
-        .await
-        .map_err(|e| {
-            format!(
-                "Camera permission check failed: {}",
-                crate::diagnostics::command_error(e)
-            )
-        })?
         .map_err(Into::into)
 }
 
@@ -57,11 +41,9 @@ pub fn pairing_log_retry(role: String, screen: String, method: String) -> Comman
 
 #[tauri::command]
 pub async fn pairing_start_client_by_code(
-    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     code: String,
 ) -> CommandResult<()> {
-    crate::platform::capture_protection::release(&app);
     crate::platform::lan_binding::prepare_pairing_network().await;
     state
         .pairing
@@ -108,9 +90,7 @@ pub async fn pairing_confirm_transfer(
 }
 
 #[tauri::command]
-pub async fn pairing_cancel(app: AppHandle, state: State<'_, Arc<AppState>>) -> CommandResult<()> {
-    // The transfer codes, if any were showing, are gone once the flow is left.
-    crate::platform::capture_protection::release(&app);
+pub async fn pairing_cancel(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
     state.pairing.cancel().await;
     state.pairing_options.write().reset();
     // A transfer file that opened but was not added: its accounts go too.
@@ -147,90 +127,6 @@ pub fn pairing_set_pending_ui_state(
     limits::check_ui_state_size(&ui_state)?;
     state.pairing_options.write().pending_ui_state = Some(ui_state);
     Ok(())
-}
-
-#[tauri::command]
-pub async fn pairing_prepare_airgap_export(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    include_settings: bool,
-    ui_state: Option<serde_json::Value>,
-) -> CommandResult<pairing::airgap::AirgapExport> {
-    if let Some(ui) = ui_state.as_ref() {
-        limits::check_ui_state_size(ui)?;
-    }
-    // The frames decrypt to every stored sign-in, so a native dialog, outside
-    // the page, decides whether to build them: page code cannot answer it.
-    crate::confirm::after_confirmation(
-        &crate::confirm::AIRGAP_EXPORT,
-        crate::confirm::ask(&app, &crate::confirm::AIRGAP_EXPORT),
-        || {
-            let mut options = state.pairing_options.write();
-            // Confirming a LAN transfer freezes that transfer's choice. This dialog
-            // is a separate choice, so that snapshot must not override it.
-            options.unfreeze();
-            options.include_settings = include_settings;
-            if let Some(ui) = ui_state {
-                options.pending_ui_state = Some(ui);
-            } else if !include_settings {
-                options.pending_ui_state = None;
-            }
-            drop(options);
-            // Before the codes exist, so they are never on a capturable window.
-            crate::platform::capture_protection::protect(&app);
-            let export = pairing::airgap::prepare_airgap_export(state.inner().as_ref());
-            match &export {
-                Ok(export) => sync_log::note(&format!(
-                    "QR codes: showing {} code(s) to send",
-                    export.total_chunks
-                )),
-                Err(error) => {
-                    sync_log::failed_text("QR codes: making the codes to send", error);
-                    crate::platform::capture_protection::release(&app);
-                }
-            }
-            export
-        },
-    )
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-pub fn pairing_verify_airgap(
-    state: State<'_, Arc<AppState>>,
-    chunks: Vec<String>,
-) -> CommandResult<pairing::airgap::AirgapPreview> {
-    let preview = pairing::airgap::preview_airgap_frames(state.inner(), chunks);
-    match &preview {
-        Ok(preview) => sync_log::note(&format!(
-            "QR codes: scanned all {} code(s), {}",
-            preview.total_chunks,
-            sync_log::accounts(preview.account_count)
-        )),
-        Err(error) => sync_log::failed_text("QR codes: reading the scanned codes", error),
-    }
-    preview.map_err(Into::into)
-}
-
-#[tauri::command]
-pub async fn pairing_import_airgap(
-    state: State<'_, Arc<AppState>>,
-    chunks: Vec<String>,
-    ticket: String,
-    accept_settings: bool,
-) -> CommandResult<pairing::payload::SyncSummary> {
-    let summary =
-        pairing::airgap::import_airgap_payload(state.inner(), chunks, &ticket, accept_settings)
-            .await;
-    match &summary {
-        Ok(summary) => sync_log::note(&format!(
-            "QR codes: imported, {}",
-            sync_log::describe_summary(summary)
-        )),
-        Err(error) => sync_log::failed_text("QR codes: importing", error),
-    }
-    summary.map_err(Into::into)
 }
 
 // ---- Transfer by file (pairing::file_transfer) ----------------------------------------------
@@ -409,7 +305,7 @@ async fn keep_outgoing(
 
 /// Sender: makes the transfer file for the device showing `code`, ready to share or save, and
 /// stops looking for that device on the network (one way per code). `include_settings` and
-/// `ui_state` are this transfer's extras, as for the QR export. Returns whether a share menu is
+/// `ui_state` are this transfer's extras, as for a Wi-Fi transfer. Returns whether a share menu is
 /// available.
 #[tauri::command]
 pub async fn pairing_file_send(

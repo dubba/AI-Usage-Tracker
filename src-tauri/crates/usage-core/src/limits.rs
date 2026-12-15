@@ -1,5 +1,5 @@
 //! Size and shape limits for data that comes from outside the backend: a
-//! pairing peer, an imported air-gap payload, or the frontend. Local data is
+//! pairing peer, an imported transfer file, or the frontend. Local data is
 //! always produced within these bounds, so enforcing them at the boundary
 //! never rejects anything the app itself created.
 
@@ -22,10 +22,6 @@ pub const MAX_UI_LIST_ENTRIES: usize = 256;
 pub const MAX_UI_TEXT_CHARS: usize = 128;
 pub const MAX_UI_PAGES: usize = 128;
 pub const MAX_SIDEBAR_WIDTH: u32 = 4000;
-/// Air-gap payloads never need more frames than this (see `airgap`).
-pub const MAX_AIRGAP_FRAMES_SUBMITTED: usize = 1000;
-/// A single air-gap frame URI is about 500 characters.
-pub const MAX_AIRGAP_FRAME_URI_CHARS: usize = 4096;
 /// Raw cookie text pasted by the user, before it is filtered down.
 pub const MAX_RAW_COOKIE_INPUT_BYTES: usize = 256 * 1024;
 

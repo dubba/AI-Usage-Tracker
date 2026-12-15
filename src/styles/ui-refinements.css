@@ -455,16 +455,12 @@
    Keep the positioning rules below intact for existing elements that rely on them.
    ========================================================================== */
 
-[data-tooltip]:not(.sidebar-resize-grip):not(.reorder-grip):not(.pairing-switch-camera-fab) {
+[data-tooltip]:not(.sidebar-resize-grip):not(.reorder-grip) {
   position: relative;
 }
 
 .sidebar-resize-grip[data-tooltip] {
   position: absolute;
-}
-
-.pairing-switch-camera-fab[data-tooltip] {
-  position: relative !important;
 }
 
 /* Sidebar heading actions: + Group button and H / W window toggle buttons */

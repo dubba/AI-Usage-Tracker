@@ -61,12 +61,6 @@ export const ExternalLinkIcon = (props: IconProps) => (
     <path d="M10 14 21 3" />
   </Base>
 );
-export const CameraIcon = (props: IconProps) => (
-  <Base {...props}>
-    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-    <circle cx="12" cy="13" r="3" />
-  </Base>
-);
 export const DownloadIcon = (props: IconProps) => (
   <Base {...props}>
     <path d="M12 3.8v9" />
@@ -79,30 +73,6 @@ export const UploadIcon = (props: IconProps) => (
     <path d="M12 12.8V3.8" />
     <path d="m8.2 7.6 3.8-3.8 3.8 3.8" />
     <path d="M7.2 14.8 4.4 16.3 12 20.4l7.6-4.1-2.8-1.5" />
-  </Base>
-);
-
-export const KeypadIcon = (props: IconProps) => (
-  <Base {...props}>
-    <rect x="4" y="4" width="4" height="4" rx="1" />
-    <rect x="10" y="4" width="4" height="4" rx="1" />
-    <rect x="16" y="4" width="4" height="4" rx="1" />
-    <rect x="4" y="10" width="4" height="4" rx="1" />
-    <rect x="10" y="10" width="4" height="4" rx="1" />
-    <rect x="16" y="10" width="4" height="4" rx="1" />
-    <rect x="10" y="16" width="4" height="4" rx="1" />
-  </Base>
-);
-
-export const QrIcon = (props: IconProps) => (
-  <Base {...props}>
-    <rect x="3" y="3" width="7" height="7" rx="1" />
-    <rect x="14" y="3" width="7" height="7" rx="1" />
-    <rect x="3" y="14" width="7" height="7" rx="1" />
-    <rect x="5.5" y="5.5" width="2" height="2" />
-    <rect x="16.5" y="5.5" width="2" height="2" />
-    <rect x="5.5" y="16.5" width="2" height="2" />
-    <path d="M14 14h3v3h-3zM18 14h3v2M14 18h2v3M19 19h2v2" />
   </Base>
 );
 
@@ -134,44 +104,8 @@ export const ArrowUpCircleIcon = (props: IconProps) => (
   </Base>
 );
 
-export const FlipCameraIcon = (props: IconProps) => (
-  <Base {...props}>
-    <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
-    <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5" />
-    <circle cx="12" cy="12" r="3" />
-    <path d="m18 22-3-3 3-3" />
-    <path d="m6 2 3 3-3 3" />
-  </Base>
-);
 
 
-export const PlayIcon = (props: IconProps) => (
-  <Base {...props}>
-    <polygon points="6 3 20 12 6 21 6 3" fill="currentColor" />
-  </Base>
-);
-
-export const PauseIcon = (props: IconProps) => (
-  <Base {...props}>
-    <rect x="5" y="4" width="4" height="16" rx="1" fill="currentColor" />
-    <rect x="15" y="4" width="4" height="16" rx="1" fill="currentColor" />
-  </Base>
-);
-
-
-export const EyeIcon = (props: IconProps) => (
-  <Base {...props}>
-    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-    <circle cx="12" cy="12" r="3" />
-  </Base>
-);
-export const EyeOffIcon = (props: IconProps) => (
-  <Base {...props}>
-    <path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A16.8 16.8 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6" />
-    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-    <path d="m3 3 18 18" />
-  </Base>
-);
 export const ArrowUpIcon = (props: IconProps) => <Base {...props}><path d="M12 19V5M5 12l7-7 7 7"/></Base>;
 export const ArrowDownIcon = (props: IconProps) => <Base {...props}><path d="M12 5v14M19 12l-7 7-7-7"/></Base>;
 export const ArrowLeftIcon = (props: IconProps) => <Base {...props}><path d="M19 12H5m7 7-7-7 7-7"/></Base>;

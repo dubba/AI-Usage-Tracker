@@ -181,3 +181,47 @@ fn ios_background_refresh_matches_the_app_configuration() {
         PLIST.contains("<key>UIBackgroundModes</key>") && PLIST.contains("<string>fetch</string>")
     );
 }
+
+/// Sync Devices no longer scans QR codes, so nothing in the app may ask for the camera: no
+/// permission in the Android manifest, no usage string or entitlement on Apple platforms, and a
+/// Permissions-Policy that denies it to every page, the app's own included.
+#[test]
+fn no_platform_grants_or_asks_for_the_camera() {
+    for (file, source) in [
+        (
+            "AndroidManifest.xml",
+            include_str!("../gen/android/app/src/main/AndroidManifest.xml"),
+        ),
+        ("Info.plist", include_str!("../Info.plist")),
+        ("Info.ios.plist", include_str!("../Info.ios.plist")),
+        (
+            "gen/apple Info.plist",
+            include_str!("../gen/apple/ai-usage-tracker_iOS/Info.plist"),
+        ),
+        ("Entitlements.plist", include_str!("../Entitlements.plist")),
+    ] {
+        for needle in [
+            "android.permission.CAMERA",
+            "android.hardware.camera",
+            "NSCameraUsageDescription",
+            "com.apple.security.device.camera",
+        ] {
+            assert!(!source.contains(needle), "{file} still has {needle}");
+        }
+    }
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let policy = config["app"]["security"]["headers"]["Permissions-Policy"]
+        .as_str()
+        .expect("Permissions-Policy header");
+    assert!(
+        policy.split(", ").any(|rule| rule == "camera=()"),
+        "{policy}"
+    );
+    // The camera preview was the only media; media falls back to `default-src 'self'`.
+    let csp = config["app"]["security"]["csp"].as_str().expect("csp");
+    assert!(
+        !csp.contains("mediastream:") && !csp.contains("media-src"),
+        "{csp}"
+    );
+}

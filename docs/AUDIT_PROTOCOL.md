@@ -11,7 +11,7 @@ Do not run all passes every time. Match passes to what changed.
 | Trigger | Passes |
 | --- | --- |
 | Touched OAuth, login windows, token refresh, credential storage | 2, 3, 7, 13 |
-| Touched pairing, mDNS, airgap QR, loopback listeners | 4, 2, 13 |
+| Touched pairing, mDNS, transfer files, loopback listeners | 4, 2, 13 |
 | Touched `capabilities/`, `build.rs`, CSP, Tauri commands | 5 |
 | Touched Android Kotlin, manifest, entitlements, plists | 6 |
 | Touched store, migrations, settings schema | 8 |
@@ -87,7 +87,7 @@ Produce an inventory of assets, entry points, and trust boundaries before auditi
 | Supply-chain attacker | Compromised npm or crate dependency, GitHub Action, or release asset. |
 | Public-repo reader | Sees all source, history, workflows, and `sidestore-source.json`. |
 
-**Deliverable:** an updated `docs/THREAT_MODEL.md` — entry points (Tauri commands, loopback routes, mDNS records, deep links, Android receivers, WebView navigations, updater endpoint, QR payloads) mapped to the attackers above, with the code that guards each one — plus a Pass 0 report in `.audits/` listing corrections, omissions, and anything left unverified.
+**Deliverable:** an updated `docs/THREAT_MODEL.md` — entry points (Tauri commands, loopback routes, mDNS records, deep links, Android receivers, WebView navigations, updater endpoint, transfer files) mapped to the attackers above, with the code that guards each one — plus a Pass 0 report in `.audits/` listing corrections, omissions, and anything left unverified.
 
 ## Pass 1: Architecture and invariants
 
@@ -133,14 +133,13 @@ Act as a penetration tester. For each path give prerequisites, steps, impact, li
 **Device pairing** (`pairing/`):
 - mDNS exposure: confirm TXT records carry only the ephemeral public key, session id, and nonce.
 - The link code is the pairing secret (SPAKE2 on Wi-Fi). Look for any path where it is sent, logged, or announced, where a peer reaches the user without proving the key, where the host proves its key before the joiner (which would give a guesser a free oracle), or where wrong guesses are not counted.
-- The transfer file (`pairing/file_transfer.rs`) can be tested offline, so its key comes from the twelve-letter code through Argon2id. Look for any path where a six-digit code makes or opens a file, where the Argon2 cost is lowered or read from the file, where the code or a key is written into the file, or where one code opens more than one file.
+- The transfer file (`pairing/file_transfer.rs`) can be tested offline, so its key comes from the twelve-letter code through Argon2id. Look for any path where a shorter code makes or opens a file, where the Argon2 cost is lowered or read from the file, where the code or a key is written into the file, or where one code opens more than one file.
 - Man-in-the-middle and relay: two concurrent sessions, a fake host answering mDNS, role disagreement between the sides (confirmation tags are bound to the role). Pairing never replaces the credentials of an account the receiver already has, and a receiver takes settings only when its own user opted in.
 - Crypto: SPAKE2 message validation (malformed and reflected messages), HKDF context separation, XChaCha20-Poly1305 nonce uniqueness, key reuse across sessions, replay of a captured handshake.
 - Transport: message size limits, timeouts, malformed frames, concurrent sessions, session cleanup after cancel.
 - Payload import: what a malicious paired device can write into the importer (settings, accounts, credentials) and whether it can overwrite existing credentials without consent.
-
-**Airgap QR transfer** (`pairing/airgap.rs`, `src/features/pairing/`):
-- Confidentiality and integrity of the QR payload, decompression bombs (`miniz_oxide`), size caps, replay, and what is shown on screen while codes are displayed.
+- Transfer file contents: decompression bombs (`miniz_oxide`), size caps, and replay.
+- Codes: only twelve-letter link codes exist. The six-digit codes and the air-gap QR transfer were removed; check that nothing accepts a six-digit code again.
 
 ## Pass 5: App shell and IPC boundary
 

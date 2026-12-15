@@ -22,7 +22,7 @@ const HOST_IDENTITY: &[u8] = b"ai-usage-tracker-pairing-host";
 
 /// One side of the link-code key exchange (SPAKE2).
 ///
-/// The six-digit code is the shared password. Each side sends one message;
+/// The link code is the shared password. Each side sends one message;
 /// neither message lets an observer test codes offline, and a peer that does
 /// not know the code ends up with a different key. That shows up when the
 /// confirmation tags are compared, so each connection is one guess at the code.

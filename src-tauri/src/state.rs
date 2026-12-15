@@ -218,7 +218,7 @@ pub struct AppState {
     /// Serializes OAuth callback completion so overlapping status polls cannot
     /// replay a single-use authorization code.
     pub login_status_lock: AsyncMutex<()>,
-    /// Held for a whole pairing or air-gap import, so two imports cannot both
+    /// Held for a whole pairing or transfer-file import, so two imports cannot both
     /// find an account missing and then save over each other (L-106).
     pub import_lock: AsyncMutex<()>,
     login_shutdowns: Mutex<HashMap<String, oneshot::Sender<()>>>,
@@ -229,8 +229,6 @@ pub struct AppState {
     unprotected_account_ids: RwLock<Vec<String>>,
     pub app_handle: RwLock<Option<AppHandle>>,
     pub pairing: Arc<crate::pairing::PairingSessionManager>,
-    /// The ticket the latest air-gap preview handed out (L-104).
-    pub airgap_import_ticket: Mutex<Option<crate::pairing::airgap::AirgapImportTicket>>,
     /// The receiving side of a transfer by file: the file that opened, its accounts not imported
     /// yet (`pairing::file_transfer`). Memory only.
     pub pairing_file_received: Mutex<Option<crate::pairing::file_transfer::OpenedFile>>,
@@ -293,7 +291,6 @@ impl AppState {
             unprotected_account_ids: RwLock::new(Vec::new()),
             app_handle: RwLock::new(None),
             pairing: Arc::new(crate::pairing::PairingSessionManager::new()),
-            airgap_import_ticket: Mutex::new(None),
             pairing_file_received: Mutex::new(None),
             pairing_file_outgoing: Mutex::new(None),
             pairing_incoming: Mutex::new(None),
@@ -659,7 +656,6 @@ impl AppState {
         self.pairing_options.write().reset();
         *self.pairing_file_received.lock() = None;
         *self.pairing_incoming.lock() = None;
-        *self.airgap_import_ticket.lock() = None;
         let outgoing = self
             .app_handle
             .read()

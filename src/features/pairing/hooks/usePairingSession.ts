@@ -4,7 +4,7 @@ import { logIgnored } from "../../../shared/lib/log";
 import type { useLatestRequest } from "../../../shared/hooks/useLatestRequest";
 import type { PairingStatus } from "../../../types";
 import { collectUiState } from "../../layout/ui-state";
-import { cleanCode, isCompleteCode, type IntendedRole } from "../lib/view-model";
+import { cleanCode, isLinkCode, type IntendedRole } from "../lib/view-model";
 
 /** A failure the backend marked `not_found`: the search for the code found no device. */
 function isNotFound(cause: unknown): boolean {
@@ -42,15 +42,15 @@ export function usePairingSession({
   const { request, busy, setBusy, setStatus, setErrorMessage, showError } = context;
 
   /**
-   * Start showing a link code for the other device to type; six digits for an older version when
-   * `legacy`. `role` is what this device's user chose: the backend refuses a joiner that wants the same.
+   * Start showing a link code for the other device to type. `role` is what this device's user
+   * chose: the backend refuses a joiner that wants the same.
    */
-  const initHostSession = async (role: IntendedRole, legacy = false) => {
+  const initHostSession = async (role: IntendedRole) => {
     const ticket = request.begin();
     setBusy(true);
     setErrorMessage(null);
     try {
-      const init = await pairingApi.startHost(legacy, role);
+      const init = await pairingApi.startHost(role);
       if (!request.isLatest(ticket)) return;
       setStatus({
         status: "hostWaiting",
@@ -75,7 +75,7 @@ export function usePairingSession({
    */
   const handleConnectByCode = async (typed: string, onUnreachable?: () => boolean) => {
     const code = cleanCode(typed);
-    if (!isCompleteCode(code) || busy) return;
+    if (!isLinkCode(code) || busy) return;
     const ticket = request.begin();
     setBusy(true);
     setErrorMessage(null);

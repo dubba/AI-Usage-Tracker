@@ -8,7 +8,7 @@ before adding a value to an enum.
 
 | Data | Written by | Read by | Types |
 | --- | --- | --- | --- |
-| Pairing payload (link code and air-gap) | The sending device | The receiving device, which may run an older or newer version | `SyncPayload` and everything in it (`pairing/payload/mod.rs`): `Account`, `UsageSnapshot`, `UsageWindow`, `LimitReset`, `AccountBucket`, `ProviderSecret`, `UsageAlertSetting` |
+| Pairing payload (Wi-Fi and transfer file) | The sending device | The receiving device, which may run an older or newer version | `SyncPayload` and everything in it (`pairing/payload/mod.rs`): `Account`, `UsageSnapshot`, `UsageWindow`, `LimitReset`, `AccountBucket`, `ProviderSecret`, `UsageAlertSetting` |
 | Stored JSON files in the data folder | This device | The next version after an update, or an older one after a downgrade or a switch off the beta channel | `JsonFileStore` users in `store/` |
 | Saved sign-ins (keychain, Keystore, credential files) | This device | Same as stored files | `ProviderSecret` |
 | Frontend IPC | The Rust backend | The WebView of the same build | Anything a command returns or an event carries |

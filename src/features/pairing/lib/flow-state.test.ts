@@ -17,22 +17,18 @@ describe("flowReducer", () => {
   });
 
   it("changes view without touching the connection method unless told to", () => {
-    const state = at({ viewMode: "scanner", activeFlow: "airgap" });
-    expect(flowReducer(state, { type: "show", view: "airgap-sender" }).activeFlow).toBe("airgap");
-    expect(flowReducer(state, { type: "show", view: "select-mode", flow: null })).toMatchObject({
-      viewMode: "select-mode",
+    const state = at({ viewMode: "code", activeFlow: "wifi" });
+    expect(flowReducer(state, { type: "show", view: "file-send" }).activeFlow).toBe("wifi");
+    expect(flowReducer(state, { type: "show", view: "select-role", flow: null })).toMatchObject({
+      viewMode: "select-role",
       activeFlow: null,
     });
-    expect(flowReducer(state, { type: "show", view: "host", flow: "wifi" })).toMatchObject({ viewMode: "host", activeFlow: "wifi" });
+    expect(flowReducer(INITIAL_FLOW, { type: "show", view: "host", flow: "wifi" })).toMatchObject({ viewMode: "host", activeFlow: "wifi" });
   });
 
   it("keeps the role when going back through the views", () => {
-    const state = at({ viewMode: "select-mode", intendedRole: "receive" });
+    const state = at({ viewMode: "host", intendedRole: "receive" });
     expect(flowReducer(state, { type: "show", view: "select-role" }).intendedRole).toBe("receive");
-  });
-
-  it("sets only the connection method", () => {
-    expect(flowReducer(INITIAL_FLOW, { type: "set-flow", flow: "airgap" })).toEqual({ ...INITIAL_FLOW, activeFlow: "airgap" });
   });
 
   it("resets everything", () => {

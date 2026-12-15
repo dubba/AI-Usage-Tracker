@@ -17,10 +17,12 @@ import "../styles/sidebar-list.css";
 
 initTheme();
 
-// One-time removal of legacy localStorage account emails and collapsed Advanced state.
+// One-time removal of keys older versions wrote: account emails, the collapsed Advanced state and
+// the Legacy Features switch.
 storageRemove(LEGACY_STORAGE.opencodeAccountEmails);
 for (const key of storageKeys(LEGACY_STORAGE.accountEmailPrefix)) storageRemove(key);
 storageRemove(LEGACY_STORAGE.settingsAdvancedOpen);
+storageRemove(LEGACY_STORAGE.syncOtherWays);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
