@@ -2,7 +2,7 @@
 
 [![Validate](https://github.com/dubba/AI-Usage-Tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/dubba/AI-Usage-Tracker/actions/workflows/validate.yml)
 
-A standalone desktop and mobile application (Windows, macOS, and Android) for monitoring AI subscription quotas and usage across ChatGPT (OpenAI), Claude (Anthropic), Google Antigravity, Google AI Studio, Grok (xAI), and OpenCode Go. It can optionally expose normalized, sanitized usage data to Paseo over localhost.
+A standalone desktop and mobile application (Windows, macOS, and Android) for monitoring AI subscription quotas and usage across ChatGPT (OpenAI), Claude (Anthropic), Google Antigravity, Google AI Studio, Grok (xAI), and OpenCode Go.
 
 ## Supported providers
 
@@ -26,8 +26,7 @@ The Anthropic, Antigravity, Google AI Studio, Grok, and OpenCode Go integrations
 - **Collapsible Account Cards**: Click any provider icon to collapse the card down to its header, hiding metrics for a compact overview. Collapsed state is remembered per account with zero layout shift.
 - **Usage Threshold Alerts & System Notifications**: Configure custom alert thresholds (e.g., alert when remaining limit drops below 20%) with native system notifications per account.
 - **Configurable Refresh Intervals**: Customize background update intervals (5, 10, 15, 30, 45, 60 minutes; 15 minutes default) with automatic refresh on window focus and device resume.
-- **Secure Native Credential Storage**: Stores OAuth access and refresh tokens, API keys, and session cookies strictly in the native OS credential store (Windows Credential Manager, macOS Keychain, or private Android encrypted storage). Credentials are never exposed to the frontend or local API.
-- **Localhost API**: Exposes a rate-limited, bearer-protected loopback API at `http://127.0.0.1:47831/v1/paseo-usage` for optional Paseo integration.
+- **Secure Native Credential Storage**: Stores OAuth access and refresh tokens, API keys, and session cookies strictly in the native OS credential store (Windows Credential Manager, macOS Keychain, or private Android encrypted storage). Credentials are never exposed to the frontend.
 - **In-App & Automatic Updates**: Integrated update checker with signed updater support, real-time update status indicators, and background checks.
 - **Obsidian Dark Theme & Responsive UI**: Beautiful obsidian dark styling with custom dropdown components, resizable navigation sidebar (desktop & mobile), and mobile slide-out drawer with dedicated close controls.
 
@@ -69,10 +68,6 @@ The cookie is stored only in the native credential store and is used only for re
 - OAuth tokens, API keys, and session cookies remain in the native operating-system credential store.
 - Account metadata and cached usage are stored separately in the app data directory.
 - OAuth callback listeners bind only to loopback (`127.0.0.1`) on dynamic ephemeral ports with PKCE.
-- The local API binds only to `127.0.0.1`.
-- The local API requires a random bearer token stored in the native credential store.
-- Authenticated local API requests are rate-limited to 1 request per second (extra requests return `429` with `Retry-After: 1`).
-- The local API never returns access tokens, refresh tokens, ID tokens, session cookies, or raw provider responses.
 - The app does not perform inference requests merely to probe usage limits.
 - Desktop application updates must pass Tauri signature verification before installation.
 - The updater private key is stored only as a GitHub Actions repository secret.
@@ -145,58 +140,6 @@ Outputs the APK under `src-tauri/gen/android/app/build/outputs/apk/`.
 - The **`Build iOS IPA for SideStore`** workflow attaches `AI Usage Tracker_<version>.ipa` to that same release.
 - Releases can be triggered by pushing a version request string to `.github/release-trigger`.
 
-## Local API
-
-### Health
-
-```http
-GET http://127.0.0.1:47831/v1/health
-Authorization: Bearer <token shown in the Integration screen>
-```
-
-Authenticated health and usage requests are limited to one per second. Additional requests return `429` with `Retry-After: 1`.
-
-### Usage
-
-```http
-GET http://127.0.0.1:47831/v1/paseo-usage
-Authorization: Bearer <token shown in the Integration screen>
-```
-
-Response contract:
-
-```json
-{
-  "schemaVersion": 1,
-  "generatedAt": "2026-09-03T12:00:00Z",
-  "accounts": [
-    {
-      "id": "local-account-id",
-      "label": "Personal Claude",
-      "provider": "anthropic",
-      "email": "person@example.com",
-      "providerAccountId": "provider-account-id",
-      "plan": "max",
-      "status": "available",
-      "source": "anthropic_oauth_usage",
-      "windows": [
-        {
-          "id": "five_hour",
-          "label": "5 hour",
-          "usedPercent": 18,
-          "remainingPercent": 82,
-          "resetsAt": "2026-09-03T17:00:00Z",
-          "windowSeconds": 18000
-        }
-      ],
-      "creditsUsd": null,
-      "fetchedAt": "2026-09-03T12:00:00Z",
-      "error": null
-    }
-  ]
-}
-```
-
 ## Repository structure
 
 ```text
@@ -206,7 +149,6 @@ src-tauri/src/providers/           Provider-specific usage clients and parsers
 src-tauri/src/usage.rs             Common refresh, cache, and stale-state behavior
 src-tauri/src/store/               Metadata, native credential storage, settings, groups (buckets) and alerts
 src-tauri/src/platform/            Android, macOS and tray integration, autostart, Wi-Fi and local network
-src-tauri/src/bridge_api.rs        Versioned localhost API
 
 docs/THREAT_MODEL.md               Assets, entry points, and the code that guards them
 docs/CHANGELOG_WORKFLOW.md         Changelog maintenance guide

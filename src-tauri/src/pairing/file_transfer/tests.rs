@@ -8,7 +8,7 @@ const ACCESS_TOKEN: &str = "file-transfer-access-token";
 
 fn new_state() -> (TempDir, Arc<AppState>) {
     let dir = TempDir::new().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf(), "token".into()).unwrap());
+    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
     (dir, state)
 }
 

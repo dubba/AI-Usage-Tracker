@@ -2021,7 +2021,7 @@ button.account-card-provider-icon:active {
 }
 
 /* Green action buttons: the Updates card's Update / Install Update button when an update is
-   available, and the Paseo Bridge window's Regenerate. */
+   available. */
 .settings-update-action.button-green {
   background: var(--success-fill) !important;
   border: 1px solid var(--success-line) !important;
@@ -3270,8 +3270,7 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   padding-right: 12px;
 }
 
-/* A warning: amber text in a solid amber frame with a yellow triangle, the look of the API
- * Integration window's "bridge is disabled" notice (.bridge-window-warning). */
+/* A warning: amber text in a solid amber frame with a yellow triangle. */
 .confirm-dialog-note.is-caution {
   padding: 13px 15px;
   border: 1px solid var(--obsidian-amber);

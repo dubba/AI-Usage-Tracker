@@ -1,5 +1,5 @@
 use super::error::CommandResult;
-use super::{bridge::bridge_status, validate_label};
+use super::validate_label;
 use crate::{
     model::{Account, DashboardSnapshot},
     state::AppState,
@@ -27,7 +27,6 @@ pub async fn get_dashboard_snapshot(
     Ok(DashboardSnapshot {
         accounts,
         buckets,
-        bridge: bridge_status(state.inner().as_ref()),
         unprotected_credentials: protection.failed,
         unprotected_account_ids,
     })

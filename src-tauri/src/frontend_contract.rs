@@ -149,16 +149,6 @@ fn the_extractors_read_what_they_should() {
 }
 
 #[test]
-fn bridge_window_names_the_real_port() {
-    let window = include_str!("../../src/features/api-integration/ApiIntegrationWindow.tsx");
-    let address = format!("127.0.0.1:{}", crate::bridge_api::BRIDGE_PORT);
-    assert!(
-        window.contains(&format!("<code>{address}</code>")),
-        "ApiIntegrationWindow.tsx must show the local API address {address}"
-    );
-}
-
-#[test]
 fn refresh_interval_choices_match_the_settings_page() {
     let marker = "const ACCOUNT_REFRESH_OPTIONS = [";
     let start = GENERAL_SECTION_TSX.find(marker).expect("options list") + marker.len();

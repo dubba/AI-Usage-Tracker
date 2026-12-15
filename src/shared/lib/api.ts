@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { logIgnored } from "./log";
 import { storageGet, storageRemove, storageSet, STORAGE_KEYS } from "./storage";
-import type { Account, AccountBucket, AirgapExport, AirgapPreview, AppSettings, FilePreview, IncomingWatchInfo, AppUpdateStatus, BridgeInfo, BridgeStatus, DashboardSnapshot, LoginStart, LoginStatus, PairingHostInit, PairingStatus, Provider, StartupIssue, SyncSummary, UsageAlertSetting, WeeklyActivity } from "../../types";
+import type { Account, AccountBucket, AirgapExport, AirgapPreview, AppSettings, FilePreview, IncomingWatchInfo, AppUpdateStatus, DashboardSnapshot, LoginStart, LoginStatus, PairingHostInit, PairingStatus, Provider, StartupIssue, SyncSummary, UsageAlertSetting, WeeklyActivity } from "../../types";
 
 export function rememberLoginAttempt(attemptId: string) {
   storageSet(STORAGE_KEYS.loginAttempt, attemptId, "session");
@@ -20,7 +20,6 @@ export const bridgeApi = {
   getStartupIssue: () => invoke<StartupIssue | null>("get_startup_issue"),
   retryStartup: () => invoke<StartupIssue | null>("retry_startup"),
   snapshot: () => invoke<DashboardSnapshot>("get_dashboard_snapshot"),
-  bridgeInfo: () => invoke<BridgeInfo>("get_bridge_info"),
   startLogin: (label: string, provider: Provider, email?: string, reconnectAccountId?: string) =>
     invoke<LoginStart>("start_login", {
       label,
@@ -82,8 +81,6 @@ export const bridgeApi = {
   getWeeklyActivity: (dayStarts: string[]) => invoke<WeeklyActivity>("get_weekly_activity", { dayStarts }),
   /** Deletes the recorded weekly readings of every account; accounts and current usage stay. */
   clearActivityHistory: () => invoke<void>("clear_activity_history"),
-  setApiIntegrationEnabled: (enabled: boolean) => invoke<BridgeStatus>("set_api_integration_enabled", { enabled }),
-  openApiIntegrationWindow: () => invoke<void>("open_api_integration_window"),
   reorderAccounts: (accountIds: string[]) => invoke<Account[]>("reorder_accounts", { accountIds }),
   getAccountAlerts: (accountId: string) => invoke<UsageAlertSetting[]>("get_account_alerts", { accountId }),
   saveAccountAlerts: (accountId: string, settings: UsageAlertSetting[]) =>
@@ -96,10 +93,6 @@ export const bridgeApi = {
   removeAccount: (accountId: string) => invoke<void>("remove_account", { accountId }),
   /** Removes the accounts whose saved sign-in could not be encrypted; resolves to their ids. */
   removeUnprotectedAccounts: () => invoke<string[]>("remove_unprotected_accounts"),
-  regenerateToken: () => invoke<BridgeInfo>("regenerate_bridge_token"),
-  revealBridgeToken: () => invoke<string>("reveal_bridge_token"),
-  /** Right after copying the token: the app clears the clipboard a minute later if it still holds it. */
-  forgetCopiedBridgeToken: () => invoke<void>("forget_copied_bridge_token"),
   checkForUpdate: (notify = true) => invoke<AppUpdateStatus>("check_for_app_update", { notify }),
   installUpdate: () => invoke<void>("install_app_update"),
   getPendingUpdateNotice: () => invoke<string | null>("get_pending_update_notice"),

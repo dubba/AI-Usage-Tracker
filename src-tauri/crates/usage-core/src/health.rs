@@ -135,18 +135,5 @@ fn signed_out(account: &Account) -> bool {
             .is_some_and(|usage| usage.freshness == UsageFreshness::AuthRequired)
 }
 
-/// The `status` the local API reports. Older and narrower than [`AccountHealth`], and part of a
-/// published contract (`schemaVersion: 1`): only the sign-in and the usage freshness decide it.
-pub fn public_status(account: &Account) -> &'static str {
-    if signed_out(account) {
-        return "auth_required";
-    }
-    match account.last_usage.as_ref().map(|usage| &usage.freshness) {
-        Some(UsageFreshness::Live) => "available",
-        Some(UsageFreshness::Stale) => "stale",
-        _ => "unavailable",
-    }
-}
-
 #[cfg(test)]
 mod tests;

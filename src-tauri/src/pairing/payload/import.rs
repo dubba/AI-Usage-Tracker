@@ -280,14 +280,6 @@ fn apply_settings(
         .settings
         .set_autostart_enabled(settings.autostart_enabled)
         .is_err();
-    // The local API only exists on desktop; a phone must not carry the flag.
-    #[cfg(desktop)]
-    {
-        settings_failed |= state
-            .settings
-            .set_paseo_bridge_enabled(settings.paseo_bridge_enabled)
-            .is_err();
-    }
     if settings_failed {
         summary.warn(
             "Pairing import: some settings could not be saved.",

@@ -5,7 +5,6 @@
 //! window still opens, and the frontend shows what went wrong with a Retry
 //! button. The `retry_startup` command runs initialization again.
 
-use crate::store::StoreError;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::path::Path;
@@ -54,25 +53,6 @@ impl StartupStatus {
     }
 }
 
-/// Chooses the local API token. When secure storage cannot provide one (for
-/// example a locked keychain or a denied access prompt), the app still starts:
-/// it uses a throwaway token for this run and reports why the local API is
-/// switched off, instead of refusing to start at all.
-pub fn bridge_token_or_fallback(
-    stored: Result<String, StoreError>,
-    fallback: impl FnOnce() -> String,
-) -> (String, Option<String>) {
-    match stored {
-        Ok(token) => (token, None),
-        Err(error) => (
-            fallback(),
-            Some(format!(
-                "The local API is off because its access token could not be read from secure storage ({error})."
-            )),
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,23 +80,5 @@ mod tests {
         assert_eq!(status.get().unwrap().message, "Broken: why");
         status.clear();
         assert!(status.get().is_none());
-    }
-
-    #[test]
-    fn storage_failure_falls_back_to_a_session_token_with_a_reason() {
-        let (token, reason) = bridge_token_or_fallback(Ok("stored-token".into()), || {
-            panic!("fallback must not be used")
-        });
-        assert_eq!(token, "stored-token");
-        assert!(reason.is_none());
-
-        let (token, reason) = bridge_token_or_fallback(
-            Err(StoreError::Credential("keychain locked".into())),
-            || "session-token".into(),
-        );
-        assert_eq!(token, "session-token");
-        let reason = reason.unwrap();
-        assert!(reason.contains("keychain locked"));
-        assert!(reason.contains("local API is off"));
     }
 }

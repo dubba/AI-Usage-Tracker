@@ -1,13 +1,11 @@
 import { useEffect, useRef } from "react";
 import { useSyncOtherWays } from "../../shared/hooks/usePreferences";
 import { DevicesIcon, SettingsIcon } from "../../shared/ui/icons";
-import type { BridgeStatus } from "../../types";
 import { SETTINGS_DESCRIPTION } from "../../shared/lib/constants";
 import { isMobileDevice } from "../../shared/lib/platform";
 import { SHORTCUTS, isMacPlatform, shortcutLabel } from "../shortcuts/shortcuts";
 import { DataSection } from "./DataSection";
 import { GeneralSection } from "./GeneralSection";
-import { LocalApiSection } from "./LocalApiSection";
 import { SettingsToggleRow } from "./SettingsToggleRow";
 import { UpdatesSection } from "./UpdatesSection";
 import { SETTINGS_JUMP_SECTIONS, type SettingsSectionId } from "./settings-sections";
@@ -16,16 +14,11 @@ import "./settings-layout.css";
 /**
  * The Settings page. The app settings and the update state it shows come from the contexts in
  * `settings-context.tsx`; the props are what only the app shell knows (the pairing dialog, links,
- * and the local API state).
+ * and the shell's own callbacks).
  */
 export function SettingsView({
   onOpenPairing,
   onOpenLink,
-  bridge,
-  bridgeBusy,
-  integrationWindowBusy,
-  onToggleBridge,
-  onViewBridgeWindow,
   onOpenUpdateNotes,
   onAllDataDeleted,
   jumpTarget,
@@ -33,11 +26,6 @@ export function SettingsView({
 }: {
   onOpenPairing?: () => void;
   onOpenLink: (url: string) => void;
-  bridge: BridgeStatus | null;
-  bridgeBusy: boolean;
-  integrationWindowBusy: boolean;
-  onToggleBridge: (enabled: boolean) => void;
-  onViewBridgeWindow: () => void;
   onOpenUpdateNotes?: () => void;
   onAllDataDeleted: () => void;
   jumpTarget?: { section: SettingsSectionId; seq: number } | null;
@@ -171,26 +159,12 @@ export function SettingsView({
           <SettingsToggleRow checked={otherWays} labelledBy="setting-sync-other-ways-label" onChange={setOtherWays}>
             <div>
               <strong id="setting-sync-other-ways-label">Legacy Features</strong>
-              <small>
-                {isMobileDevice()
-                  ? "Show a 6-digit code for older app versions and QR codes in Sync Devices."
-                  : "Show Paseo Bridge integration, 6-digit code for older app versions, and QR codes in Sync Devices."}
-              </small>
+              <small>Show a 6-digit code for older app versions and QR codes in Sync Devices.</small>
             </div>
           </SettingsToggleRow>
         </section>
 
         <DataSection onAllDataDeleted={onAllDataDeleted} />
-
-        {otherWays ? (
-          <LocalApiSection
-            bridge={bridge}
-            bridgeBusy={bridgeBusy}
-            integrationWindowBusy={integrationWindowBusy}
-            onToggleBridge={onToggleBridge}
-            onViewBridgeWindow={onViewBridgeWindow}
-          />
-        ) : null}
 
         {!isMobileDevice() ? (
           <section className="settings-card settings-shortcuts-card" aria-labelledby="settings-section-shortcuts">

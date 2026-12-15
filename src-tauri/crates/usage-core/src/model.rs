@@ -656,42 +656,6 @@ impl LoginStatus {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct BridgeStatus {
-    pub endpoint: String,
-    pub enabled: bool,
-    pub running: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct BridgeInfo {
-    pub endpoint: String,
-    /// Masked bearer token (e.g. `abcd••••••wxyz`). The full token is never
-    /// sent over IPC by default; use the explicit `reveal_bridge_token`
-    /// command after user confirmation to obtain it once.
-    pub token: String,
-    pub token_last4: String,
-    pub enabled: bool,
-    pub running: bool,
-    pub error: Option<String>,
-}
-
-/// Masks a bridge token for IPC responses: first 4 + bullets + last 4.
-/// Short tokens are fully masked to avoid leaking length oracles beyond size.
-pub fn mask_bridge_token(token: &str) -> String {
-    if token.len() <= 8 {
-        return "•".repeat(token.len().max(4));
-    }
-    let first = &token[..4];
-    let last4 = &token[token.len() - 4..];
-    format!("{first}{}{last4}", "•".repeat(12))
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -711,7 +675,6 @@ pub struct DashboardSnapshot {
     #[cfg_attr(feature = "ts", ts(as = "Vec<AccountOut<'static>>"))]
     pub accounts: Vec<Account>,
     pub buckets: Vec<AccountBucket>,
-    pub bridge: BridgeStatus,
     /// Saved sign-ins that are still stored unencrypted (Android). The app
     /// keeps retrying; the UI warns when this stays above zero.
     pub unprotected_credentials: usize,
@@ -771,57 +734,6 @@ impl AppUpdateStatus {
             error: Some(error.into()),
         }
     }
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PublicUsageAccount {
-    pub id: String,
-    pub label: String,
-    pub provider: Provider,
-    pub email: Option<String>,
-    pub provider_account_id: Option<String>,
-    pub plan: Option<String>,
-    pub status: String,
-    pub source: Option<String>,
-    pub windows: Vec<BridgeUsageWindow>,
-    pub credits_usd: Option<f64>,
-    pub fetched_at: Option<String>,
-    pub error: Option<String>,
-}
-
-/// A usage window as the local API (`/v1/paseo-usage`) publishes it. It is its own type, apart from
-/// `UsageWindow`, so a field added to the app's model cannot reach the public API by accident.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BridgeUsageWindow {
-    pub id: String,
-    pub label: String,
-    pub used_percent: Option<f64>,
-    pub remaining_percent: Option<f64>,
-    pub resets_at: Option<String>,
-    pub window_seconds: Option<u64>,
-}
-
-impl From<&UsageWindow> for BridgeUsageWindow {
-    fn from(window: &UsageWindow) -> Self {
-        Self {
-            id: window.id.clone(),
-            label: window.label.clone(),
-            used_percent: window.used_percent,
-            remaining_percent: window.remaining_percent,
-            resets_at: window.resets_at.clone(),
-            window_seconds: window.window_seconds,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PublicUsageResponse {
-    pub schema_version: u32,
-    pub generated_at: String,
-    pub accounts: Vec<PublicUsageAccount>,
 }
 
 #[derive(Clone, Debug)]

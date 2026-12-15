@@ -13,13 +13,12 @@ The order below **is the cascade**. Later files override earlier ones, so do not
 | 3 | `features/startup/startup-gate.css` | `features/startup/StartupGate.tsx` | Startup/retry screen |
 | 4 | `styles/base.css` | `app/main.tsx` | Reset, app shell grid, base buttons |
 | 5 | `styles/shell-patches.css` | `app/main.tsx` | Eleven earlier patch files concatenated in their original order (see the banners inside) |
-| 6 | `styles/api-integration.css` | `app/main.tsx` | The separate API integration window |
-| 7 | `styles/obsidian-dashboard.css` | `app/main.tsx` | The main stylesheet. Most visible styling lives here |
-| 8 | `styles/ui-refinements.css` | `app/main.tsx` | Tooltips, toasts, error banners, sync status, ordering controls |
-| 9 | `styles/dashboard-reorder.css` | `app/main.tsx` | Drag-to-reorder visuals |
-| 10 | `styles/modal-close.css` | `app/main.tsx` | The close button and removal-confirm button |
-| 11 | `styles/account-card-responsive.css` | `app/main.tsx` | Account card layout at every width |
-| 12 | `styles/sidebar-list.css` | `app/main.tsx` | The sidebar list: flat rows, two labeled meters, Accounts and Groups headers. Overrides the older `.provider-summary-row` rules by repeating the class; must not depend on ancestors, because a drag clones the row onto `body` |
+| 6 | `styles/obsidian-dashboard.css` | `app/main.tsx` | The main stylesheet. Most visible styling lives here |
+| 7 | `styles/ui-refinements.css` | `app/main.tsx` | Tooltips, toasts, error banners, sync status, ordering controls |
+| 8 | `styles/dashboard-reorder.css` | `app/main.tsx` | Drag-to-reorder visuals |
+| 9 | `styles/modal-close.css` | `app/main.tsx` | The close button and removal-confirm button |
+| 10 | `styles/account-card-responsive.css` | `app/main.tsx` | Account card layout at every width |
+| 11 | `styles/sidebar-list.css` | `app/main.tsx` | The sidebar list: flat rows, two labeled meters, Accounts and Groups headers. Overrides the older `.provider-summary-row` rules by repeating the class; must not depend on ancestors, because a drag clones the row onto `body` |
 
 `app/App.tsx` pulls in `pairing.css` while `app/main.tsx` is still resolving its imports, which is why it sits before `base.css`. Check the real order in the browser (`document.querySelectorAll('style[data-vite-dev-id]')` in `npm run dev`) after changing any import.
 
@@ -53,7 +52,7 @@ Width breakpoints belong to individual components, so they are not collapsed int
 | 860 / 861 | The main mobile/desktop split (sidebar overlay, card actions, mobile menu). The JS constant `MOBILE_OVERLAY_QUERY` must stay `(max-width: 860px)` |
 | 1180 | The empty-account provider grid drops to two columns. The Usage page's empty message adds the offset the Dashboard status bar takes when it wraps. |
 | 768 | The Link Devices dialog becomes a full-screen sheet |
-| 760, 720 | Stacked rows in the remove-account confirmation and the API window |
+| 760 | Stacked rows in the remove-account confirmation |
 | 640, 600 | Release-notes dialog and alert toasts fill the width; summary grid spacing |
 | 480, 400, 360 | Small-phone tweaks (card text, camera button and tooltip, security note) |
 
@@ -94,7 +93,7 @@ About two thirds of the old `!important` flags were removed because nothing reli
 
 ## Checking a CSS change
 
-Static screenshots miss most regressions here. A change is only safe once computed styles are compared against the old CSS across the app's views, at widths either side of every breakpoint (360, 400, 480, 600, 640, 720, 760, 768, 860, 1180), and with `:hover`, `:focus-visible` and `:active` applied. Note that below 768px the browser pane emulates a touch device, which also exercises the `(pointer: coarse)` rules.
+Static screenshots miss most regressions here. A change is only safe once computed styles are compared against the old CSS across the app's views, at widths either side of every breakpoint (360, 400, 480, 600, 640, 760, 768, 860, 1180), and with `:hover`, `:focus-visible` and `:active` applied. Note that below 768px the browser pane emulates a touch device, which also exercises the `(pointer: coarse)` rules.
 
 `scripts/css-check/` holds the tool for that comparison. It loads the real app with fake accounts in headless Chrome and records the computed styles of every element at 12 widths, in both themes, on the Dashboard, Usage and Settings pages, with hover, focus and pressed states forced and a card menu open.
 

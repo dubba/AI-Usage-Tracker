@@ -94,7 +94,7 @@ mod tests {
         let mark = backend
             .find("exclude_app_data_from_backup(&data_dir)")
             .expect("build_state marks the folders on iOS");
-        assert!(mark < backend.find("load_or_create_bridge_token()").unwrap());
+        assert!(mark < backend.find("AppState::new(data_dir.clone())").unwrap());
         let source = include_str!("ios_backup.rs");
         assert!(source.contains("NSURLIsExcludedFromBackupKey)"));
         assert!(source.contains("NSNumber::new_bool(true)"));

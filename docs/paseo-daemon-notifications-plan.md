@@ -6,4 +6,4 @@ Usage-limit alerts ship through the app's own notifier. Agent-lifecycle events f
 
 Shipped notification surfaces are listed in [notifications-and-paseo-daemon-integration.md](notifications-and-paseo-daemon-integration.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
 
-Do not implement a daemon client from the old plan. The local API path `GET /v1/paseo-usage` and the LAN bridge token are not that client.
+Do not implement a daemon client from the old plan. The removed Paseo Bridge (`GET /v1/paseo-usage`) was not that client.

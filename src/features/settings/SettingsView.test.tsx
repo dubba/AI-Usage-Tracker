@@ -2,7 +2,7 @@
 import { act, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { click, mount, type Mounted } from "../../test-utils/react";
-import type { AppSettings, AppUpdateStatus, BridgeStatus } from "../../types";
+import type { AppSettings, AppUpdateStatus } from "../../types";
 import { setNarrowWindow } from "../../test-utils/media";
 import { getBottomNavLabels, setBottomNavLabels } from "../../shared/lib/bottom-nav-labels";
 import { DEFAULT_ACCENT_COLOR, getAccentColor, hexToHsv, setAccentColor } from "../../shared/lib/accent-color";
@@ -58,11 +58,6 @@ function view(
       <AppUpdateContext.Provider value={update}>
         <SettingsView
           onOpenLink={vi.fn()}
-          bridge={null}
-          bridgeBusy={false}
-          integrationWindowBusy={false}
-          onToggleBridge={vi.fn()}
-          onViewBridgeWindow={vi.fn()}
           onAllDataDeleted={vi.fn()}
           {...props}
         />
@@ -118,7 +113,6 @@ describe("SettingsView accessibility", () => {
         "setting-auto-update-label",
         "setting-beta-label",
         "setting-sync-other-ways-label",
-        "setting-bridge-label",
       ]) {
         expect(document.getElementById(id), id).not.toBeNull();
         expect(toggleLabelled(id), id).not.toBeNull();
@@ -140,7 +134,7 @@ describe("SettingsView accessibility", () => {
 
   it("needs its contexts", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(() => mount(<SettingsView onOpenLink={vi.fn()} bridge={null} bridgeBusy={false} integrationWindowBusy={false} onToggleBridge={vi.fn()} onViewBridgeWindow={vi.fn()} onAllDataDeleted={vi.fn()} />)).toThrow(
+    expect(() => mount(<SettingsView onOpenLink={vi.fn()} onAllDataDeleted={vi.fn()} />)).toThrow(
       /AppSettingsContext/,
     );
     error.mockRestore();
@@ -296,18 +290,16 @@ describe("General", () => {
     }
   });
 
-  it("hides legacy features (sync options and Paseo Bridge) by default, with a Legacy Features switch under Devices to show them", () => {
+  it("hides legacy sync options by default, with a Legacy Features switch under Devices to show them", () => {
     try {
       setSyncOtherWays("off");
       app = mount(view());
       const devicesCard = document.getElementById("settings-section-devices")?.closest(".settings-card");
       expect(devicesCard).not.toBeNull();
       expect(document.getElementById("settings-section-sync-options")).toBeNull();
-      expect(document.getElementById("settings-section-integrations")).toBeNull();
-      expect(document.getElementById("setting-bridge-label")).toBeNull();
       expect(document.getElementById("setting-sync-other-ways-label")?.textContent).toBe("Legacy Features");
       expect(devicesCard?.textContent).toContain(
-        "Show Paseo Bridge integration, 6-digit code for older app versions, and QR codes in Sync Devices.",
+        "Show a 6-digit code for older app versions and QR codes in Sync Devices.",
       );
       const toggle = toggleLabelled("setting-sync-other-ways-label");
       expect(devicesCard?.contains(toggle)).toBe(true);
@@ -315,8 +307,9 @@ describe("General", () => {
       click(toggle);
       expect(getSyncOtherWays()).toBe("on");
       expect(toggleLabelled("setting-sync-other-ways-label").getAttribute("aria-checked")).toBe("true");
-      expect(document.getElementById("settings-section-integrations")).not.toBeNull();
-      expect(document.getElementById("setting-bridge-label")).not.toBeNull();
+      // The Paseo Bridge was removed: Legacy Features no longer brings back an Integrations section.
+      expect(document.getElementById("settings-section-integrations")).toBeNull();
+      expect(document.body.textContent).not.toContain("Paseo");
     } finally {
       setSyncOtherWays("off");
     }
@@ -477,43 +470,6 @@ describe("Devices and the local API", () => {
     expect(onOpenPairing).toHaveBeenCalledTimes(1);
   });
 
-  it("hides Paseo Bridge when Legacy Features is off, and shows the switch, window, and error when turned on", () => {
-    const bridge = { enabled: true, error: "Port busy" } as BridgeStatus;
-    const onToggleBridge = vi.fn();
-    const onViewBridgeWindow = vi.fn();
-    try {
-      setSyncOtherWays("off");
-      app = mount(view({ props: { bridge, onToggleBridge, onViewBridgeWindow } }));
-      expect(document.getElementById("settings-section-integrations")).toBeNull();
-      expect(document.getElementById("setting-bridge-label")).toBeNull();
-
-      click(toggleLabelled("setting-sync-other-ways-label"));
-      const toggle = toggleLabelled("setting-bridge-label");
-      expect(toggle.getAttribute("aria-checked")).toBe("true");
-      click(toggle);
-      expect(onToggleBridge).toHaveBeenCalledWith(false);
-      click(document.getElementById("setting-bridge-label")!);
-      expect(onToggleBridge).toHaveBeenCalledTimes(2);
-      click(button("View integration window (opens in a new window)"));
-      expect(onViewBridgeWindow).toHaveBeenCalledTimes(1);
-      expect(document.querySelector(".api-integration-error")?.getAttribute("role")).toBe("alert");
-      expect(document.querySelector(".api-integration-error")?.textContent).toBe("Port busy");
-    } finally {
-      setSyncOtherWays("off");
-    }
-  });
-
-  it("disables the bridge controls while they work", () => {
-    setSyncOtherWays("on");
-    try {
-      app = mount(view({ props: { bridge: { enabled: false } as BridgeStatus, bridgeBusy: true, integrationWindowBusy: true } }));
-      expect(toggleLabelled("setting-bridge-label").disabled).toBe(true);
-      expect(button("View integration window (opens in a new window)").disabled).toBe(true);
-    } finally {
-      setSyncOtherWays("off");
-    }
-  });
-
   it("hides the sidebar filter button on Settings because Settings is global", () => {
     setNarrowWindow(true);
     app = mount(view());
@@ -540,7 +496,7 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
     try {
       app.rerender(view());
       const headings = [...document.querySelectorAll("h2.settings-card-heading")].map((el) => el.textContent?.trim());
-      expect(headings).toEqual(["General", "Updates", "Devices", "Data & Diagnostics", "Integrations", "Keyboard Shortcuts"]);
+      expect(headings).toEqual(["General", "Updates", "Devices", "Data & Diagnostics", "Keyboard Shortcuts"]);
     } finally {
       setSyncOtherWays("off");
     }
@@ -559,9 +515,9 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
       const scrollToSpy = vi.fn();
       scroller.scrollTo = scrollToSpy;
 
-      app.rerender(view({ props: { jumpTarget: { section: "integrations", seq: 1 }, onActiveSectionChange } }));
+      app.rerender(view({ props: { jumpTarget: { section: "data", seq: 1 }, onActiveSectionChange } }));
       expect(scrollToSpy).toHaveBeenCalledTimes(1);
-      expect(onActiveSectionChange).toHaveBeenCalledWith("integrations");
+      expect(onActiveSectionChange).toHaveBeenCalledWith("data");
 
       app.rerender(view({ props: { jumpTarget: { section: "shortcuts", seq: 2 }, onActiveSectionChange } }));
       expect(scrollToSpy).toHaveBeenCalledTimes(2);
@@ -572,7 +528,7 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
     }
   });
 
-  it("tracks Data & Diagnostics and Integrations during scroll instead of skipping from Devices to Keyboard Shortcuts", () => {
+  it("tracks Data & Diagnostics during scroll instead of skipping from Devices to Keyboard Shortcuts", () => {
     setSyncOtherWays("on");
     const onActiveSectionChange = vi.fn();
     try {
@@ -596,7 +552,6 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
         "settings-section-updates": 270,
         "settings-section-devices": 620,
         "settings-section-data": 740,
-        "settings-section-integrations": 990,
         "settings-section-shortcuts": 1170,
       };
       for (const [id, contentTop] of Object.entries(tops)) {
@@ -616,10 +571,8 @@ describe("SettingsView section layout and jump navigation (L3)", () => {
       expect(activeAt(100)).toBe("updates");
       expect(activeAt(240)).toBe("devices");
       expect(activeAt(300)).toBe("data");
-      expect(activeAt(400)).toBe("integrations");
       expect(activeAt(550)).toBe("shortcuts");
-      // Scrolling back up hits Integrations and Data & Diagnostics before Devices
-      expect(activeAt(400)).toBe("integrations");
+      // Scrolling back up hits Data & Diagnostics before Devices
       expect(activeAt(300)).toBe("data");
       expect(activeAt(240)).toBe("devices");
     } finally {

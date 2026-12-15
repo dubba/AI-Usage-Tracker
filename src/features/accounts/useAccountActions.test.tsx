@@ -7,15 +7,13 @@ const api = vi.hoisted(() => ({
   refreshAll: vi.fn(),
   renameAccount: vi.fn(),
   removeAccount: vi.fn(),
-  setApiIntegrationEnabled: vi.fn(),
-  openApiIntegrationWindow: vi.fn(),
   useLimitReset: vi.fn(),
 }));
 vi.mock("../../shared/lib/api", () => ({ bridgeApi: api }));
 
-import { mount, settle, type Mounted } from "../../test-utils/react";
+import { mount, type Mounted } from "../../test-utils/react";
 import { createBusyTracker, REFRESH_ALL_KEY } from "../../shared/lib/busy";
-import type { Account, BridgeStatus, DashboardSnapshot } from "../../types";
+import type { Account } from "../../types";
 import { useAccountActions } from "./useAccountActions";
 import { makeAccount as baseAccount } from "../../test-utils/accounts";
 
@@ -32,7 +30,6 @@ function deferred<T>() {
 }
 
 const load = vi.fn();
-const setSnapshot = vi.fn();
 const reportError = vi.fn();
 const clearError = vi.fn();
 let busyLog: string[][];
@@ -44,7 +41,7 @@ function capture(value: ReturnType<typeof useAccountActions>) {
 }
 
 function Harness() {
-  capture(useAccountActions({ load, setSnapshot, busy, reportError, clearError }));
+  capture(useAccountActions({ load, busy, reportError, clearError }));
   return null;
 }
 
@@ -53,7 +50,6 @@ let mounted: Mounted | null = null;
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset().mockResolvedValue(undefined);
   load.mockReset().mockResolvedValue(null);
-  setSnapshot.mockReset();
   reportError.mockReset();
   clearError.mockReset();
   busyLog = [];
@@ -243,51 +239,5 @@ describe("remove", () => {
     // Copy Diagnostics gets the context without the account's name (L-83).
     expect(reportError.mock.calls[0][3]).not.toContain("Work");
     expect(busy.has("remove:a1")).toBe(false);
-  });
-});
-
-describe("API integration", () => {
-  const status = { enabled: true } as unknown as BridgeStatus;
-
-  it("stores the new bridge status in the snapshot", async () => {
-    api.setApiIntegrationEnabled.mockResolvedValue(status);
-    await act(async () => {
-      await actions.setApiIntegrationEnabled(true);
-    });
-    expect(api.setApiIntegrationEnabled).toHaveBeenCalledWith(true);
-    expect(clearError).toHaveBeenCalledWith("bridge");
-    const update = setSnapshot.mock.calls[0][0] as (current: DashboardSnapshot | null) => DashboardSnapshot | null;
-    expect(update(null)).toBeNull();
-    const current = { accounts: [], buckets: [], bridge: { enabled: false }, unprotectedCredentials: 0 } as unknown as DashboardSnapshot;
-    expect(update(current)).toEqual({ ...current, bridge: status });
-    expect(busy.has("toggle-api-integration")).toBe(false);
-  });
-
-  it("reports a failed toggle without touching the snapshot", async () => {
-    const cause = new Error("port in use");
-    api.setApiIntegrationEnabled.mockRejectedValue(cause);
-    await act(async () => {
-      await actions.setApiIntegrationEnabled(true);
-    });
-    expect(reportError).toHaveBeenCalledWith("bridge", cause, "Couldn't change the API integration");
-    expect(setSnapshot).not.toHaveBeenCalled();
-    expect(busy.has("toggle-api-integration")).toBe(false);
-  });
-
-  it("opens the window, and reports a failure to do so", async () => {
-    await act(async () => {
-      await actions.openApiIntegrationWindow();
-    });
-    expect(api.openApiIntegrationWindow).toHaveBeenCalledTimes(1);
-    expect(clearError).toHaveBeenCalledWith("bridge");
-
-    const cause = new Error("no window");
-    api.openApiIntegrationWindow.mockRejectedValue(cause);
-    await act(async () => {
-      await actions.openApiIntegrationWindow();
-    });
-    await settle();
-    expect(reportError).toHaveBeenCalledWith("bridge", cause, "Couldn't open the API integration window");
-    expect(busy.has("open-api-integration")).toBe(false);
   });
 });

@@ -42,8 +42,7 @@ use self::chunking::{
 #[cfg(all(not(target_os = "android"), not(debug_assertions)))]
 use self::keyring_store::{
     account_credential_entry, account_credential_user, credential_chunk_user, credential_entry,
-    credential_entry_for, delete_credential, delete_legacy_credential, BRIDGE_TOKEN_USER,
-    LEGACY_CREDENTIAL_SERVICE,
+    credential_entry_for, delete_credential, BRIDGE_TOKEN_USER, LEGACY_CREDENTIAL_SERVICE,
 };
 use crate::model::ProviderSecret;
 #[cfg(any(target_os = "android", debug_assertions))]
@@ -53,7 +52,6 @@ use crate::store::credential_file::{platform_cipher, read_credential_file, write
 #[cfg(any(target_os = "android", debug_assertions))]
 use crate::store::DATA_DIRS;
 use crate::store::{check_account_id, is_valid_account_id, StoreError};
-use rand::{distributions::Alphanumeric, Rng};
 #[cfg(any(target_os = "android", debug_assertions))]
 use std::{fs, path::PathBuf};
 
@@ -325,79 +323,37 @@ pub fn delete_secret(account_id: &str) -> Result<(), StoreError> {
     res
 }
 
+/// Where debug builds and Android kept the removed Paseo Bridge's access token.
 #[cfg(any(target_os = "android", debug_assertions))]
-pub fn load_or_create_bridge_token() -> Result<String, StoreError> {
-    if let Some(path) = find_credential_file("bridge-token.txt") {
-        // An unreadable token (for example a sealed file whose key is gone)
-        // falls through to a fresh one.
-        if let Ok(bytes) = read_credential_file(platform_cipher(), &path) {
-            let trimmed = String::from_utf8_lossy(&bytes).trim().to_string();
-            if trimmed.len() >= 32 {
-                return Ok(trimmed);
-            }
+const BRIDGE_TOKEN_FILE: &str = "bridge-token.txt";
+
+/// The Paseo Bridge (local API) was removed. Deletes the access token an older version saved
+/// for it, in every data folder the app knows. Run on every launch; a missing file is fine.
+#[cfg(any(target_os = "android", debug_assertions))]
+pub fn forget_bridge_token() {
+    let dirs = DATA_DIRS.read().clone();
+    for base in dirs {
+        let path = base.join("credentials").join(BRIDGE_TOKEN_FILE);
+        match fs::remove_file(&path) {
+            Ok(()) => crate::diagnostics::info("Deleted the removed Paseo Bridge's saved token"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => crate::diagnostics::warn(&format!(
+                "Could not delete the removed Paseo Bridge's saved token: {error}"
+            )),
         }
     }
-    let dir = current_credentials_dir()?;
-    let path = dir.join("bridge-token.txt");
-    let token = generate_bridge_token();
-    write_credential_file(platform_cipher(), &path, token.as_bytes())
-        .map_err(StoreError::Credential)?;
-    Ok(token)
 }
 
+/// The Paseo Bridge (local API) was removed. Deletes the access token an older version saved
+/// for it in the Keychain or Credential Manager, under both service names. Run on every launch;
+/// a missing entry is fine.
 #[cfg(all(not(target_os = "android"), not(debug_assertions)))]
-pub fn load_or_create_bridge_token() -> Result<String, StoreError> {
-    let entry = credential_entry(BRIDGE_TOKEN_USER)?;
-    match entry.get_password() {
-        Ok(value) if value.len() >= 32 => Ok(value),
-        Ok(_) | Err(keyring::Error::NoEntry) => {
-            if let Ok(value) =
-                credential_entry_for(LEGACY_CREDENTIAL_SERVICE, BRIDGE_TOKEN_USER)?.get_password()
-            {
-                if value.len() >= 32 {
-                    entry
-                        .set_password(&value)
-                        .map_err(|error| StoreError::Credential(error.to_string()))?;
-                    let _ = delete_legacy_credential(BRIDGE_TOKEN_USER);
-                    return Ok(value);
-                }
-            }
-            let token = generate_bridge_token();
-            entry
-                .set_password(&token)
-                .map_err(|error| StoreError::Credential(error.to_string()))?;
-            Ok(token)
-        }
-        Err(error) => Err(StoreError::Credential(error.to_string())),
+pub fn forget_bridge_token() {
+    if let Err(error) = delete_credential(BRIDGE_TOKEN_USER) {
+        crate::diagnostics::warn(&format!(
+            "Could not delete the removed Paseo Bridge's saved token: {error}"
+        ));
     }
-}
-
-#[cfg(any(target_os = "android", debug_assertions))]
-pub fn rotate_bridge_token() -> Result<String, StoreError> {
-    let dir = current_credentials_dir()?;
-    let path = dir.join("bridge-token.txt");
-    let token = generate_bridge_token();
-    write_credential_file(platform_cipher(), &path, token.as_bytes())
-        .map_err(StoreError::Credential)?;
-    Ok(token)
-}
-
-#[cfg(all(not(target_os = "android"), not(debug_assertions)))]
-pub fn rotate_bridge_token() -> Result<String, StoreError> {
-    let token = generate_bridge_token();
-    let entry = credential_entry(BRIDGE_TOKEN_USER)?;
-    entry
-        .set_password(&token)
-        .map_err(|error| StoreError::Credential(error.to_string()))?;
-    Ok(token)
-}
-
-pub(crate) fn generate_bridge_token() -> String {
-    rand::thread_rng()
-        .sample_iter(&Alphanumeric)
-        .take(64)
-        .map(char::from)
-        .collect()
 }
 
 /// Seals any plaintext credential files left by earlier versions (Android).

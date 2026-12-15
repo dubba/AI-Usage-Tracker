@@ -233,12 +233,12 @@ mod tests {
         assert!(production.contains("credential.Persist != CRED_PERSIST_ENTERPRISE"));
         // Only the app's own credentials are converted.
         assert!(production.contains("is_app_credential_target(&target, &SERVICES)"));
-        // The builder is installed and old credentials converted before the bridge token, the
-        // first credential the app touches, is read.
+        // The builder is installed and old credentials converted before the app touches any
+        // credential (the first is deleting the old Paseo Bridge token).
         let backend = include_str!("../../backend.rs");
         let install = backend.find("use_local_machine_credentials()").unwrap();
         let convert = backend.find("make_roaming_credentials_local()").unwrap();
-        let first_read = backend.find("load_or_create_bridge_token()").unwrap();
+        let first_read = backend.find("forget_bridge_token()").unwrap();
         assert!(install < convert && convert < first_read);
     }
 }

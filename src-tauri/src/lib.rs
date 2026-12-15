@@ -4,7 +4,6 @@ mod auth;
 mod backend;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod background_refresh;
-mod bridge_api;
 mod commands;
 mod confirm;
 mod diagnostics;
@@ -115,7 +114,6 @@ pub fn run() {
             commands::system::get_diagnostics,
             commands::system::retry_startup,
             commands::accounts::get_dashboard_snapshot,
-            commands::bridge::get_bridge_info,
             commands::auth::start_login,
             commands::auth::probe_google_ai_studio_key,
             commands::auth::add_google_ai_studio_account,
@@ -140,8 +138,6 @@ pub fn run() {
             commands::settings::delete_all_local_data,
             commands::history::get_weekly_activity,
             commands::history::clear_activity_history,
-            commands::bridge::set_api_integration_enabled,
-            commands::bridge::open_api_integration_window,
             commands::accounts::reorder_accounts,
             commands::alerts::get_account_alerts,
             commands::alerts::save_account_alerts,
@@ -150,9 +146,6 @@ pub fn run() {
             commands::accounts::remove_unprotected_accounts,
             commands::buckets::save_account_bucket,
             commands::buckets::delete_account_bucket,
-            commands::bridge::regenerate_bridge_token,
-            commands::bridge::reveal_bridge_token,
-            commands::bridge::forget_copied_bridge_token,
             updater::check_for_app_update,
             updater::install_app_update,
             updater::get_pending_update_notice,
@@ -202,12 +195,6 @@ pub fn run() {
                 } => true,
                 _ => false,
             };
-            // Quitting with Cmd+Q or from the system menu: the tray's Quit and closing the
-            // window have their own hooks.
-            #[cfg(desktop)]
-            if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
-                commands::bridge::remember_api_integration_window_size(app_handle);
-            }
             if should_check_refresh {
                 if let Some(state) = app_handle.try_state::<Arc<AppState>>() {
                     state.request_refresh_check();
@@ -301,7 +288,7 @@ mod tests {
             "build.rs APP_COMMANDS must match generate_handler!"
         );
 
-        // Main window: every command. API window: only bridge token handling.
+        // The main window is the only window, and it may call every command.
         let permissions = |json: &str| -> BTreeSet<String> {
             let value: serde_json::Value = serde_json::from_str(json).unwrap();
             value["permissions"]
@@ -356,25 +343,6 @@ mod tests {
             handlers.iter().map(|command| allow(command)).collect(),
             "the main window must be allowed exactly the registered commands"
         );
-        let api_permissions = permissions(include_str!("../capabilities/api-integration.json"));
-        let api_commands: BTreeSet<_> = api_permissions
-            .iter()
-            .filter(|permission| permission.starts_with("allow-"))
-            .cloned()
-            .collect();
-        assert_eq!(
-            api_commands,
-            [
-                "get_bridge_info",
-                "reveal_bridge_token",
-                "regenerate_bridge_token",
-                "forget_copied_bridge_token"
-            ]
-            .iter()
-            .map(|command| allow(command))
-            .collect::<BTreeSet<_>>()
-        );
-
         // Every `invoke("command")` in the frontend is registered.
         fn frontend_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -532,31 +500,17 @@ mod tests {
             "registered commands that no frontend code calls: {uncalled:?}"
         );
 
-        // The Paseo Bridge window may only call what its capability allows.
-        let bridge_window =
-            include_str!("../../src/features/api-integration/ApiIntegrationWindow.tsx");
-        // Raw invoke() calls would bypass the method check below.
+        // The Paseo Bridge (local API) was removed: its window, capability and commands must not
+        // come back, and every launch deletes the token older versions saved for it.
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(!manifest.join("capabilities/api-integration.json").exists());
+        assert!(!manifest.join("src/bridge_api.rs").exists());
         assert!(
-            !bridge_window.contains("invoke"),
-            "the Paseo Bridge window must call commands through bridgeApi so this test can check them"
+            handlers
+                .iter()
+                .all(|command| !command.contains("bridge") && !command.contains("api_integration")),
+            "a Paseo Bridge command is registered again: {handlers:?}"
         );
-        let allowed_methods = [
-            "bridgeInfo",
-            "revealBridgeToken",
-            "regenerateToken",
-            "forgetCopiedBridgeToken",
-        ];
-        let mut rest = bridge_window;
-        while let Some(index) = rest.find("bridgeApi.") {
-            rest = &rest[index + "bridgeApi.".len()..];
-            let method: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric())
-                .collect();
-            assert!(
-                allowed_methods.contains(&method.as_str()),
-                "the Paseo Bridge window calls bridgeApi.{method}, which its capability does not allow"
-            );
-        }
+        assert!(include_str!("backend.rs").contains("crate::store::forget_bridge_token();"));
     }
 }

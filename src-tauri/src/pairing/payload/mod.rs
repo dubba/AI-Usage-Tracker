@@ -33,6 +33,10 @@ pub struct AppSettingsSyncPayload {
     #[serde(default)]
     pub include_beta_updates: bool,
     pub autostart_enabled: bool,
+    /// The removed Paseo Bridge's switch. Always sent as `false`, because versions before the
+    /// removal read it without a default and would refuse a payload without it; ignored when
+    /// received (docs/DATA_COMPATIBILITY.md, rule 3).
+    #[serde(default)]
     pub paseo_bridge_enabled: bool,
 }
 

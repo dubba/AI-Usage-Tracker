@@ -647,7 +647,7 @@ mod tests {
     #[test]
     fn default_grok_label_handles_empty_and_numbered_accounts() {
         let temp = tempfile::tempdir().unwrap();
-        let state = AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap();
+        let state = AppState::new(temp.path().to_path_buf()).unwrap();
         assert_eq!(
             default_grok_label(&state, Some("user@example.com")),
             "user@example.com"

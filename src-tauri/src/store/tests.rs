@@ -755,3 +755,19 @@ fn an_account_whose_details_echo_its_credential_is_not_saved() {
     assert_eq!(store.list().len(), 1);
     forget_secret(id);
 }
+
+#[test]
+fn the_removed_paseo_bridge_token_file_is_deleted_and_nothing_else() {
+    let dir = tempdir().unwrap();
+    set_data_dir(dir.path().to_path_buf());
+    let credentials = dir.path().join("credentials");
+    std::fs::create_dir_all(&credentials).unwrap();
+    std::fs::write(credentials.join("bridge-token.txt"), "t".repeat(64)).unwrap();
+    std::fs::write(credentials.join("an-account.json"), "{}").unwrap();
+    forget_bridge_token();
+    assert!(!credentials.join("bridge-token.txt").exists());
+    assert!(credentials.join("an-account.json").exists());
+    // Every later launch finds nothing to delete, which is fine.
+    forget_bridge_token();
+    assert!(credentials.join("an-account.json").exists());
+}

@@ -156,8 +156,7 @@ async fn preauth_frame_cap_rejects_oversized_frames() {
 #[tokio::test]
 async fn test_export_and_import_payload() {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok1".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
 
     // Populate sender state with an account and bucket
     let account = Account {
@@ -197,8 +196,7 @@ async fn test_export_and_import_payload() {
 
     // Import into fresh receiver state
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok2".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
 
     let summary = import_sync_payload(&state_receiver, &export_bytes, true)
         .await
@@ -230,8 +228,7 @@ async fn test_export_and_import_payload() {
 #[tokio::test]
 async fn import_replaces_unsafe_peer_account_ids_with_local_ids() {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok1".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     let account = Account {
         id: "acc-evil".into(),
         label: "Peer Account".into(),
@@ -265,8 +262,7 @@ async fn import_replaces_unsafe_peer_account_ids_with_local_ids() {
     let tampered = serde_json::to_vec(&payload).unwrap();
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok2".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
     let summary = import_sync_payload(&state_receiver, &tampered, true)
         .await
         .unwrap();
@@ -291,8 +287,7 @@ async fn import_replaces_unsafe_peer_account_ids_with_local_ids() {
 #[tokio::test]
 async fn import_rewrites_legacy_labels_and_errors_from_an_older_sender() {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok1".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     let account = Account {
         id: "acc-old".into(),
         label: "Anthropic Claude 2".into(),
@@ -317,8 +312,7 @@ async fn import_rewrites_legacy_labels_and_errors_from_an_older_sender() {
     let export_bytes = create_export_payload(&state_sender).unwrap();
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok2".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
     import_sync_payload(&state_receiver, &export_bytes, true)
         .await
         .unwrap();
@@ -335,8 +329,7 @@ async fn import_bounds_peer_supplied_fields() {
     use crate::limits::{MAX_BUCKETS, MAX_EMAIL_CHARS, MAX_LABEL_CHARS};
 
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok1".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     let account = Account {
         id: "acc-big".into(),
         label: "Peer".into(),
@@ -382,8 +375,7 @@ async fn import_bounds_peer_supplied_fields() {
     });
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok2".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
     let summary = import_sync_payload(
         &state_receiver,
         &serde_json::to_vec(&payload).unwrap(),
@@ -500,8 +492,7 @@ fn ui_state_clamp_bounds_lists_pages_and_text() {
 #[tokio::test]
 async fn test_settings_transfer_includes_beta_flag() {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-beta-s".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     state_sender
         .settings
         .set_account_refresh_minutes(30)
@@ -526,8 +517,7 @@ async fn test_settings_transfer_includes_beta_flag() {
     assert_eq!(settings.account_refresh_minutes, 30);
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-beta-r".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
     assert!(!state_receiver.settings.get().include_beta_updates);
     import_sync_payload(&state_receiver, &export_bytes, true)
         .await
@@ -548,6 +538,24 @@ fn old_settings_payload_without_beta_flag_still_parses() {
     });
     let parsed: super::payload::AppSettingsSyncPayload = serde_json::from_value(raw).unwrap();
     assert!(!parsed.include_beta_updates);
+}
+
+#[test]
+fn the_removed_paseo_bridge_flag_is_still_sent_off_for_older_peers() {
+    // Versions before the removal read `paseo_bridge_enabled` without a default, so it must
+    // stay in every payload; it is always false and a received value is ignored.
+    let raw = serde_json::json!({
+        "account_refresh_minutes": 15,
+        "automatic_updates_enabled": true,
+        "autostart_enabled": false
+    });
+    let parsed: super::payload::AppSettingsSyncPayload = serde_json::from_value(raw).unwrap();
+    assert_eq!(
+        serde_json::to_value(&parsed).unwrap()["paseo_bridge_enabled"],
+        serde_json::json!(false)
+    );
+    assert!(include_str!("payload/export.rs").contains("paseo_bridge_enabled: false,"));
+    assert!(!include_str!("payload/import.rs").contains("paseo_bridge_enabled"));
 }
 
 fn antigravity_account(id: &str, label: &str, email: &str, project_id: Option<&str>) -> Account {
@@ -580,8 +588,7 @@ fn antigravity_secret(tag: &str) -> ProviderSecret {
 #[tokio::test]
 async fn test_import_keeps_accounts_sharing_project_id() {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-as".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
 
     for (id, email) in [
         ("sender-ag-1", "alice@example.com"),
@@ -609,8 +616,7 @@ async fn test_import_keeps_accounts_sharing_project_id() {
     let export_bytes = create_export_payload(&state_sender).unwrap();
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-ar".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
 
     let summary = import_sync_payload(&state_receiver, &export_bytes, true)
         .await
@@ -639,8 +645,7 @@ async fn test_import_keeps_accounts_sharing_project_id() {
 #[tokio::test]
 async fn test_import_keeps_distinct_antigravity_accounts() {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-bs".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
 
     for (id, email, project) in [
         ("sender-bg-1", "alice@example.com", Some("proj-a")),
@@ -657,8 +662,7 @@ async fn test_import_keeps_distinct_antigravity_accounts() {
     }
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-br".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
 
     let export_bytes = create_export_payload(&state_sender).unwrap();
     let summary = import_sync_payload(&state_receiver, &export_bytes, true)
@@ -673,8 +677,7 @@ async fn test_import_keeps_distinct_antigravity_accounts() {
 #[tokio::test]
 async fn test_import_collapses_accounts_with_duplicate_email() {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-cs".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
 
     let mut first = antigravity_account("sender-ce-1", "Main", "User@Example.com", None);
     let mut second = antigravity_account("sender-ce-2", "Re-added", "user@example.com", None);
@@ -690,8 +693,7 @@ async fn test_import_collapses_accounts_with_duplicate_email() {
         .unwrap();
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-cr".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
 
     let export_bytes = create_export_payload(&state_sender).unwrap();
     let summary = import_sync_payload(&state_receiver, &export_bytes, true)
@@ -708,7 +710,7 @@ async fn test_import_collapses_accounts_with_duplicate_email() {
 #[tokio::test]
 async fn test_live_retransfer_restores_locally_deleted_account() {
     let dir_a = tempfile::tempdir().unwrap();
-    let state_a = Arc::new(AppState::new(dir_a.path().to_path_buf(), "tok-da".into()).unwrap());
+    let state_a = Arc::new(AppState::new(dir_a.path().to_path_buf()).unwrap());
     state_a
         .persist_connected_account(
             antigravity_account("ghost-1", "Ghost", "ghost@example.com", Some("proj-g")),
@@ -720,7 +722,7 @@ async fn test_live_retransfer_restores_locally_deleted_account() {
     let export_ab = create_export_payload(&state_a).unwrap();
 
     let dir_b = tempfile::tempdir().unwrap();
-    let state_b = Arc::new(AppState::new(dir_b.path().to_path_buf(), "tok-db".into()).unwrap());
+    let state_b = Arc::new(AppState::new(dir_b.path().to_path_buf()).unwrap());
     let summary = import_sync_payload(&state_b, &export_ab, true)
         .await
         .unwrap();
@@ -750,7 +752,7 @@ async fn test_live_retransfer_restores_locally_deleted_account() {
 #[tokio::test]
 async fn test_sender_deletion_does_not_remove_receiver_account() {
     let dir_a = tempfile::tempdir().unwrap();
-    let state_a = Arc::new(AppState::new(dir_a.path().to_path_buf(), "tok-da2".into()).unwrap());
+    let state_a = Arc::new(AppState::new(dir_a.path().to_path_buf()).unwrap());
     state_a
         .persist_connected_account(
             antigravity_account("ghost-2", "Ghost", "ghost2@example.com", Some("proj-g2")),
@@ -762,7 +764,7 @@ async fn test_sender_deletion_does_not_remove_receiver_account() {
     let export_ab = create_export_payload(&state_a).unwrap();
 
     let dir_b = tempfile::tempdir().unwrap();
-    let state_b = Arc::new(AppState::new(dir_b.path().to_path_buf(), "tok-db2".into()).unwrap());
+    let state_b = Arc::new(AppState::new(dir_b.path().to_path_buf()).unwrap());
     let summary = import_sync_payload(&state_b, &export_ab, true)
         .await
         .unwrap();
@@ -799,8 +801,7 @@ async fn test_select_role_rejects_invalid_role_string() {
 #[tokio::test]
 async fn test_bucket_account_remapping_on_import() {
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-r".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
 
     // Receiver already has the Anthropic account, but with a different local ID ("receiver-acc-99")
     let local_account = Account {
@@ -825,8 +826,7 @@ async fn test_bucket_account_remapping_on_import() {
 
     // Sender has that same account with sender-side ID ("sender-acc-1") and a bucket containing it
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-s".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     let sender_account = Account {
         id: "sender-acc-1".into(),
         label: "Claude Sender".into(),
@@ -875,8 +875,7 @@ async fn test_bucket_account_remapping_on_import() {
 
     // Default (preserve) path still remaps buckets while skipping credentials.
     let dir_receiver2 = tempfile::tempdir().unwrap();
-    let state_receiver2 =
-        Arc::new(AppState::new(dir_receiver2.path().to_path_buf(), "tok-r2".into()).unwrap());
+    let state_receiver2 = Arc::new(AppState::new(dir_receiver2.path().to_path_buf()).unwrap());
     state_receiver2
         .persist_connected_account(
             Account {
@@ -1046,8 +1045,7 @@ fn a_peer_is_matched_to_the_interface_on_its_subnet() {
 /// settings, an account order and an alert.
 async fn export_everything() -> (tempfile::TempDir, Vec<u8>) {
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-w-s".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     let account = Account {
         id: "acc-w".into(),
         label: "Claude Work".into(),
@@ -1105,8 +1103,7 @@ async fn export_everything() -> (tempfile::TempDir, Vec<u8>) {
 async fn import_reports_no_warnings_when_everything_is_saved() {
     let (_sender_dir, export_bytes) = export_everything().await;
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-w-r".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
 
     let summary = import_sync_payload(&state_receiver, &export_bytes, true)
         .await
@@ -1124,8 +1121,7 @@ async fn import_reports_no_warnings_when_everything_is_saved() {
 async fn import_reports_each_part_it_could_not_save_without_failing_the_transfer() {
     let (_sender_dir, export_bytes) = export_everything().await;
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-w-r2".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
     // A directory where a store writes its file makes that one save fail.
     for file in [
         "account-buckets.json",
@@ -1195,7 +1191,7 @@ fn transfer_options_default_to_nothing_extra_and_reset_clears_every_choice() {
 #[tokio::test]
 async fn starting_a_host_session_resets_the_transfer_options() {
     let dir = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf(), "tok-opt".into()).unwrap());
+    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
     {
         let mut options = state.pairing_options.write();
         options.include_settings = true;
@@ -1240,8 +1236,7 @@ fn claude_secret(tag: &str) -> ProviderSecret {
 #[tokio::test]
 async fn import_never_overwrites_an_existing_accounts_local_credentials() {
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-keep-r".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
     state_receiver
         .persist_connected_account(
             claude_account("local-1", "Local name", "me@example.com"),
@@ -1251,8 +1246,7 @@ async fn import_never_overwrites_an_existing_accounts_local_credentials() {
         .unwrap();
 
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-keep-s".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     let mut sent = claude_account("sender-1", "Sender name", "ME@example.com");
     sent.plan = Some("Max".into());
     state_sender
@@ -1288,8 +1282,7 @@ async fn import_keeps_credentials_when_only_the_account_id_matches() {
     // Credentials live in one store per process, keyed by account id, so the sender's payload is
     // exported before the receiver stores its own secret under the same id.
     let dir_sender = tempfile::tempdir().unwrap();
-    let state_sender =
-        Arc::new(AppState::new(dir_sender.path().to_path_buf(), "tok-id-s".into()).unwrap());
+    let state_sender = Arc::new(AppState::new(dir_sender.path().to_path_buf()).unwrap());
     state_sender
         .persist_connected_account(
             claude_account("shared-id", "Theirs", "theirs@example.com"),
@@ -1300,8 +1293,7 @@ async fn import_keeps_credentials_when_only_the_account_id_matches() {
     let export_bytes = create_export_payload(&state_sender).unwrap();
 
     let dir_receiver = tempfile::tempdir().unwrap();
-    let state_receiver =
-        Arc::new(AppState::new(dir_receiver.path().to_path_buf(), "tok-id-r".into()).unwrap());
+    let state_receiver = Arc::new(AppState::new(dir_receiver.path().to_path_buf()).unwrap());
     state_receiver
         .persist_connected_account(
             claude_account("shared-id", "Mine", "mine@example.com"),
@@ -1330,7 +1322,7 @@ fn exported_payload(state: &AppState) -> super::payload::SyncPayload {
 #[tokio::test]
 async fn answers_are_refused_until_that_phase_and_a_confirm_freezes_the_extras() {
     let dir = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf(), "tok-phase".into()).unwrap());
+    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
     let session_id = "session-phase";
     state.pairing.testing_open_session(session_id).await;
 
@@ -1400,7 +1392,7 @@ async fn answers_are_refused_until_that_phase_and_a_confirm_freezes_the_extras()
 #[tokio::test]
 async fn a_confirm_while_settings_are_off_keeps_them_out_of_the_export() {
     let dir = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf(), "tok-phase-off".into()).unwrap());
+    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
     let session_id = "session-off";
     state.pairing.testing_open_session(session_id).await;
 
@@ -1426,7 +1418,7 @@ async fn a_confirm_while_settings_are_off_keeps_them_out_of_the_export() {
 #[tokio::test]
 async fn declining_the_transfer_does_not_freeze_the_extras() {
     let dir = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf(), "tok-phase-no".into()).unwrap());
+    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
     let session_id = "session-reject";
     state.pairing.testing_open_session(session_id).await;
     state.pairing_options.write().include_settings = true;
@@ -1450,7 +1442,7 @@ async fn declining_the_transfer_does_not_freeze_the_extras() {
 #[tokio::test]
 async fn unfreeze_lets_the_next_export_read_the_live_choice() {
     let dir = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf(), "tok-unfreeze".into()).unwrap());
+    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
     {
         let mut options = state.pairing_options.write();
         options.include_settings = true;
@@ -1615,12 +1607,12 @@ fn abort_reasons_keep_their_wire_numbers() {
 
 const TEST_CODE: &str = "482019";
 
-async fn state_in(dir: &tempfile::TempDir, token: &str) -> Arc<AppState> {
-    Arc::new(AppState::new(dir.path().to_path_buf(), token.into()).unwrap())
+async fn state_in(dir: &tempfile::TempDir) -> Arc<AppState> {
+    Arc::new(AppState::new(dir.path().to_path_buf()).unwrap())
 }
 
-async fn state_with_account(dir: &tempfile::TempDir, token: &str) -> Arc<AppState> {
-    let state = state_in(dir, token).await;
+async fn state_with_account(dir: &tempfile::TempDir) -> Arc<AppState> {
+    let state = state_in(dir).await;
     state
         .persist_connected_account(
             claude_account("acc-pair", "Claude Pair", "pair@example.com"),
@@ -1763,8 +1755,8 @@ async fn client_failure(events: &mut mpsc::Receiver<ClientEvent>) -> String {
 #[tokio::test]
 async fn both_sides_must_confirm_before_accounts_transfer() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_in(&dir_host, "tok-h").await;
-    let client_state = state_with_account(&dir_client, "tok-c").await;
+    let host_state = state_in(&dir_host).await;
+    let client_state = state_with_account(&dir_client).await;
 
     let mut host = spawn_host(&host_state, TEST_CODE).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
@@ -1818,8 +1810,8 @@ async fn both_sides_must_confirm_before_accounts_transfer() {
 #[tokio::test]
 async fn the_receiver_declining_sends_nothing() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_in(&dir_host, "tok-h-dec").await;
-    let client_state = state_with_account(&dir_client, "tok-c-dec").await;
+    let host_state = state_in(&dir_host).await;
+    let client_state = state_with_account(&dir_client).await;
 
     let mut host = spawn_host(&host_state, TEST_CODE).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
@@ -1843,8 +1835,8 @@ async fn the_receiver_declining_sends_nothing() {
 #[tokio::test]
 async fn a_sender_cannot_deliver_more_accounts_than_it_showed() {
     let (dir_host, dir_sender) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_in(&dir_host, "tok-lie-h").await;
-    let sender_state = state_with_account(&dir_sender, "tok-lie-s").await;
+    let host_state = state_in(&dir_host).await;
+    let sender_state = state_with_account(&dir_sender).await;
     let mut host = spawn_host(&host_state, TEST_CODE).await;
     let found = host.found.clone();
     let sender = sender_state.clone();
@@ -1984,8 +1976,8 @@ async fn lie_about_the_account_count(host: &DiscoveredHost, code: &str, sender: 
 #[tokio::test]
 async fn the_host_sends_when_the_joiner_chooses_to_receive() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_with_account(&dir_host, "tok-h2").await;
-    let client_state = state_in(&dir_client, "tok-c2").await;
+    let host_state = state_with_account(&dir_host).await;
+    let client_state = state_in(&dir_client).await;
     // The sender includes its settings, but the receiving user did not ask for them.
     host_state
         .settings
@@ -2022,8 +2014,8 @@ async fn the_host_sends_when_the_joiner_chooses_to_receive() {
 #[tokio::test]
 async fn a_host_that_chose_receive_never_sends() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_with_account(&dir_host, "tok-h7").await;
-    let client_state = state_in(&dir_client, "tok-c7").await;
+    let host_state = state_with_account(&dir_host).await;
+    let client_state = state_in(&dir_client).await;
 
     let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Receive).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
@@ -2047,8 +2039,8 @@ async fn a_host_that_chose_receive_never_sends() {
 #[tokio::test]
 async fn a_host_that_chose_receive_does_not_reveal_its_account_count() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_with_account(&dir_host, "tok-h8").await;
-    let client_state = state_in(&dir_client, "tok-c8").await;
+    let host_state = state_with_account(&dir_host).await;
+    let client_state = state_in(&dir_client).await;
     let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Receive).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
     next(&mut host.events).await;
@@ -2064,8 +2056,8 @@ async fn a_host_that_chose_receive_does_not_reveal_its_account_count() {
 #[tokio::test]
 async fn a_host_that_chose_send_never_receives() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_in(&dir_host, "tok-h9").await;
-    let client_state = state_with_account(&dir_client, "tok-c9").await;
+    let host_state = state_in(&dir_host).await;
+    let client_state = state_with_account(&dir_client).await;
 
     let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
@@ -2095,8 +2087,8 @@ fn a_pairing_role_is_only_send_or_receive() {
 #[tokio::test]
 async fn a_declined_transfer_sends_nothing() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_in(&dir_host, "tok-h3").await;
-    let client_state = state_with_account(&dir_client, "tok-c3").await;
+    let host_state = state_in(&dir_host).await;
+    let client_state = state_with_account(&dir_client).await;
 
     let mut host = spawn_host(&host_state, TEST_CODE).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
@@ -2116,8 +2108,8 @@ async fn a_declined_transfer_sends_nothing() {
 #[tokio::test]
 async fn the_receiver_can_cancel_while_waiting_for_the_sender() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_in(&dir_host, "tok-h4").await;
-    let client_state = state_with_account(&dir_client, "tok-c4").await;
+    let host_state = state_in(&dir_host).await;
+    let client_state = state_with_account(&dir_client).await;
 
     let mut host = spawn_host(&host_state, TEST_CODE).await;
     let mut client = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
@@ -2142,8 +2134,8 @@ async fn the_receiver_can_cancel_while_waiting_for_the_sender() {
 #[tokio::test]
 async fn a_wrong_code_shows_nothing_on_the_host_and_three_end_the_session() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_with_account(&dir_host, "tok-h5").await;
-    let client_state = state_in(&dir_client, "tok-c5").await;
+    let host_state = state_with_account(&dir_host).await;
+    let client_state = state_in(&dir_client).await;
     let mut host = spawn_host(&host_state, TEST_CODE).await;
 
     for attempt in 1..MAX_CODE_ATTEMPTS {
@@ -2169,8 +2161,8 @@ async fn a_wrong_code_shows_nothing_on_the_host_and_three_end_the_session() {
 #[tokio::test]
 async fn a_typo_does_not_end_the_session() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_with_account(&dir_host, "tok-h6").await;
-    let client_state = state_in(&dir_client, "tok-c6").await;
+    let host_state = state_with_account(&dir_host).await;
+    let client_state = state_in(&dir_client).await;
     let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
 
     let mut wrong = spawn_client(&client_state, vec![host.found.clone()], "482010");
@@ -2194,8 +2186,8 @@ async fn a_typo_does_not_end_the_session() {
 #[tokio::test]
 async fn garbage_and_strangers_do_not_reach_the_user_or_use_up_attempts() {
     let (dir_host, dir_client) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let host_state = state_with_account(&dir_host, "tok-h7").await;
-    let client_state = state_in(&dir_client, "tok-c7").await;
+    let host_state = state_with_account(&dir_host).await;
+    let client_state = state_in(&dir_client).await;
     let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
     let address = ("127.0.0.1", host.found.port);
 
@@ -2260,16 +2252,16 @@ async fn garbage_and_strangers_do_not_reach_the_user_or_use_up_attempts() {
 #[tokio::test]
 async fn a_joiner_skips_hosts_that_do_not_share_the_code_but_only_a_few() {
     let dir_real = tempfile::tempdir().unwrap();
-    let real_state = state_with_account(&dir_real, "tok-real").await;
+    let real_state = state_with_account(&dir_real).await;
     let dir_client = tempfile::tempdir().unwrap();
-    let client_state = state_in(&dir_client, "tok-c8").await;
+    let client_state = state_in(&dir_client).await;
 
     // Other pairing hosts on the network, showing other codes.
     let mut others = Vec::new();
     let mut other_dirs = Vec::new();
-    for index in 0..MAX_HOSTS_TRIED {
+    for _ in 0..MAX_HOSTS_TRIED {
         let dir = tempfile::tempdir().unwrap();
-        let state = state_in(&dir, &format!("tok-other-{index}")).await;
+        let state = state_in(&dir).await;
         others.push(spawn_host(&state, "135790").await);
         other_dirs.push(dir);
     }
@@ -2305,7 +2297,7 @@ async fn a_joiner_skips_hosts_that_do_not_share_the_code_but_only_a_few() {
 async fn settings_are_imported_only_when_the_receiving_user_asked_for_them() {
     let (_sender_dir, export_bytes) = export_everything().await;
     let dir_receiver = tempfile::tempdir().unwrap();
-    let receiver = state_in(&dir_receiver, "tok-opt-in").await;
+    let receiver = state_in(&dir_receiver).await;
 
     let summary = import_sync_payload(&receiver, &export_bytes, false)
         .await
@@ -2320,7 +2312,7 @@ async fn settings_are_imported_only_when_the_receiving_user_asked_for_them() {
 #[tokio::test]
 async fn a_replaced_session_leaves_the_new_codes_status_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let state = state_in(&dir, "tok-replace").await;
+    let state = state_in(&dir).await;
     // Generate New Code while the old session still waits: its listener answers the cancel
     // after the new session is up.
     let _first = state
@@ -2350,7 +2342,7 @@ async fn a_replaced_session_leaves_the_new_codes_status_alone() {
 async fn the_receiver_chooses_to_take_settings_when_it_adds_the_accounts() {
     for accept in [false, true] {
         let dir = tempfile::tempdir().unwrap();
-        let state = state_in(&dir, "tok-accept").await;
+        let state = state_in(&dir).await;
         state.pairing_options.write().accept_incoming_settings = true;
         // Hosting needs a local network address; without one it fails after the
         // options are reset, which is the part under test.
@@ -2383,7 +2375,7 @@ async fn the_receiver_chooses_to_take_settings_when_it_adds_the_accounts() {
 #[tokio::test]
 async fn joining_with_a_malformed_code_says_what_a_code_looks_like() {
     let dir = tempfile::tempdir().unwrap();
-    let state = state_in(&dir, "tok-nohost").await;
+    let state = state_in(&dir).await;
     let error = state
         .pairing
         .start_client_by_code(state.clone(), "12345".into())
@@ -2524,7 +2516,7 @@ mod link_code_interop {
 #[tokio::test]
 async fn a_join_cancelled_during_discovery_does_not_start_afterwards() {
     let dir = tempfile::tempdir().unwrap();
-    let state = state_in(&dir, "tok-cancel-join").await;
+    let state = state_in(&dir).await;
     let epoch = state.pairing.testing_begin_start();
     // The user cancels while discovery is still running.
     state.pairing.cancel().await;
@@ -2545,7 +2537,7 @@ async fn a_join_cancelled_during_discovery_does_not_start_afterwards() {
 
 async fn export_with_secret(id: &str, refresh_token: &str) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
-    let sender = Arc::new(AppState::new(dir.path().to_path_buf(), "tok-send".into()).unwrap());
+    let sender = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
     let account = Account {
         id: id.into(),
         label: "Claude".into(),
@@ -2577,7 +2569,7 @@ async fn concurrent_imports_of_one_account_add_it_once_and_keep_the_first_sign_i
     let first = export_with_secret(id, "refresh-first").await;
     let second = export_with_secret(id, "refresh-second").await;
     let dir = tempfile::tempdir().unwrap();
-    let receiver = Arc::new(AppState::new(dir.path().to_path_buf(), "tok-recv".into()).unwrap());
+    let receiver = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
 
     // Hold the account's lock, as a refresh would, so both imports are in
     // flight before either can save.

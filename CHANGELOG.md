@@ -2,14 +2,17 @@
 
 ## Unreleased (6 changes)
 
-### Security (6)
+### Security (5)
 
 - On Android, only the app's own QR scanner can use the camera. Sign-in pages shown inside the app, and any page they lead to, can no longer turn it on once you have allowed the camera for scanning.
 - On iPhone and iPad, the app's data (your account list, usage history, logs and the website data from sign-ins) is no longer copied into iCloud or computer backups. Restoring a backup now brings the app back empty, ready to sign in again; your sign-ins were never in backups, so restored accounts could not have worked anyway.
 - On Mac, iPhone, iPad and Windows, sign-ins left behind by accounts you have removed, by older versions or by an interrupted save are now deleted when the app starts, so old refresh tokens no longer sit in the Keychain or Windows Credential Manager. Nothing is deleted if the account list could not be read cleanly.
 - On Windows, saved sign-ins now stay on this PC. They were stored in a form that, on a work or school PC with a roaming profile, could be copied to other computers you sign in to; existing ones are moved over when the app starts.
-- Copying the local API token, or the settings block that contains it, now clears it from the clipboard after a minute on Mac and Windows, unless you have copied something else since.
 - On Android, another app can no longer make this app open one of its own private files by sending it a file link.
+
+### Removed (1)
+
+- Removed the **Paseo Bridge**, the optional local API that let other programs on this computer read your usage (Settings > Integrations, shown with Legacy Features on). The app no longer opens a local server, and the access token earlier versions saved for it is deleted from the Keychain, Credential Manager or the app's folder when the app starts. Sync Devices still works with older versions.
 
 ## v0.7.7 - 2026-12-13 (2 changes)
 

@@ -22,9 +22,9 @@ use crate::{
         report::{ActivityTracker, OtherLimit, UntrackedAccount, WeeklyActivity},
     },
     model::{
-        AccountBucket, AccountOut, AppUpdateStatus, BridgeInfo, BridgeStatus, CloudProjectOption,
-        DashboardSnapshot, LimitReset, LoginStart, LoginState, LoginStatus, Provider, ResetTarget,
-        UsageFreshness, UsageSnapshot, UsageWindow, WindowKind,
+        AccountBucket, AccountOut, AppUpdateStatus, CloudProjectOption, DashboardSnapshot,
+        LimitReset, LoginStart, LoginState, LoginStatus, Provider, ResetTarget, UsageFreshness,
+        UsageSnapshot, UsageWindow, WindowKind,
     },
     pairing::{
         airgap::{AirgapExport, AirgapExportFrame, AirgapPreview},
@@ -76,8 +76,6 @@ fn generated_bindings() -> String {
         Headline,
         AccountOut<'static>,
         UsageAlertSetting,
-        BridgeStatus,
-        BridgeInfo,
         AccountBucket,
         DashboardSnapshot,
         DayQuality,

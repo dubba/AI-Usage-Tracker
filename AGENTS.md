@@ -4,15 +4,14 @@ This is a standalone Windows/macOS Tauri application. Keep account authenticatio
 
 Before changing behavior:
 
-1. Identify whether the change affects OAuth, credential storage, usage normalization, local API compatibility, or desktop packaging.
-2. Keep the versioned local API backward-compatible whenever possible.
+1. Identify whether the change affects OAuth, credential storage, usage normalization, or desktop packaging.
+2. The app has no local API: the Paseo Bridge (`/v1/paseo-usage`) was removed after v0.7.7. Do not add a usage endpoint or any other local server without an explicit product decision.
 3. Never log or expose OAuth access tokens, refresh tokens, ID tokens, authorization codes, or raw OpenAI responses.
-4. Do not add a secondary usage endpoint without an explicit product decision.
-5. Do not introduce dependencies on external coding CLIs.
+4. Do not introduce dependencies on external coding CLIs.
 
 Adding a provider: follow `docs/ADDING_A_PROVIDER.md`, which lists every place a provider is wired in.
 
-Changing stored or paired data: follow `docs/DATA_COMPATIBILITY.md` before adding, renaming or removing a field on a type that is saved to disk, sent to a paired device, or published by the local API, or before adding an enum value.
+Changing stored or paired data: follow `docs/DATA_COMPATIBILITY.md` before adding, renaming or removing a field on a type that is saved to disk or sent to a paired device, or before adding an enum value.
 
 Changelog:
 

@@ -36,7 +36,7 @@
           lastUsage: usage([makeWindow({ id: "g5", label: "Gemini", usedPercent: 20, remainingPercent: 80, resetsAt: iso(7200e3), windowSeconds: 18000, kind: "session" }), makeWindow({ id: "weekly", label: "Gemini", usedPercent: 35, remainingPercent: 65, resetsAt: iso(5 * 864e5) })]) }),
       ];
       if (scenario === "empty") accounts.length = 0;
-      const snapshot = { accounts, buckets: [{ id: "b1", name: "Personal", provider: null, accountIds: scenario === "empty" ? [] : ["a2", "a3"], createdAt: iso(-1e9), updatedAt: iso(-1e9) }], bridge: { enabled: false, running: false, port: null, baseUrl: null }, unprotectedCredentials: 0, unprotectedAccountIds: [] };
+      const snapshot = { accounts, buckets: [{ id: "b1", name: "Personal", provider: null, accountIds: scenario === "empty" ? [] : ["a2", "a3"], createdAt: iso(-1e9), updatedAt: iso(-1e9) }], unprotectedCredentials: 0, unprotectedAccountIds: [] };
       const activity = makeActivity([
         makeTracker({ accountId: "a2", windowLabel: "ChatGPT", currentUsedPercent: 6 }, 7, measured(1)),
         makeTracker({ accountId: "a3", windowLabel: "Grok", currentUsedPercent: 82, days: [measured(10), estimated(20), noData, measured(30), measured(0), measured(12), measured(10)] }),
@@ -45,11 +45,10 @@
       ].filter(() => scenario !== "empty"), scenario === "empty" ? [] : [{ accountId: "a1", otherLimits: [] }]);
       const answers = {
         get_dashboard_snapshot: () => snapshot,
-        get_app_settings: () => ({ accountRefreshMinutes: 15, paseoBridgeEnabled: false, automaticUpdatesEnabled: true, includeBetaUpdates: false, autostartEnabled: false }),
+        get_app_settings: () => ({ accountRefreshMinutes: 15, automaticUpdatesEnabled: true, includeBetaUpdates: false, autostartEnabled: false }),
         get_weekly_activity: () => activity,
         get_startup_issue: () => null, get_pending_update_notice: () => null, get_pending_pairing_uri: () => null,
         get_account_alerts: () => [], get_autostart: () => false, current_login_status: () => null,
-        get_bridge_info: () => ({ enabled: false, running: false, port: null, baseUrl: null, token: "abcd••••wxyz", tokenLast4: "wxyz" }),
         get_diagnostics: () => ({}), refresh_all: () => snapshot, refresh_account: () => snapshot, check_for_app_update: () => null,
         "plugin:app|version": () => "0.6.1", "plugin:app|name": () => "AI Usage Tracker",
         "plugin:event|listen": () => 1, "plugin:event|unlisten": () => null,

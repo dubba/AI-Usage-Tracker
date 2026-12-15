@@ -43,7 +43,7 @@ pub fn create_export_payload(state: &AppState) -> Result<Vec<u8>, String> {
             automatic_updates_enabled: app.automatic_updates_enabled,
             include_beta_updates: app.include_beta_updates,
             autostart_enabled: app.autostart_enabled,
-            paseo_bridge_enabled: app.paseo_bridge_enabled,
+            paseo_bridge_enabled: false,
         };
 
         // Account order: snapshot of current ordered ids (only ids that still exist)

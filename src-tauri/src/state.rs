@@ -119,13 +119,6 @@ impl Drop for LoginSaveClaim {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ApiRuntime {
-    pub endpoint: String,
-    pub running: bool,
-    pub error: Option<String>,
-}
-
 #[derive(Clone)]
 pub struct PendingAuthExchange {
     pub attempt_id: String,
@@ -229,20 +222,6 @@ pub struct AppState {
     /// find an account missing and then save over each other (L-106).
     pub import_lock: AsyncMutex<()>,
     login_shutdowns: Mutex<HashMap<String, oneshot::Sender<()>>>,
-    pub bridge_token: RwLock<String>,
-    /// Per-client token buckets for bridge rate limiting, keyed by client IP.
-    /// Bound to loopback only; idle entries are pruned on each check.
-    pub bridge_rate_limit: Mutex<
-        std::collections::HashMap<
-            (std::net::IpAddr, crate::bridge_api::RateLane),
-            crate::bridge_api::RateBucket,
-        >,
-    >,
-    pub api_runtime: RwLock<ApiRuntime>,
-    /// Why the local API cannot run at all (its token could not be loaded from
-    /// secure storage). Reported through the bridge status instead of failing
-    /// startup.
-    bridge_unavailable: RwLock<Option<String>>,
     /// Saved sign-ins still stored unencrypted because sealing them failed
     /// (Android). Zero everywhere else.
     unprotected_credentials: AtomicUsize,
@@ -274,7 +253,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(data_dir: PathBuf, bridge_token: String) -> Result<Self, String> {
+    pub fn new(data_dir: PathBuf) -> Result<Self, String> {
         let store = load_with_metadata_recovery(&data_dir, "accounts.json", || {
             AccountStore::load(data_dir.clone()).map_err(|error| error.to_string())
         })?;
@@ -310,14 +289,6 @@ impl AppState {
             login_status_lock: AsyncMutex::new(()),
             import_lock: AsyncMutex::new(()),
             login_shutdowns: Mutex::new(HashMap::new()),
-            bridge_token: RwLock::new(bridge_token),
-            bridge_rate_limit: Mutex::new(std::collections::HashMap::new()),
-            api_runtime: RwLock::new(ApiRuntime {
-                endpoint: crate::bridge_api::bridge_endpoint(),
-                running: false,
-                error: None,
-            }),
-            bridge_unavailable: RwLock::new(None),
             unprotected_credentials: AtomicUsize::new(0),
             unprotected_account_ids: RwLock::new(Vec::new()),
             app_handle: RwLock::new(None),
@@ -334,14 +305,6 @@ impl AppState {
             refresh_check: Notify::new(),
             pairing_options: RwLock::new(Default::default()),
         })
-    }
-
-    pub fn set_bridge_unavailable(&self, reason: Option<String>) {
-        *self.bridge_unavailable.write() = reason;
-    }
-
-    pub fn bridge_unavailable(&self) -> Option<String> {
-        self.bridge_unavailable.read().clone()
     }
 
     pub fn set_unprotected_credentials(&self, count: usize, account_ids: Vec<String>) {

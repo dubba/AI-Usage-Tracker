@@ -11,7 +11,6 @@ before adding a value to an enum.
 | Pairing payload (link code and air-gap) | The sending device | The receiving device, which may run an older or newer version | `SyncPayload` and everything in it (`pairing/payload/mod.rs`): `Account`, `UsageSnapshot`, `UsageWindow`, `LimitReset`, `AccountBucket`, `ProviderSecret`, `UsageAlertSetting` |
 | Stored JSON files in the data folder | This device | The next version after an update, or an older one after a downgrade or a switch off the beta channel | `JsonFileStore` users in `store/` |
 | Saved sign-ins (keychain, Keystore, credential files) | This device | Same as stored files | `ProviderSecret` |
-| Local API (`/v1/paseo-usage`, `schemaVersion: 1`) | This app | Other programs | `PublicUsageResponse`, `PublicUsageAccount`, `BridgeUsageWindow` (`model.rs`) |
 | Frontend IPC | The Rust backend | The WebView of the same build | Anything a command returns or an event carries |
 
 Frontend IPC never crosses versions (the WebView ships in the same bundle), so it only has to match
@@ -36,7 +35,11 @@ the TypeScript types, which are generated from the Rust types (`src/types.genera
 1. **Add fields; do not rename or remove them.** Every new field on a type that is deserialized
    gets `#[serde(default)]`, or `#[serde(default = "function")]` when the safe value is not the
    type's `Default`. Write it on `Option` fields too, even though serde would treat a missing
-   `Option` as `None` without it, so the intent is visible.
+   `Option` as `None` without it, so the intent is visible. A field can leave a stored file only
+   when every released reader has a default for it, as `paseoBridgeEnabled` and
+   `apiIntegrationWindowSize` in `app-settings.json` did when the Paseo Bridge was removed. A
+   field that released peers read without a default keeps being sent (rule 3): pairing still sends
+   `paseo_bridge_enabled: false`.
 2. **Missing must mean "behave as before".** Choose the default so data from an older version keeps
    its old meaning: `LimitReset::usable` defaults to `true` because grants saved before the field
    existed could all be used.
@@ -63,10 +66,6 @@ the TypeScript types, which are generated from the Rust types (`src/types.genera
    old form. Test it on copies of real old files. Text rewrites (a provider's old default label, an
    error message the app no longer writes) go in `usage_core::legacy::normalize_account`, which
    startup, pairing import and rename already run, so the frontend never translates stored text.
-7. **The local API is its own set of types.** Fields reach it only through
-   `bridge_api::public_accounts`, so a field added to `Account` or `UsageWindow` does not appear
-   there by accident. Changes there are additive only; anything else needs a `schemaVersion` bump
-   and a product decision (see `AGENTS.md`).
 
 ## Checklist for a new field on a paired or stored type
 

@@ -17,7 +17,7 @@ fn account(id: &str, provider: Provider, provider_account_id: Option<&str>) -> A
 
 fn app_with(accounts: Vec<Account>) -> Arc<AppState> {
     let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
     std::mem::forget(temp);
     for account in accounts {
         app.store.upsert(account).unwrap();

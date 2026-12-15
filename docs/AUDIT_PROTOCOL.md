@@ -11,7 +11,7 @@ Do not run all passes every time. Match passes to what changed.
 | Trigger | Passes |
 | --- | --- |
 | Touched OAuth, login windows, token refresh, credential storage | 2, 3, 7, 13 |
-| Touched bridge API, pairing, mDNS, airgap QR | 4, 2, 13 |
+| Touched pairing, mDNS, airgap QR, loopback listeners | 4, 2, 13 |
 | Touched `capabilities/`, `build.rs`, CSP, Tauri commands | 5 |
 | Touched Android Kotlin, manifest, entitlements, plists | 6 |
 | Touched store, migrations, settings schema | 8 |
@@ -27,7 +27,7 @@ Do not run all passes every time. Match passes to what changed.
 4. **Quote the code.** Every finding includes the relevant lines. If you cannot point to code, mark the finding `Unverified` and say what would confirm it.
 5. **Separate what you read from what you ran.** Mark each claim `Read` (static inspection), `Ran` (executed a test or command, include the command), or `Unverified` (inference).
 6. **Do not credit tests you have not read.** A test named `rejects_bad_token` is only evidence if you read its assertions and confirmed it would fail if the check were removed.
-7. **Stay inside the product decisions in `AGENTS.md`.** Do not recommend a second usage endpoint, a dependency on external coding CLIs, or breaking the `/v1/paseo-usage` schema v1.
+7. **Stay inside the product decisions in `AGENTS.md`.** Do not recommend a usage endpoint or other local server (the Paseo Bridge was removed after v0.7.7) or a dependency on external coding CLIs.
 8. **End every pass with two lists**: *Checked and sound* (each item with evidence) and *Not examined* (what you skipped and why). An empty *Not examined* list is not credible.
 
 ## Severity rubric
@@ -45,10 +45,10 @@ Do not run all passes every time. Match passes to what changed.
 Return every finding as a block, ranked most severe first, with a stable ID (`P4-01`).
 
 ```
-### P4-01  [High]  Local network  Bridge bearer token compared with ==
+### P4-01  [High]  Local network  Pairing confirmation compared with ==
 Status:       Read | Ran | Unverified
 Confidence:   High | Medium | Low
-Evidence:     src-tauri/src/bridge_api.rs:123  (quote the lines)
+Evidence:     src-tauri/src/pairing/crypto.rs:123  (quote the lines)
 Impact:       what the attacker gains
 Scenario:     attacker, preconditions, steps (for security findings)
 Remediation:  the smallest change that fixes it
@@ -72,13 +72,13 @@ Findings that are a missing state, missing test, or maintainability issue may om
 
 Produce an inventory of assets, entry points, and trust boundaries before auditing anything else. Later passes use it. The durable version of this inventory is `docs/THREAT_MODEL.md`: verify every entry point and guard it lists against the code, add anything missing, correct anything wrong, and report the corrections and omissions as findings in `.audits/`. Never record suspected vulnerabilities or unfixed weaknesses in the threat model file itself.
 
-**Assets:** OAuth access, refresh, and ID tokens; Google AI Studio API keys; Grok and OpenCode session cookies; the bridge bearer token; pairing session keys; cached usage and account metadata (emails, plan names); the updater signing key; the Android sideload keystore; GitHub Actions secrets.
+**Assets:** OAuth access, refresh, and ID tokens; Google AI Studio API keys; Grok and OpenCode session cookies; pairing session keys; cached usage and account metadata (emails, plan names); the updater signing key; the Android sideload keystore; GitHub Actions secrets.
 
 **Attackers to model (replace "no credentials / normal user / compromised user"):**
 
 | Attacker | Capabilities |
 | --- | --- |
-| Remote web attacker | Can make the user's browser load a page; no direct network access to the device. Targets: loopback API via DNS rebinding or cross-origin requests, deep links, OAuth redirect handling. |
+| Remote web attacker | Can make the user's browser load a page; no direct network access to the device. Targets: loopback OAuth callback servers via DNS rebinding or cross-origin requests, deep links, OAuth redirect handling. |
 | Same-LAN device | Can see mDNS, reach any port bound beyond loopback, race a pairing session. |
 | Local unprivileged process | Same OS user or another user on a shared machine. Can read world-readable files, scan loopback ports, read process arguments and logs. |
 | Other Android app | Can send intents, query exported components, read shared storage. |
@@ -108,7 +108,7 @@ Verify each rule in `AGENTS.md` and `src-tauri/AGENTS.md` is actually enforced b
 - Leak channels: `diagnostics.rs` redaction (test it with adversarial input: JWTs, cookies, emails, home paths, URLs with `code=` and `state=`), panic messages, crash dumps, clipboard, the diagnostics report, `reqwest` error `Display` output that includes URLs.
 - Repository: `git log -p` for committed secrets, `.gitignore` coverage for `.secrets/`, signing keys, `.env`, `*.apk`, `release-apks/`. Report locations only.
 - Build artifacts: secrets in `dist/`, source maps, the APK, and the Android `assets/`.
-- Bridge token: generation entropy, storage, reveal and regenerate flow, exposure in UI state.
+- Removed Paseo Bridge token: confirm every launch deletes it (`forget_bridge_token`) from the Keychain, Credential Manager and credentials folder.
 
 ## Pass 3: Authentication flows
 
@@ -125,12 +125,10 @@ For each provider (OpenAI, Anthropic, Antigravity, Google AI Studio, Grok, OpenC
 
 Act as a penetration tester. For each path give prerequisites, steps, impact, likelihood, severity, remediation. Do not change anything.
 
-**Loopback bridge API** (`bridge_api.rs`, `platform/lan_binding.rs`, port 47831):
+**Loopback listeners** (`auth/oauth/callback_server.rs`, `platform/lan_binding.rs`):
+- The only loopback servers are the OAuth callback listeners, open while a sign-in runs. Confirm nothing else listens (the Paseo Bridge on port 47831 was removed after v0.7.7).
 - Bind address: confirm loopback only, including after network change, IPv6, and `0.0.0.0` fallbacks.
-- Auth: constant-time bearer comparison (`subtle`), behaviour on missing, malformed, or duplicate `Authorization` headers, token in query string or logs.
-- Browser attacks: DNS rebinding (is the `Host` header validated?), cross-origin fetch (CORS headers, preflight handling), cross-site requests with simple methods.
-- Rate limiting: can it be bypassed or used for denial of service; request size and slowloris limits; behaviour under many connections.
-- Response: contains only sanitized data and stays within schema v1.
+- Browser attacks: DNS rebinding (is the `Host` header validated?), cross-origin requests, a callback answered by another local process.
 
 **Device pairing** (`pairing/`):
 - mDNS exposure: confirm TXT records carry only the ephemeral public key, session id, and nonce.
@@ -146,7 +144,7 @@ Act as a penetration tester. For each path give prerequisites, steps, impact, li
 
 ## Pass 5: App shell and IPC boundary
 
-- `capabilities/default.json` and `api-integration.json`: least privilege per window. Anything in the main window that the Bridge window does not need, and the reverse.
+- `capabilities/default.json`: least privilege for the app's one window.
 - `build.rs` `APP_COMMANDS` equals `generate_handler!` equals capabilities (a test exists; read it and check it is not vacuous).
 - Every Tauri command: argument validation on the Rust side (lengths, enums, IDs referencing existing accounts), error messages that leak internals, commands that can be called with attacker-controlled strings by injected frontend code.
 - CSP in `tauri.conf.json`: `style-src 'unsafe-inline'` justification, `connect-src` breadth, `img-src data: blob:`, whether `dev` CSP differs from production.
@@ -188,11 +186,10 @@ There is no database server. The equivalent concerns are the on-disk store (`src
 - Account deletion removes metadata, cache, credentials, alerts, buckets, and ordering entries with no orphans.
 - Concurrent writers: refresh loop versus UI commands versus pairing import.
 - Disaster recovery: what a user can do if the Keychain item is lost or the Keystore key is invalidated. Is re-adding an account clearly guided?
-- Versioned local API backward compatibility: diff `/v1/paseo-usage` output against the documented schema and the previous release.
 
 ## Pass 9: Frontend and UX states
 
-Audit every screen in `src/features/` (accounts, add-account, alerts, api-integration, buckets, dashboard, pairing, reorder, settings, shortcuts, startup).
+Audit every screen in `src/features/` (accounts, add-account, alerts, buckets, dashboard, pairing, reorder, settings, shortcuts, startup).
 
 - For each: loading, empty, first-use, error, success, disabled, stale-data, offline, permission-denied (camera, notifications), and "provider changed" states.
 - Flows that can strand the user: cancelled OAuth, closed login window, pairing cancelled mid-handshake, update failing halfway, startup issue screen.
@@ -205,7 +202,7 @@ Audit every screen in `src/features/` (accounts, add-account, alerts, api-integr
 
 - `TESTING.md` maintains the inventory and the security-invariant → test map. Verify it is still accurate — read the tests it cites rather than trusting the table — then look for what it misses.
 - For each security invariant in `AGENTS.md`, find the test that would fail if the invariant were broken. Read the assertions. List invariants with no such test.
-- Missing categories, ranked by risk: bridge auth and Host validation; diagnostics redaction with adversarial input; pairing MITM and replay; OAuth state mismatch; migration interruption; provider schema drift fixtures; Tauri capability drift; frontend rendering of hostile account names.
+- Missing categories, ranked by risk: diagnostics redaction with adversarial input; pairing MITM and replay; OAuth state mismatch; migration interruption; provider schema drift fixtures; Tauri capability drift; frontend rendering of hostile account names.
 - Run the full validation block from `AGENTS.md` and report actual results, including flaky or skipped tests.
 - Mutation spot-check: for the five highest-risk checks, break the check in a scratch worktree and confirm a test fails.
 - CI coverage gaps: which platforms and targets are tested, and which (Android, iOS) are not.
@@ -264,7 +261,7 @@ Treat THREAT_MODEL.md and TESTING.md as starting points, not evidence. If either
 - Read-only. Do not edit, create, or delete any file except the report below. Do not commit, push, or open PRs.
 - Never open .secrets/, release-apks/, or any credential file. If you see a secret anywhere (code, git history, logs), report only its location and type, redacted.
 - Allowed commands: reading and searching files, git log/show/blame, and the validation block in AGENTS.md (npm run check, npm run build, cargo test/check/fmt --check/clippy). Do not build an APK or iOS app, do not run cargo clean, and do not make network requests to provider APIs.
-- Stay inside the product decisions in AGENTS.md: no second usage endpoint, no dependency on external coding CLIs, and no breaking the /v1/paseo-usage schema v1.
+- Stay inside the product decisions in AGENTS.md: no usage endpoint or other local server, and no dependency on external coding CLIs.
 
 ## Evidence standard
 - Never say "looks good", "secure", or "handled" without evidence. Every claim cites file:line and quotes the relevant lines.

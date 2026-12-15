@@ -10,7 +10,8 @@
 //! itself was read (not its backup), no unreadable copy of it was set aside
 //! (`accounts.json.invalid*`), and at least one account exists. Ids in `accounts.json.bak` are kept
 //! too. It runs while the app starts, before any sign-in or import can save a new entry, so it
-//! never races one. The bridge token and anything that is not an account entry are never touched.
+//! never races one. The old Paseo Bridge token (deleted by `forget_bridge_token`) and anything
+//! that is not an account entry are never touched.
 #![cfg_attr(
     not(any(
         test,

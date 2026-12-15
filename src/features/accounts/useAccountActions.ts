@@ -2,18 +2,16 @@ import { useCallback } from "react";
 import type { ReportError } from "../../shared/lib/errors";
 import { bridgeApi } from "../../shared/lib/api";
 import { busyKey, REFRESH_ALL_KEY, type BusyTracker } from "../../shared/lib/busy";
-import type { Account, BridgeStatus, DashboardSnapshot } from "../../types";
+import type { Account } from "../../types";
 
-/** Per-account and bridge operations. Each one holds its own busy key and error source. */
+/** Per-account operations. Each one holds its own busy key and error source. */
 export function useAccountActions({
   load,
-  setSnapshot,
   busy,
   reportError,
   clearError,
 }: {
   load: () => Promise<unknown>;
-  setSnapshot: (update: (current: DashboardSnapshot | null) => DashboardSnapshot | null) => void;
   busy: BusyTracker;
   reportError: ReportError;
   clearError: (source: string) => void;
@@ -79,31 +77,6 @@ export function useAccountActions({
     }
   }, [begin, end, has, load, clearError, reportError]);
 
-  const setApiIntegrationEnabled = useCallback(async (enabled: boolean) => {
-    if (!begin("toggle-api-integration")) return;
-    try {
-      const status: BridgeStatus = await bridgeApi.setApiIntegrationEnabled(enabled);
-      setSnapshot((current) => current ? { ...current, bridge: status } : null);
-      clearError("bridge");
-    } catch (cause) {
-      reportError("bridge", cause, "Couldn't change the API integration");
-    } finally {
-      end("toggle-api-integration");
-    }
-  }, [begin, end, setSnapshot, clearError, reportError]);
-
-  const openApiIntegrationWindow = useCallback(async () => {
-    if (!begin("open-api-integration")) return;
-    try {
-      await bridgeApi.openApiIntegrationWindow();
-      clearError("bridge");
-    } catch (cause) {
-      reportError("bridge", cause, "Couldn't open the API integration window");
-    } finally {
-      end("open-api-integration");
-    }
-  }, [begin, end, clearError, reportError]);
-
   const redeemLimitReset = useCallback(async (id: string, grantId: string) => {
     if (has(REFRESH_ALL_KEY) || has(busyKey("refresh", id))) return;
     const key = busyKey("reset", id);
@@ -119,5 +92,5 @@ export function useAccountActions({
     }
   }, [begin, end, has, load, clearError, reportError]);
 
-  return { refreshOne, refreshAll, rename, remove, setApiIntegrationEnabled, openApiIntegrationWindow, redeemLimitReset };
+  return { refreshOne, refreshAll, rename, remove, redeemLimitReset };
 }

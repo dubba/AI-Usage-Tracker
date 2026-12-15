@@ -194,7 +194,7 @@ fn the_report_lists_status_without_identity_or_secrets() {
     use crate::model::{now_rfc3339, Account, OAuthSecret, Provider, ProviderSecret};
 
     let dir = tempdir().unwrap();
-    let state = AppState::new(dir.path().to_path_buf(), "test-token".into()).unwrap();
+    let state = AppState::new(dir.path().to_path_buf()).unwrap();
     let now = now_rfc3339();
     state
         .store

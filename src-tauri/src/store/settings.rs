@@ -11,17 +11,12 @@ pub const MAX_ACCOUNT_REFRESH_MINUTES: u64 = 60;
 pub const ACCOUNT_REFRESH_STEP_MINUTES: u64 = 5;
 /// The intervals the Settings dropdown offers; stored values are snapped to the closest one.
 pub(crate) const OFFERED_REFRESH_MINUTES: [u64; 6] = [5, 10, 15, 30, 45, 60];
-/// Bounds, in logical pixels, for the remembered Paseo Bridge window size. A hand-edited or
-/// corrupt value outside them is dropped instead of being handed to the window system.
-const MIN_REMEMBERED_WINDOW_PIXELS: u32 = 200;
-const MAX_REMEMBERED_WINDOW_PIXELS: u32 = 16_384;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AppSettings {
     pub account_refresh_minutes: u64,
-    pub paseo_bridge_enabled: bool,
     pub automatic_updates_enabled: bool,
     pub include_beta_updates: bool,
     pub autostart_enabled: bool,
@@ -34,8 +29,6 @@ struct StoredAppSettings {
     version: u32,
     #[serde(default = "default_account_refresh_minutes")]
     account_refresh_minutes: u64,
-    #[serde(default)]
-    paseo_bridge_enabled: bool,
     #[serde(default = "default_automatic_updates_enabled")]
     automatic_updates_enabled: bool,
     #[serde(default)]
@@ -44,9 +37,6 @@ struct StoredAppSettings {
     autostart_enabled: bool,
     #[serde(default)]
     last_notified_update_version: Option<String>,
-    /// Logical (width, height) of the Paseo Bridge window the last time it was closed.
-    #[serde(default)]
-    api_integration_window_size: Option<(u32, u32)>,
 }
 
 impl Default for StoredAppSettings {
@@ -54,12 +44,10 @@ impl Default for StoredAppSettings {
         Self {
             version: settings_version(),
             account_refresh_minutes: DEFAULT_ACCOUNT_REFRESH_MINUTES,
-            paseo_bridge_enabled: false,
             automatic_updates_enabled: true,
             include_beta_updates: false,
             autostart_enabled: false,
             last_notified_update_version: None,
-            api_integration_window_size: None,
         }
     }
 }
@@ -68,7 +56,6 @@ impl StoredAppSettings {
     fn public(&self) -> AppSettings {
         AppSettings {
             account_refresh_minutes: self.account_refresh_minutes,
-            paseo_bridge_enabled: self.paseo_bridge_enabled,
             automatic_updates_enabled: self.automatic_updates_enabled,
             include_beta_updates: self.include_beta_updates,
             autostart_enabled: self.autostart_enabled,
@@ -80,7 +67,6 @@ pub struct SettingsStore {
     file: JsonFileStore<StoredAppSettings>,
     settings: RwLock<StoredAppSettings>,
     refresh_schedule_changed: Notify,
-    bridge_state_changed: Notify,
 }
 
 impl SettingsStore {
@@ -94,18 +80,11 @@ impl SettingsStore {
         settings.account_refresh_minutes = snap_refresh_minutes(settings.account_refresh_minutes)
             .unwrap_or(DEFAULT_ACCOUNT_REFRESH_MINUTES);
         settings.version = settings_version();
-        if settings
-            .api_integration_window_size
-            .is_some_and(|(width, height)| !valid_window_size(width, height))
-        {
-            settings.api_integration_window_size = None;
-        }
 
         Ok(Self {
             file,
             settings: RwLock::new(settings),
             refresh_schedule_changed: Notify::new(),
-            bridge_state_changed: Notify::new(),
         })
     }
 
@@ -138,25 +117,6 @@ impl SettingsStore {
 
     pub async fn wait_for_refresh_schedule_change(&self) {
         self.refresh_schedule_changed.notified().await;
-    }
-
-    pub fn paseo_bridge_enabled(&self) -> bool {
-        self.settings.read().paseo_bridge_enabled
-    }
-
-    pub fn set_paseo_bridge_enabled(&self, enabled: bool) -> Result<AppSettings, String> {
-        let mut settings = self.settings.write();
-        if settings.paseo_bridge_enabled == enabled {
-            return Ok(settings.public());
-        }
-
-        let mut next = settings.clone();
-        next.paseo_bridge_enabled = enabled;
-        self.persist(&next)?;
-        *settings = next;
-        self.bridge_state_changed.notify_one();
-
-        Ok(settings.public())
     }
 
     pub fn automatic_updates_enabled(&self) -> bool {
@@ -214,31 +174,8 @@ impl SettingsStore {
         Ok(settings.public())
     }
 
-    /// The Paseo Bridge window size saved when it was last closed, in logical pixels.
-    pub fn api_integration_window_size(&self) -> Option<(u32, u32)> {
-        self.settings.read().api_integration_window_size
-    }
-
-    #[cfg(any(desktop, test))]
-    pub fn set_api_integration_window_size(&self, width: u32, height: u32) -> Result<(), String> {
-        if !valid_window_size(width, height) {
-            return Err("Window size is out of range.".into());
-        }
-
-        let mut settings = self.settings.write();
-        if settings.api_integration_window_size == Some((width, height)) {
-            return Ok(());
-        }
-
-        let mut next = settings.clone();
-        next.api_integration_window_size = Some((width, height));
-        self.persist(&next)?;
-        *settings = next;
-        Ok(())
-    }
-
-    /// Puts every setting back to its default, including what the app remembers (the window size,
-    /// the last update announced). Wakes the refresh loop and the local API so they follow.
+    /// Puts every setting back to its default, including what the app remembers (the last update
+    /// announced). Wakes the refresh loop so it follows.
     pub fn reset(&self) -> Result<AppSettings, String> {
         let mut settings = self.settings.write();
         let next = StoredAppSettings::default();
@@ -249,13 +186,8 @@ impl SettingsStore {
         self.persist(&next)?;
         *settings = next;
         self.refresh_schedule_changed.notify_one();
-        self.bridge_state_changed.notify_one();
 
         Ok(settings.public())
-    }
-
-    pub async fn wait_for_bridge_state_change(&self) {
-        self.bridge_state_changed.notified().await;
     }
 
     pub fn update_notification_needed(&self, version: &str) -> bool {
@@ -290,11 +222,6 @@ fn default_account_refresh_minutes() -> u64 {
 
 fn default_automatic_updates_enabled() -> bool {
     true
-}
-
-fn valid_window_size(width: u32, height: u32) -> bool {
-    (MIN_REMEMBERED_WINDOW_PIXELS..=MAX_REMEMBERED_WINDOW_PIXELS).contains(&width)
-        && (MIN_REMEMBERED_WINDOW_PIXELS..=MAX_REMEMBERED_WINDOW_PIXELS).contains(&height)
 }
 
 fn valid_refresh_minutes(minutes: u64) -> bool {
@@ -339,37 +266,22 @@ mod tests {
     }
 
     #[test]
-    fn remembers_the_bridge_window_size_across_restarts() {
+    fn a_settings_file_from_before_the_paseo_bridge_was_removed_still_loads_and_drops_it() {
         let directory = tempfile::tempdir().unwrap();
-        let store = SettingsStore::load(directory.path()).unwrap();
-        assert_eq!(store.api_integration_window_size(), None);
-        store.set_api_integration_window_size(1000, 1100).unwrap();
-        assert_eq!(
-            SettingsStore::load(directory.path())
-                .unwrap()
-                .api_integration_window_size(),
-            Some((1000, 1100))
-        );
-    }
-
-    #[test]
-    fn rejects_and_drops_out_of_range_bridge_window_sizes() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = SettingsStore::load(directory.path()).unwrap();
-        assert!(store.set_api_integration_window_size(0, 900).is_err());
-        assert!(store
-            .set_api_integration_window_size(780, u32::MAX)
-            .is_err());
-        assert_eq!(store.api_integration_window_size(), None);
-
-        // A hand-edited file with an absurd size is ignored rather than trusted.
+        let path = directory.path().join(SETTINGS_FILE_NAME);
         fs::write(
-            directory.path().join(SETTINGS_FILE_NAME),
-            r#"{"apiIntegrationWindowSize":[4000000000,5]}"#,
+            &path,
+            r#"{"version":3,"accountRefreshMinutes":10,"paseoBridgeEnabled":true,"apiIntegrationWindowSize":[1000,1100]}"#,
         )
         .unwrap();
-        let reloaded = SettingsStore::load(directory.path()).unwrap();
-        assert_eq!(reloaded.api_integration_window_size(), None);
+        let store = SettingsStore::load(directory.path()).unwrap();
+        assert_eq!(store.get().account_refresh_minutes, 10);
+        store.set_account_refresh_minutes(30).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("paseoBridge"), "{saved}");
+        assert!(!saved.contains("apiIntegration"), "{saved}");
+        let public = serde_json::to_string(&store.get()).unwrap();
+        assert!(!public.contains("paseoBridge"), "{public}");
     }
 
     #[test]
@@ -415,25 +327,6 @@ mod tests {
         assert!(store.set_account_refresh_minutes(7).is_err());
         assert!(store.set_account_refresh_minutes(65).is_err());
         assert!(store.set_account_refresh_minutes(35).is_err());
-    }
-
-    #[test]
-    fn bridge_is_disabled_by_default_and_persists_when_enabled() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = SettingsStore::load(directory.path()).unwrap();
-        assert!(!store.get().paseo_bridge_enabled);
-        assert!(
-            store
-                .set_paseo_bridge_enabled(true)
-                .unwrap()
-                .paseo_bridge_enabled
-        );
-        assert!(
-            SettingsStore::load(directory.path())
-                .unwrap()
-                .get()
-                .paseo_bridge_enabled
-        );
     }
 
     #[test]
@@ -503,7 +396,7 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
-        store.set_paseo_bridge_enabled(true).unwrap();
+        store.set_account_refresh_minutes(30).unwrap();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600

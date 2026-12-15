@@ -9,6 +9,6 @@ What shipped is recorded in [THREAT_MODEL.md](THREAT_MODEL.md):
 - Android expandable notifications: `AlertNotifications.kt`.
 - Clicks on the "update available" notification: `updater/version.rs` (`is_update_notice_version`), handled from `updater/mod.rs`.
 
-`GET /v1/paseo-usage` is the versioned local API. The LAN bridge bearer token is the pairing bridge, not a Paseo daemon password. Neither is a daemon client.
+The app has no local API: the Paseo Bridge (`GET /v1/paseo-usage`) was removed after v0.7.7, and it was never a daemon client.
 
 Do not implement a daemon connection or ntfy from this file. The same note is in [paseo-daemon-notifications-plan.md](paseo-daemon-notifications-plan.md).

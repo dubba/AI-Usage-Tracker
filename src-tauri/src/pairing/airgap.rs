@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn oversized_frame_submissions_are_rejected_before_parsing() {
         let dir = TempDir::new().unwrap();
-        let state = AppState::new(dir.path().to_path_buf(), "token".into()).unwrap();
+        let state = AppState::new(dir.path().to_path_buf()).unwrap();
         let many = vec!["aiut-airgap://1/x/1/1/00000000?d=AA".to_string(); 1001];
         assert!(preview_airgap_frames(&state, many).is_err());
 
@@ -407,7 +407,7 @@ mod tests {
     #[tokio::test]
     async fn test_airgap_roundtrip() {
         let dir = TempDir::new().unwrap();
-        let state = Arc::new(AppState::new(dir.path().to_path_buf(), "token".into()).unwrap());
+        let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
 
         state
             .persist_connected_account(
@@ -441,7 +441,7 @@ mod tests {
 
         // The preview opens the frames and counts the accounts, importing nothing
         let dir2 = TempDir::new().unwrap();
-        let state2 = Arc::new(AppState::new(dir2.path().to_path_buf(), "token2".into()).unwrap());
+        let state2 = Arc::new(AppState::new(dir2.path().to_path_buf()).unwrap());
         let preview = preview_airgap_frames(&state2, uris.clone()).expect("Airgap preview failed");
         assert_eq!(preview.account_count, 1);
         assert_eq!(preview.total_chunks, export.total_chunks);
@@ -499,7 +499,7 @@ mod tests {
     #[tokio::test]
     async fn altered_frames_with_valid_checksums_are_refused() {
         let dir = TempDir::new().unwrap();
-        let state = Arc::new(AppState::new(dir.path().to_path_buf(), "token".into()).unwrap());
+        let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
         let export = prepare_airgap_export(&state).expect("Airgap export failed");
         let mut uris: Vec<String> = export.frames.into_iter().map(|f| f.uri).collect();
 
@@ -518,7 +518,7 @@ mod tests {
         );
 
         let dir2 = TempDir::new().unwrap();
-        let state2 = Arc::new(AppState::new(dir2.path().to_path_buf(), "token2".into()).unwrap());
+        let state2 = Arc::new(AppState::new(dir2.path().to_path_buf()).unwrap());
         assert!(preview_airgap_frames(&state2, uris.clone())
             .unwrap_err()
             .contains("Corrupted transfer"));
@@ -529,7 +529,7 @@ mod tests {
     }
 
     async fn state_with_one_account(dir: &TempDir, id: &str, email: &str) -> Arc<AppState> {
-        let state = Arc::new(AppState::new(dir.path().to_path_buf(), "token".into()).unwrap());
+        let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
         state
             .persist_connected_account(
                 crate::model::Account {
@@ -573,7 +573,7 @@ mod tests {
         let frames_a = frame_uris(&sender_a);
         let frames_b = frame_uris(&sender_b);
         let dir = TempDir::new().unwrap();
-        let receiver = Arc::new(AppState::new(dir.path().to_path_buf(), "token2".into()).unwrap());
+        let receiver = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
 
         // No preview at all.
         let error = import_airgap_payload(&receiver, frames_a.clone(), "made-up", true)

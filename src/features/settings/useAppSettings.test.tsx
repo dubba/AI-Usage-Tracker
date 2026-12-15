@@ -19,7 +19,6 @@ import { useAppSettings } from "./useAppSettings";
 function settings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
     accountRefreshMinutes: 15,
-    paseoBridgeEnabled: false,
     automaticUpdatesEnabled: true,
     includeBetaUpdates: false,
     autostartEnabled: false,

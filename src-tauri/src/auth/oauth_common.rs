@@ -186,7 +186,7 @@ mod tests {
 
     fn test_app() -> (Arc<AppState>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(dir.path().to_path_buf(), "token".into()).unwrap());
+        let app = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
         (app, dir)
     }
 

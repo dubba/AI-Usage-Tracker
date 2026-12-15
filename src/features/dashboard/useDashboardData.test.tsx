@@ -36,7 +36,6 @@ function makeSnapshot(tag: string, accounts: Account[] = [], unprotectedCredenti
   return {
     accounts: accounts.length ? accounts : [makeAccount(tag, NOW.toISOString())],
     buckets: [],
-    bridge: {} as DashboardSnapshot["bridge"],
     unprotectedCredentials,
     unprotectedAccountIds: [],
   };

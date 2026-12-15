@@ -1,8 +1,5 @@
 use super::error::CommandResult;
-use crate::{
-    state::AppState,
-    store::{rotate_bridge_token, settings::AppSettings},
-};
+use crate::{state::AppState, store::settings::AppSettings};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
@@ -138,7 +135,5 @@ pub async fn delete_all_local_data(
     let _ = app;
 
     state.delete_all_local_data().await?;
-    let token = rotate_bridge_token().map_err(crate::diagnostics::command_error)?;
-    *state.bridge_token.write() = token;
     Ok(())
 }

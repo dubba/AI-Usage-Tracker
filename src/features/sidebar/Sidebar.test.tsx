@@ -221,7 +221,6 @@ describe("Sidebar", () => {
           "Devices",
           "#Advanced Section",
           "Data & Diagnostics",
-          "Integrations",
           "Keyboard Shortcuts",
         ]);
 
@@ -230,11 +229,11 @@ describe("Sidebar", () => {
         )!;
         expect(devicesBtn.getAttribute("aria-current")).toBe("location");
 
-        const integrationsBtn = [...mounted!.container.querySelectorAll<HTMLButtonElement>(".settings-jump-item")].find((btn) =>
-          btn.textContent?.includes("Integrations"),
+        const dataBtn = [...mounted!.container.querySelectorAll<HTMLButtonElement>(".settings-jump-item")].find((btn) =>
+          btn.textContent?.includes("Data & Diagnostics"),
         )!;
-        click(integrationsBtn);
-        expect(onJump).toHaveBeenCalledWith("integrations");
+        click(dataBtn);
+        expect(onJump).toHaveBeenCalledWith("data");
       } finally {
         setSyncOtherWays("off");
       }

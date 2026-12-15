@@ -57,14 +57,6 @@ pub(crate) fn read_optional_password(user: &str) -> Result<Option<String>, Store
 }
 
 #[cfg(not(target_os = "android"))]
-pub(crate) fn delete_legacy_credential(user: &str) -> Result<(), StoreError> {
-    match credential_entry_for(LEGACY_CREDENTIAL_SERVICE, user)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(StoreError::Credential(error.to_string())),
-    }
-}
-
-#[cfg(not(target_os = "android"))]
 pub(crate) fn delete_credential(user: &str) -> Result<(), StoreError> {
     let mut first_error = None;
     for service in [CREDENTIAL_SERVICE, LEGACY_CREDENTIAL_SERVICE] {

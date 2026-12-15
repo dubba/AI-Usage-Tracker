@@ -25,7 +25,7 @@ fn account(provider: Provider, source: &str, auth_required: bool) -> Account {
 #[tokio::test]
 async fn refresh_if_due_waits_for_the_refresh_interval() {
     let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
     let account = account(Provider::Openai, "wham", false);
     let fetched_at =
         chrono::DateTime::parse_from_rfc3339(&account.last_usage.as_ref().unwrap().fetched_at)
@@ -56,7 +56,7 @@ fn account_refresh_timeout_is_bounded() {
 #[tokio::test]
 async fn refresh_all_runs_without_panicking_on_empty_or_skipped() {
     let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
 
     let mut account1 = account(Provider::Openai, "test", true);
     account1.id = "account1".into();
@@ -72,7 +72,7 @@ async fn refresh_all_runs_without_panicking_on_empty_or_skipped() {
 #[tokio::test]
 async fn refresh_account_aborts_cleanly_if_account_is_missing() {
     let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
 
     let result = refresh_account(app.clone(), "nonexistent").await;
     assert!(result.is_err());
@@ -120,7 +120,7 @@ fn usage_with_one_window() -> ProviderUsage {
 
 fn test_app_with_account(id: &str) -> Arc<AppState> {
     let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
     // The temp dir must outlive the app for the whole test.
     std::mem::forget(temp);
     let mut openai = account(Provider::Openai, "wham", false);
@@ -318,7 +318,7 @@ async fn concurrent_refresh_all_awaits_in_flight_refreshes_without_duplicate_pro
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
     std::mem::forget(temp);
 
     let mut account1 = account(Provider::Openai, "wham", false);
@@ -464,7 +464,7 @@ fn history_of(app: &AppState, account_id: &str) -> Vec<crate::history::Reading> 
 }
 
 fn app_with_bare_account(id: &str, data_dir: &std::path::Path) -> Arc<AppState> {
-    let app = Arc::new(AppState::new(data_dir.to_path_buf(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(data_dir.to_path_buf()).unwrap());
     let mut openai = account(Provider::Openai, "wham", false);
     openai.id = id.into();
     app.store.upsert(openai).unwrap();
@@ -718,7 +718,7 @@ fn echo_secret(provider: &Provider, access: &str, refresh: &str) -> ProviderSecr
 fn echo_app(id: &str, provider: Provider) -> (Arc<AppState>, std::path::PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().to_path_buf();
-    let app = Arc::new(AppState::new(dir.clone(), "test-token".into()).unwrap());
+    let app = Arc::new(AppState::new(dir.clone()).unwrap());
     std::mem::forget(temp);
     let mut saved = account(provider.clone(), "previous-source", false);
     saved.id = id.into();
@@ -740,11 +740,10 @@ fn assert_marker_nowhere(app: &AppState, dir: &std::path::Path, account: &Accoun
     );
     let file = std::fs::read_to_string(dir.join("accounts.json")).unwrap();
     assert!(!file.contains(fragment), "credential reached accounts.json");
-    let public =
-        serde_json::to_string(&crate::bridge_api::public_accounts(app.store.list())).unwrap();
+    let listed = serde_json::to_string(&app.store.list()).unwrap();
     assert!(
-        !public.contains(fragment),
-        "credential reached /v1/paseo-usage"
+        !listed.contains(fragment),
+        "credential reached the account list"
     );
 }
 

@@ -3,7 +3,7 @@ use crate::{
     migrations::{migrate_google_ai_studio_accounts, normalize_legacy_text},
     refresh_loop::run_account_refresh_loop,
 };
-use crate::{diagnostics, startup, state::AppState, store::load_or_create_bridge_token};
+use crate::{diagnostics, startup, state::AppState};
 use std::sync::Arc;
 use tauri::AppHandle;
 use tauri::Manager;
@@ -34,9 +34,6 @@ pub(crate) fn initialize_backend(app: &AppHandle) -> Result<(), startup::Startup
     state.set_app_handle(app.clone());
     *GLOBAL_APP_HANDLE.lock() = Some(app.clone());
     app.manage(state.clone());
-    // Paseo runs on the desktop, so a phone has nobody to serve on loopback.
-    #[cfg(desktop)]
-    tauri::async_runtime::spawn(crate::bridge_api::run_controller(state.clone()));
     tauri::async_runtime::spawn(run_account_refresh_loop(state.clone()));
     Ok(())
 }
@@ -95,19 +92,15 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     #[cfg(target_os = "android")]
     let credential_upgrade = crate::store::upgrade_plaintext_credentials();
 
-    // A token that cannot be read (locked keychain, denied prompt) only turns
-    // the local API off; everything else keeps working.
-    let (token, bridge_unavailable) = startup::bridge_token_or_fallback(
-        load_or_create_bridge_token(),
-        crate::store::generate_bridge_token,
-    );
-    let state = Arc::new(AppState::new(data_dir.clone(), token).map_err(|error| {
+    // The Paseo Bridge (local API) is gone; its access token must not stay behind in the
+    // Keychain, Credential Manager or credentials folder.
+    crate::store::forget_bridge_token();
+    let state = Arc::new(AppState::new(data_dir.clone()).map_err(|error| {
         issue(
             "AI Usage Tracker couldn't load its saved data. Nothing was deleted",
             error,
         )
     })?);
-    state.set_bridge_unavailable(bridge_unavailable);
     // Saved sign-ins whose account is gone still hold refresh tokens. Swept here, before the
     // refresh loop or any window can save a new one (N-05).
     #[cfg(all(

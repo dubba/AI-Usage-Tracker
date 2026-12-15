@@ -1,7 +1,6 @@
 //! Native confirmation for commands the page must not be able to finish on its
-//! own: revealing the Paseo Bridge bearer token, building an air-gapped
-//! transfer (its QR frames carry their own key), and spending a saved limit
-//! reset.
+//! own: building an air-gapped transfer (its QR frames carry their own key)
+//! and spending a saved limit reset.
 //!
 //! The page asks for these when the user clicks, but code injected into the
 //! page could ask too, and the backend cannot tell a real click from a script.
@@ -19,15 +18,6 @@ pub(crate) struct SensitiveAction {
     pub confirm: &'static str,
     pub cancelled: &'static str,
 }
-
-pub(crate) const REVEAL_BRIDGE_TOKEN: SensitiveAction = SensitiveAction {
-    title: "Show the Paseo Bridge token?",
-    message: "AI Usage Tracker is about to show or copy the access token for its local usage API. \
-              Anyone who has this token can read your accounts' usage from this computer.\n\n\
-              Only continue if you just asked to reveal or copy the token.",
-    confirm: "Show Token",
-    cancelled: "Showing the token was cancelled.",
-};
 
 pub(crate) const USE_LIMIT_RESET: SensitiveAction = SensitiveAction {
     title: "Use this limit reset?",
@@ -99,7 +89,7 @@ mod tests {
     #[tokio::test]
     async fn a_confirmed_action_runs_once() {
         let runs = AtomicUsize::new(0);
-        let result = after_confirmation(&REVEAL_BRIDGE_TOKEN, async { true }, || {
+        let result = after_confirmation(&USE_LIMIT_RESET, async { true }, || {
             runs.fetch_add(1, Ordering::SeqCst);
             Ok("token")
         })
@@ -117,13 +107,6 @@ mod tests {
     #[test]
     fn sensitive_commands_ask_before_they_act() {
         for (file, source, command, action, work) in [
-            (
-                "commands/bridge.rs",
-                include_str!("commands/bridge.rs"),
-                "fn reveal_bridge_token(",
-                "confirm::REVEAL_BRIDGE_TOKEN",
-                "bridge_token.read()",
-            ),
             (
                 "commands/pairing.rs",
                 include_str!("commands/pairing.rs"),

@@ -2092,17 +2092,12 @@ html::after {
   overflow-wrap: anywhere;
 }
 
-/* Settings buttons share one calm 36px height, 10px corners, and 600 weight; Paseo Bridge buttons keep 10px corners and 650 weight. */
+/* Settings buttons share one calm 36px height, 10px corners, and 600 weight. */
 :root body .settings-style-content .button {
   min-height: 36px;
   border-radius: 10px !important;
   font-size: 13px;
   font-weight: 600 !important;
-}
-
-:root body .bridge-window-shell .button {
-  border-radius: 10px !important;
-  font-weight: 650 !important;
 }
 
 /* Solid-filled buttons on Settings (available Update / Install) keep white/on-fill labels;

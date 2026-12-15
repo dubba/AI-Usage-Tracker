@@ -5,9 +5,8 @@ import { SidebarResizeHandle } from "./SidebarResizeHandle";
 import { ALL_ACCOUNTS_GROUP_ID, isBucketGroup, type SidebarGroup } from "./sidebar-groups";
 import { SIDEBAR_ID } from "../../shared/lib/constants";
 import type { BusyKeys } from "../../shared/lib/busy";
-import { useSyncOtherWays } from "../../shared/hooks/usePreferences";
 import { useScrollThumb } from "../../shared/hooks/useScrollThumb";
-import { ArrowUpCircleIcon, CloseIcon, DatabaseIcon, DevicesIcon, GaugeIcon, KeyboardIcon, PlugIcon, SettingsIcon } from "../../shared/ui/icons";
+import { ArrowUpCircleIcon, CloseIcon, DatabaseIcon, DevicesIcon, GaugeIcon, KeyboardIcon, SettingsIcon } from "../../shared/ui/icons";
 import { isMobileDevice } from "../../shared/lib/platform";
 import type { Account, AccountBucket } from "../../types";
 import type { Section } from "../../app/useSidebarNavigation";
@@ -24,8 +23,6 @@ function settingsJumpIcon(id: SettingsSectionId) {
       return <DevicesIcon />;
     case "data":
       return <DatabaseIcon />;
-    case "integrations":
-      return <PlugIcon />;
     case "shortcuts":
       return <KeyboardIcon />;
   }
@@ -85,10 +82,9 @@ export function Sidebar({
 }) {
   // The list keeps room for its scroll bar only while it overflows, so the cards sit centered otherwise.
   const providerListRef = useRef<HTMLDivElement>(null);
-  const [legacyFeatures] = useSyncOtherWays();
   const showSettingsJump = topBar && section === "settings";
   const jumpSections = SETTINGS_JUMP_SECTIONS.filter(
-    (item) => (!isMobileDevice() || !item.desktopOnly) && (item.id !== "integrations" || legacyFeatures),
+    (item) => !isMobileDevice() || !item.desktopOnly,
   );
   const providerListOverflows = useScrollThumb(providerListRef, true, showSettingsJump ? jumpSections : groups).overflows;
 

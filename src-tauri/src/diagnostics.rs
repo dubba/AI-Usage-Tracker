@@ -178,24 +178,6 @@ pub fn build_report(
                 on_off(settings.include_beta_updates),
                 on_off(settings.autostart_enabled),
             ));
-            let runtime = state.api_runtime.read().clone();
-            line(format!(
-                "Local API: {}, {}{}",
-                if settings.paseo_bridge_enabled {
-                    "enabled"
-                } else {
-                    "disabled"
-                },
-                if runtime.running {
-                    "running"
-                } else {
-                    "not running"
-                },
-                runtime
-                    .error
-                    .map(|error| format!(" ({error})"))
-                    .unwrap_or_default(),
-            ));
             let accounts = state.store.list();
             line(format!("Accounts: {}", accounts.len()));
             for account in accounts {

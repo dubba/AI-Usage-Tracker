@@ -148,27 +148,6 @@ export type UsageAlertSetting = {
   thresholdPercent: number,
 };
 
-export type BridgeStatus = {
-  endpoint: string,
-  enabled: boolean,
-  running: boolean,
-  error: string | null,
-};
-
-export type BridgeInfo = {
-  endpoint: string,
-  /**
-   * Masked bearer token (e.g. `abcd••••••wxyz`). The full token is never
-   * sent over IPC by default; use the explicit `reveal_bridge_token`
-   * command after user confirmation to obtain it once.
-   */
-  token: string,
-  tokenLast4: string,
-  enabled: boolean,
-  running: boolean,
-  error: string | null,
-};
-
 export type AccountBucket = {
   id: string,
   name: string,
@@ -181,7 +160,6 @@ export type AccountBucket = {
 export type DashboardSnapshot = {
   accounts: Array<Account>,
   buckets: Array<AccountBucket>,
-  bridge: BridgeStatus,
   /**
    * Saved sign-ins that are still stored unencrypted (Android). The app
    * keeps retrying; the UI warns when this stays above zero.
@@ -252,7 +230,6 @@ export type WeeklyActivity = {
 
 export type AppSettings = {
   accountRefreshMinutes: number,
-  paseoBridgeEnabled: boolean,
   automaticUpdatesEnabled: boolean,
   includeBetaUpdates: boolean,
   autostartEnabled: boolean,

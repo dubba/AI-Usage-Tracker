@@ -5,7 +5,6 @@
 pub mod accounts;
 pub mod alerts;
 pub mod auth;
-pub mod bridge;
 pub mod buckets;
 pub mod error;
 pub mod history;

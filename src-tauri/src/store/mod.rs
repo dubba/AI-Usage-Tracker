@@ -26,7 +26,6 @@ pub(crate) mod settings;
 mod tests;
 
 pub use accounts::AccountStore;
-pub(crate) use credentials::generate_bridge_token;
 pub use installation::ensure_clean_installation;
 // Only `credential_file` names this type, and it is compiled under the same cfg (see above).
 #[cfg(all(target_os = "ios", not(debug_assertions)))]
@@ -39,8 +38,7 @@ pub(crate) use credentials::sweep_orphaned_credentials;
 #[cfg(any(target_os = "android", debug_assertions))]
 pub use credentials::UpgradeReport;
 pub use credentials::{
-    load_or_create_bridge_token, load_provider_secret, rotate_bridge_token, save_provider_secret,
-    upgrade_plaintext_credentials,
+    forget_bridge_token, load_provider_secret, save_provider_secret, upgrade_plaintext_credentials,
 };
 
 use parking_lot::RwLock;

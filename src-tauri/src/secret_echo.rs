@@ -4,8 +4,8 @@
 //! plan names, emails, account ids, window labels, limit-reset text. If a
 //! provider echoed a token into one of those fields (a provider bug or a
 //! tampered response), the token would land in `accounts.json`, the app's IPC
-//! responses, the diagnostics report, and `/v1/paseo-usage`. Before any of that
-//! text is stored, it is compared with every credential the account holds.
+//! responses and the diagnostics report. Before any of that text is stored, it
+//! is compared with every credential the account holds.
 //!
 //! The check matches any run of `ECHO_WINDOW_BYTES` characters from a
 //! credential, so a whole token, one JWT segment, a cookie value inside the

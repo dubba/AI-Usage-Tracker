@@ -249,7 +249,7 @@ mod tests {
 
     fn waiting_app() -> (Arc<AppState>, tempfile::TempDir) {
         let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf(), "test-token".into()).unwrap());
+        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
         app.begin_login("attempt", None).unwrap();
         (app, temp)
     }

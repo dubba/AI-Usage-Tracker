@@ -102,7 +102,7 @@ export default function App() {
   // the dashboard, the pairing dialog and the update-notes dialog need them on every page.
   const settings = useAppSettings({ reportError, clearError });
   const { appSettings, reloadFromBackend } = settings;
-  const { snapshot, setSnapshot, load } = useDashboardData({ reportError, clearError });
+  const { snapshot, load } = useDashboardData({ reportError, clearError });
   const update = useAppUpdate({ automaticUpdatesEnabled: appSettings?.automaticUpdatesEnabled });
   const inAppAlertsEnabled = !isAndroid() && !isIOS();
   const {
@@ -130,10 +130,8 @@ export default function App() {
     refreshAll,
     rename,
     remove,
-    setApiIntegrationEnabled,
-    openApiIntegrationWindow,
     redeemLimitReset,
-  } = useAccountActions({ load, setSnapshot, busy: busyKeys, reportError, clearError });
+  } = useAccountActions({ load, busy: busyKeys, reportError, clearError });
   const unprotectedSignIns = useUnprotectedSignIns({ snapshot, load, modal, dispatchModal, reportError, clearError });
   useAppMigrations(snapshot);
 
@@ -418,11 +416,6 @@ export default function App() {
             <SettingsView
               onOpenPairing={() => setPairingOpen(true)}
               onOpenLink={openLink}
-              bridge={snapshot?.bridge ?? null}
-              bridgeBusy={busy.has("toggle-api-integration")}
-              integrationWindowBusy={busy.has("open-api-integration")}
-              onToggleBridge={(enabled) => void setApiIntegrationEnabled(enabled)}
-              onViewBridgeWindow={() => void openApiIntegrationWindow()}
               onOpenUpdateNotes={() => update.setUpdateNotesOpen(true)}
               onAllDataDeleted={handleAllDataDeleted}
               jumpTarget={settingsJumpTarget}

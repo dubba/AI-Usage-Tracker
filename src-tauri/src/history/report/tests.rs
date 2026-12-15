@@ -175,7 +175,7 @@ fn account(
 
 fn app() -> (tempfile::TempDir, AppState) {
     let root = tempfile::tempdir().unwrap();
-    let mut app = AppState::new(root.path().to_path_buf(), "test-token".into()).unwrap();
+    let mut app = AppState::new(root.path().to_path_buf()).unwrap();
     // The history works from a pinned clock, not the machine's.
     app.history = HistoryStore::load_at(root.path(), now());
     (root, app)
