@@ -276,10 +276,10 @@ const SENSITIVE_KEYS: &[&str] = &[
     "token",
 ];
 
-/// Query parameters that carry an OAuth authorization code or state. Redacted
-/// only in query-string form (`?code=…`, `&state=…`), so prose such as "status
-/// code: 404" or "state: waiting" is left alone.
-const QUERY_SENSITIVE_KEYS: &[&str] = &["code", "state"];
+/// Query parameters that carry an OAuth authorization code or state, an API key, a session, a
+/// signature or other credentials. Redacted only in query-string form (`?code=…`, `&key=…`), so
+/// prose such as "status code: 404", "state: waiting" or "key: weekly" is left alone.
+const QUERY_SENSITIVE_KEYS: &[&str] = &["code", "state", "key", "session", "sig", "auth"];
 
 /// Keys whose value is the rest of the line (headers with spaces and `;`).
 const LINE_VALUED_KEYS: &[&str] = &["authorization", "set-cookie", "cookie"];
@@ -434,14 +434,35 @@ fn redact_tokens(text: &str) -> String {
     let mut token = String::new();
     for ch in text.chars() {
         if ch.is_whitespace() {
-            out.push_str(&redact_token(&token));
+            out.push_str(&redact_word(&token));
             token.clear();
             out.push(ch);
         } else {
             token.push(ch);
         }
     }
-    out.push_str(&redact_token(&token));
+    out.push_str(&redact_word(&token));
+    out
+}
+
+/// One whitespace-separated word. A URL is a single word, and a secret inside it (a path
+/// segment, a query value under a name not listed above) would hide in the whole, so a word
+/// with URL delimiters is checked piece by piece between them.
+fn redact_word(word: &str) -> String {
+    const URL_DELIMITERS: &[char] = &['?', '&', '=', '#', '/'];
+    let whole = redact_token(word);
+    if whole != word || !word.contains(URL_DELIMITERS) {
+        return whole;
+    }
+    let mut out = String::with_capacity(word.len());
+    let mut rest = word;
+    while let Some(at) = rest.find(URL_DELIMITERS) {
+        out.push_str(&redact_token(&rest[..at]));
+        let delimiter = rest[at..].chars().next().expect("found a delimiter");
+        out.push(delimiter);
+        rest = &rest[at + delimiter.len_utf8()..];
+    }
+    out.push_str(&redact_token(rest));
     out
 }
 
@@ -514,17 +535,35 @@ fn redact_home_folders(text: &str) -> String {
         if let Ok(home) = std::env::var(variable) {
             // Skip trivial values such as "/" that would mangle everything.
             if home.len() > 3 {
-                text = text.replace(&home, "~");
+                text = replace_ignoring_ascii_case(&text, &home, "~");
             }
         }
     }
     text
 }
 
+/// `text` with every occurrence of `needle` replaced, ignoring ASCII case: Windows paths come
+/// back as `C:\Users\Name` or `c:\users\name` depending on the API that wrote them.
+fn replace_ignoring_ascii_case(text: &str, needle: &str, replacement: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let needle = needle.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while let Some(found) = lower[index..].find(&needle) {
+        out.push_str(&text[index..index + found]);
+        out.push_str(replacement);
+        index += found + needle.len();
+    }
+    out.push_str(&text[index..]);
+    out
+}
+
 fn replace_folder_after(text: &str, marker: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(found) = rest.find(marker) {
+    // ASCII lowercasing keeps byte offsets, so a match in the lowercase copy is one in `rest`.
+    let marker_lower = marker.to_ascii_lowercase();
+    while let Some(found) = rest.to_ascii_lowercase().find(&marker_lower) {
         out.push_str(&rest[..found]);
         let after = &rest[found + marker.len()..];
         let name_end = after

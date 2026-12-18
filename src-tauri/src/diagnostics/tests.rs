@@ -275,3 +275,50 @@ fn an_unchanged_line_is_logged_once_per_key() {
     ));
     assert!(changed_since_last(key, "2 offered, 1 kept"));
 }
+
+#[test]
+fn credentials_in_other_query_keys_are_removed() {
+    for key in ["key", "session", "sig", "auth"] {
+        let text = format!("GET https://example.com/v1/models?{key}=plainvalue&alt=json failed");
+        let redacted = redact(&text);
+        assert!(!redacted.contains("plainvalue"), "{key}: {redacted}");
+        assert!(redacted.contains("&alt=json"), "{key}: {redacted}");
+    }
+    // Only in query form: prose keeps these words.
+    assert_eq!(redact("key: weekly limit"), "key: weekly limit");
+    assert_eq!(redact("session ended"), "session ended");
+}
+
+#[test]
+fn a_secret_inside_a_url_is_removed_without_dropping_the_url() {
+    let secret = "AbCdEf0123456789AbCdEf0123456789xyz";
+    for url in [
+        format!("https://hooks.example.com/services/{secret}/send"),
+        format!("https://example.com/cb?x={secret}&y=1"),
+        format!("https://example.com/page#{secret}"),
+    ] {
+        let redacted = redact(&format!("request to {url} failed"));
+        assert!(!redacted.contains(secret), "{redacted}");
+        assert!(redacted.contains("https:"), "{redacted}");
+        assert!(redacted.contains("example.com"), "{redacted}");
+    }
+    let text = "fetched https://api.anthropic.com/api/oauth/usage?beta=true in 120 ms";
+    assert_eq!(redact(text), text);
+}
+
+#[test]
+fn windows_home_folders_are_removed_whatever_their_case() {
+    assert_eq!(
+        redact(r"c:\users\bob\appdata\roaming\app"),
+        r"c:~\appdata\roaming\app"
+    );
+    assert_eq!(redact(r"C:\USERS\Bob\x"), r"C:~\x");
+    assert_eq!(
+        replace_ignoring_ascii_case(
+            r"open C:\Users\Bob\x and c:\users\bob\y",
+            r"C:\Users\Bob",
+            "~"
+        ),
+        r"open ~\x and ~\y"
+    );
+}
