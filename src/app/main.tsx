@@ -6,6 +6,7 @@ import App from "./App";
 import { StartupGate } from "../features/startup/StartupGate";
 import { LEGACY_STORAGE, storageKeys, storageRemove } from "../shared/lib/storage";
 import { initTheme } from "../shared/lib/theme";
+import { watchKeyboardModality } from "../shared/lib/keyboard-modality";
 import "../styles/base.css";
 import "../styles/shell-patches.css";
 import "../styles/obsidian-dashboard.css";
@@ -16,6 +17,7 @@ import "../styles/account-card-responsive.css";
 import "../styles/sidebar-list.css";
 
 initTheme();
+watchKeyboardModality();
 
 // One-time removal of keys older versions wrote: account emails, the collapsed Advanced state and
 // the Legacy Features switch.

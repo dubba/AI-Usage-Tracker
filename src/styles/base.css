@@ -16,10 +16,11 @@
   outline: none;
 }
 
-/* Touch screens (phones, tablets) have no Tab key, so the keyboard ring would only ever show for
-   focus the app moved itself. */
+/* On a touch screen the ring would mostly show for focus the app moved itself, so it stays hidden
+   until a keyboard is actually used: an iPad or touchscreen laptop with a keyboard sets
+   data-keyboard-nav on Tab or an arrow key, and the next tap clears it (keyboard-modality.ts). */
 @media (hover: none) and (pointer: coarse) {
-  :focus-visible {
+  :root:not([data-keyboard-nav]) :focus-visible {
     outline: none;
   }
 }

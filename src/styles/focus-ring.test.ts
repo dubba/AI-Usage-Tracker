@@ -10,8 +10,12 @@ describe("the keyboard focus ring", () => {
     expect(BASE).toMatch(/(^|\n):focus-visible\s*\{\s*outline:\s*2px solid var\(--purple\);/);
   });
 
-  it("is never drawn on a touch screen, which has no Tab key", () => {
-    expect(BASE).toMatch(/@media \(hover: none\) and \(pointer: coarse\)\s*\{\s*:focus-visible\s*\{\s*outline:\s*none;/);
+  it("is hidden on a touch screen until a keyboard is used", () => {
+    expect(BASE).toMatch(
+      /@media \(hover: none\) and \(pointer: coarse\)\s*\{\s*:root:not\(\[data-keyboard-nav\]\) :focus-visible\s*\{\s*outline:\s*none;/,
+    );
+    // No rule hides it on touch screens unconditionally.
+    expect(BASE).not.toMatch(/@media \(hover: none\) and \(pointer: coarse\)\s*\{\s*:focus-visible\s*\{/);
   });
 
   it("is never drawn around a dialog's own box, which is not in the Tab order", () => {
