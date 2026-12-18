@@ -927,3 +927,35 @@ fn notes_since_shows_at_most_the_ten_newest_releases() {
     assert_eq!(headings.last(), Some(&"## v0.7.6"));
     assert_eq!(date.as_deref(), Some("v0.7.15-published"));
 }
+
+#[test]
+fn a_fetched_release_listing_is_reused_for_one_minute_only() {
+    let fetched = std::time::Instant::now();
+    let listing = Arc::new(serde_json::json!([{ "tag_name": "v1.0.0" }]));
+    let cached = Some((fetched, listing.clone()));
+
+    let soon = reusable_listing(&cached, fetched + Duration::from_secs(59));
+    assert!(soon.is_some_and(|reused| Arc::ptr_eq(&reused, &listing)));
+    assert!(reusable_listing(&cached, fetched + Duration::from_secs(60)).is_none());
+    assert!(reusable_listing(&None, fetched).is_none());
+}
+
+#[tokio::test]
+async fn release_lookup_refuses_a_redirect_to_plain_http() {
+    use axum::{response::Redirect, routing::get, Router};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = Router::new()
+        .route(
+            "/",
+            get(move || async move { Redirect::temporary(&format!("http://{address}/listing")) }),
+        )
+        // Following the redirect would succeed: the target is a valid listing.
+        .route("/listing", get(|| async { "[]" }));
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    let error = fetch_github_json(&format!("http://{address}/"))
+        .await
+        .expect_err("a redirect to plain HTTP must fail the release lookup");
+    assert!(error.starts_with("Unable to check for updates"), "{error}");
+}

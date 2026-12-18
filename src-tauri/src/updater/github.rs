@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 
 pub(super) const GITHUB_RELEASES_PAGE_URL: &str =
     "https://github.com/dubba/AI-Usage-Tracker/releases/latest";
@@ -16,6 +17,14 @@ pub(super) const GITHUB_LATEST_RELEASE_URL: &str =
 /// lists, well under 1 MiB in practice) the app will read. A bigger answer is
 /// refused instead of buffered.
 pub(super) const MAX_RELEASE_JSON_BYTES: usize = 4 * 1024 * 1024;
+
+/// How long one fetched release listing answers later requests. A single
+/// update check reads the listing up to three times (the beta manifest, the
+/// newest release, the notes the user missed); this keeps that to one request.
+const RELEASE_LISTING_REUSE: Duration = Duration::from_secs(60);
+
+static RELEASE_LISTING: parking_lot::Mutex<Option<(Instant, Arc<serde_json::Value>)>> =
+    parking_lot::Mutex::new(None);
 
 /// Hosts a release download may be redirected through: GitHub itself, then the
 /// storage hosts it hands asset downloads to.
@@ -212,9 +221,11 @@ pub(super) fn newest_release_in_listing<'a>(
 
 /// Fetches one of the repository's release endpoints as JSON, with the error wording the update
 /// window shows.
-async fn fetch_github_json(url: &str) -> Result<serde_json::Value, String> {
+pub(super) async fn fetch_github_json(url: &str) -> Result<serde_json::Value, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
+        // HTTPS only on every hop, like the provider clients.
+        .redirect(crate::state::provider_redirects())
         .build()
         .map_err(|error| format!("Unable to check for updates: {error}"))?;
 
@@ -253,21 +264,40 @@ async fn fetch_github_json(url: &str) -> Result<serde_json::Value, String> {
     Ok(body)
 }
 
+/// The repository's release listing, reusing one fetched in the last
+/// [`RELEASE_LISTING_REUSE`]. Only a successful answer is kept.
+async fn fetch_release_listing() -> Result<Arc<serde_json::Value>, String> {
+    if let Some(listing) = reusable_listing(&RELEASE_LISTING.lock(), Instant::now()) {
+        return Ok(listing);
+    }
+    let listing = Arc::new(fetch_github_json(GITHUB_RELEASES_LIST_URL).await?);
+    *RELEASE_LISTING.lock() = Some((Instant::now(), listing.clone()));
+    Ok(listing)
+}
+
+pub(super) fn reusable_listing(
+    cached: &Option<(Instant, Arc<serde_json::Value>)>,
+    now: Instant,
+) -> Option<Arc<serde_json::Value>> {
+    cached
+        .as_ref()
+        .filter(|(fetched, _)| now.saturating_duration_since(*fetched) < RELEASE_LISTING_REUSE)
+        .map(|(_, listing)| listing.clone())
+}
+
 pub(super) async fn fetch_github_latest_release(
     include_prereleases: bool,
     required_asset: Option<&str>,
 ) -> Result<GitHubLatestRelease, String> {
-    let body = fetch_github_json(if include_prereleases {
-        GITHUB_RELEASES_LIST_URL
-    } else {
-        GITHUB_LATEST_RELEASE_URL
-    })
-    .await?;
+    let listing;
+    let latest;
     let json = if include_prereleases {
-        newest_release_in_listing(&body, required_asset)
+        listing = fetch_release_listing().await?;
+        newest_release_in_listing(&listing, required_asset)
             .ok_or("Unable to check for updates: GitHub returned no matching releases.")?
     } else {
-        &body
+        latest = fetch_github_json(GITHUB_LATEST_RELEASE_URL).await?;
+        &latest
     };
     let tag = json
         .get("tag_name")
@@ -380,7 +410,7 @@ pub(super) async fn fetch_notes_since(
     target: &str,
     include_prereleases: bool,
 ) -> Option<(String, Option<String>)> {
-    let listing = fetch_github_json(GITHUB_RELEASES_LIST_URL).await.ok()?;
+    let listing = fetch_release_listing().await.ok()?;
     notes_since(&listing, current, target, include_prereleases)
 }
 
