@@ -25,7 +25,7 @@
       "firstCardMs": 63.6,
       "cards": 1,
       "domNodes": 420,
-      "ipcCalls": 23,
+      "ipcCalls": 21,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -36,8 +36,8 @@
         "get_dashboard_snapshot": 1,
         "plugin:event|listen": 5,
         "plugin:app|version": 1,
-        "check_for_app_update": 2,
-        "get_pending_update_notice": 2,
+        "check_for_app_update": 1,
+        "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
         "current_login_status": 1,
         "get_weekly_activity": 3
@@ -57,7 +57,7 @@
       "firstCardMs": 75.6,
       "cards": 8,
       "domNodes": 994,
-      "ipcCalls": 23,
+      "ipcCalls": 21,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -68,8 +68,8 @@
         "get_dashboard_snapshot": 1,
         "plugin:event|listen": 5,
         "plugin:app|version": 1,
-        "check_for_app_update": 2,
-        "get_pending_update_notice": 2,
+        "check_for_app_update": 1,
+        "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
         "current_login_status": 1,
         "get_weekly_activity": 3
@@ -89,7 +89,7 @@
       "firstCardMs": 92.2,
       "cards": 30,
       "domNodes": 2577,
-      "ipcCalls": 23,
+      "ipcCalls": 21,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -100,8 +100,8 @@
         "get_dashboard_snapshot": 1,
         "plugin:event|listen": 5,
         "plugin:app|version": 1,
-        "check_for_app_update": 2,
-        "get_pending_update_notice": 2,
+        "check_for_app_update": 1,
+        "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
         "current_login_status": 1,
         "get_weekly_activity": 3
@@ -121,7 +121,7 @@
       "firstCardMs": 103.3,
       "cards": 64,
       "domNodes": 5026,
-      "ipcCalls": 23,
+      "ipcCalls": 21,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -132,8 +132,8 @@
         "get_dashboard_snapshot": 1,
         "plugin:event|listen": 5,
         "plugin:app|version": 1,
-        "check_for_app_update": 2,
-        "get_pending_update_notice": 2,
+        "check_for_app_update": 1,
+        "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
         "current_login_status": 1,
         "get_weekly_activity": 3
@@ -153,7 +153,7 @@
       "firstCardMs": 245.1,
       "cards": 8,
       "domNodes": 1064,
-      "ipcCalls": 20,
+      "ipcCalls": 18,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -163,8 +163,8 @@
         "get_dashboard_snapshot": 1,
         "plugin:event|listen": 4,
         "plugin:app|version": 1,
-        "check_for_app_update": 2,
-        "get_pending_update_notice": 2,
+        "check_for_app_update": 1,
+        "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
         "current_login_status": 1,
         "get_weekly_activity": 3
@@ -185,7 +185,7 @@
       "firstCardMs": 185.8,
       "cards": 400,
       "domNodes": 36035,
-      "ipcCalls": 23,
+      "ipcCalls": 21,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -196,8 +196,8 @@
         "get_dashboard_snapshot": 1,
         "plugin:event|listen": 5,
         "plugin:app|version": 1,
-        "check_for_app_update": 2,
-        "get_pending_update_notice": 2,
+        "check_for_app_update": 1,
+        "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
         "current_login_status": 1,
         "get_weekly_activity": 3
@@ -209,5 +209,6 @@
       "idleTimerCallbacksPerSec": 1,
       "reloadScriptMs": 208.1
     }
-  ]
+  ],
+  "note": "IPC counts lowered by hand after 424706d7 (one launch update check, one pending-notice read); the timings are still those recorded at 74fa4bfe."
 }
