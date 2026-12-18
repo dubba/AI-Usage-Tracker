@@ -88,6 +88,60 @@ describe("useModalA11y", () => {
     expect(document.activeElement?.classList.contains("ui-modal-close")).toBe(true);
   });
 
+  describe("stacked dialogs", () => {
+    /** A form dialog whose confirmation is a sibling in the page, as ConfirmDialog's portal is. */
+    function Stacked({ onParentClose }: { onParentClose: () => void }) {
+      const [confirming, setConfirming] = useState(false);
+      const parentRef = useRef<HTMLElement>(null);
+      const childRef = useRef<HTMLElement>(null);
+      useModalA11y(parentRef, true, onParentClose);
+      useModalA11y(childRef, confirming, () => setConfirming(false));
+      return (
+        <>
+          <section ref={parentRef} role="dialog" aria-modal="true" aria-label="Parent">
+            <button type="button" onClick={() => setConfirming(true)}>Delete</button>
+            <button type="button">Parent last</button>
+          </section>
+          {confirming ? (
+            <section ref={childRef} role="alertdialog" aria-modal="true" aria-label="Confirm">
+              <button type="button">Cancel</button>
+              <button type="button">Confirm</button>
+            </section>
+          ) : null}
+        </>
+      );
+    }
+    const button = (label: string) => Array.from(document.querySelectorAll("button")).find((el) => el.textContent === label)!;
+    const tab = (shiftKey = false) =>
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
+      });
+
+    it("lets Escape close only the confirmation on top", () => {
+      const onParentClose = vi.fn();
+      mounted = mount(<Stacked onParentClose={onParentClose} />);
+      act(() => button("Delete").click());
+      expect(document.querySelector("[aria-label=Confirm]")!.contains(document.activeElement)).toBe(true);
+
+      pressKey("Escape");
+      expect(document.querySelector("[aria-label=Confirm]")).toBeNull();
+      expect(onParentClose).not.toHaveBeenCalled();
+
+      pressKey("Escape");
+      expect(onParentClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps Tab inside the confirmation on top", () => {
+      mounted = mount(<Stacked onParentClose={vi.fn()} />);
+      act(() => button("Delete").click());
+      button("Confirm").focus();
+      tab();
+      expect(document.activeElement).toBe(button("Cancel"));
+      tab(true);
+      expect(document.activeElement).toBe(button("Confirm"));
+    });
+  });
+
   it("closes on Escape", () => {
     mounted = mount(<Opener />);
     act(() => document.querySelector("button")!.click());

@@ -107,6 +107,27 @@ describe("AccountCardMenu", () => {
     expect(document.activeElement).toBe(toggle());
   });
 
+  it("leaves focus in a dialog that an action opens, and the toggle gets it back afterwards", () => {
+    vi.useFakeTimers();
+    const h = handlers();
+    // Stands in for the Notifications dialog: it takes focus when the action runs.
+    h.onNotifications.mockImplementation(() => {
+      const dialog = document.createElement("button");
+      dialog.id = "dialog-control";
+      document.body.appendChild(dialog);
+      dialog.focus();
+    });
+    mounted = mount(<Harness handlers={h} />);
+    click(toggle());
+    click(items().find((item) => item.classList.contains("notify-action"))!);
+    expect(h.onNotifications).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.runAllTimers();
+    });
+    expect(document.activeElement?.id).toBe("dialog-control");
+    document.getElementById("dialog-control")!.remove();
+  });
+
   it("moves with a direction", () => {
     const h = handlers();
     mounted = mount(<Harness handlers={h} />);

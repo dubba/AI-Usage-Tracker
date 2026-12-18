@@ -163,9 +163,14 @@ export function AccountCardMenu({
   });
   useMenuKeyboardNav({ open, menuRef, itemSelector: ".mobile-dropdown-item" });
 
-  /** Close the menu, then run the action. */
+  /**
+   * Close the menu, then run the action. Focus goes back to the toggle first, before the item
+   * holding it unmounts: a dialog the action opens (Notifications, Remove) then takes it from the
+   * toggle and returns it there on closing. Restoring it afterwards took it back from that dialog.
+   */
   const choose = (action: () => void) => () => {
-    close(true);
+    toggleRef.current?.focus({ preventScroll: true });
+    close(false);
     action();
   };
 

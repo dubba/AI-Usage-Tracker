@@ -10,6 +10,21 @@ const FOCUSABLE_SELECTOR = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(", ");
 
+/**
+ * Every open dialog's container, oldest first. A dialog opened from another one (a confirmation
+ * over its form) is a sibling in the page, and both listen for keys on the document, so without
+ * this the one underneath also took Escape and Tab.
+ */
+const openDialogs: HTMLElement[] = [];
+
+/** The open dialog that holds focus (the innermost, if one sits inside another), else the newest. */
+function topDialog(): HTMLElement | undefined {
+  const active = document.activeElement;
+  const holding = openDialogs.filter((dialog) => active instanceof Node && dialog.contains(active));
+  return holding.find((dialog) => !holding.some((other) => other !== dialog && dialog.contains(other)))
+    ?? openDialogs[openDialogs.length - 1];
+}
+
 export function focusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (element) => element.offsetParent !== null,
@@ -18,7 +33,8 @@ export function focusableElements(container: HTMLElement): HTMLElement[] {
 
 /**
  * Accessibility behavior shared by every modal dialog in the app:
- * - traps Tab / Shift+Tab within the dialog while it is open
+ * - traps Tab / Shift+Tab within the dialog while it is open; with dialogs stacked, only the top one
+ *   handles Tab and Escape
  * - closes on Escape (unless an inner dropdown menu is open; the dropdown
  *   consumes Escape to close itself first)
  * - moves focus into the dialog on open (to an element marked `data-autofocus`, else the dialog
@@ -48,6 +64,7 @@ export function useModalA11y(
     const previousActiveElement = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    openDialogs.push(container);
 
     if (!container.contains(document.activeElement)) {
       const candidates = focusableElements(container);
@@ -66,6 +83,8 @@ export function useModalA11y(
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      if (topDialog() !== container) return;
       if (event.key === "Escape") {
         // An open dropdown inside the dialog closes itself on Escape; the
         // modal must not close in the same key press.
@@ -130,6 +149,8 @@ export function useModalA11y(
       backdrop?.classList.remove("keyboard-open");
       container.removeEventListener("focusin", handleFocusIn);
       document.removeEventListener("keydown", handleKeyDown, true);
+      const index = openDialogs.indexOf(container);
+      if (index !== -1) openDialogs.splice(index, 1);
       document.body.style.overflow = previousOverflow;
       if (previousActiveElement?.isConnected) {
         previousActiveElement.focus({ preventScroll: true });
