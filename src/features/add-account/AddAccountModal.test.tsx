@@ -54,7 +54,10 @@ const heading = () => $("#add-account-title").textContent;
 
 function emit(status: Partial<LoginStatus> & { attemptId: string; status: LoginStatus["status"] }) {
   const full = { message: null, account: null, projects: null, selectedProjectId: null, ...status } as LoginStatus;
-  for (const listener of [...login.listeners]) listener(full);
+  // A status event updates the modal's state, so it runs inside act like a real event would.
+  act(() => {
+    for (const listener of [...login.listeners]) listener(full);
+  });
 }
 
 function chooseProvider(label: string) {

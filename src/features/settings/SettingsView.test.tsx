@@ -259,8 +259,11 @@ describe("General", () => {
       expect(document.activeElement).toBe(reopened);
       click(reopened.querySelector<HTMLButtonElement>(".accent-done-btn")!);
     } finally {
-      setThemePreference("dark");
-      setAccentColor(DEFAULT_ACCENT_COLOR);
+      // Still mounted: the restored preferences re-render the section.
+      act(() => {
+        setThemePreference("dark");
+        setAccentColor(DEFAULT_ACCENT_COLOR);
+      });
     }
   });
 
@@ -275,7 +278,7 @@ describe("General", () => {
       expect(getBottomNavLabels()).toBe("off");
       expect(toggleLabelled("setting-nav-labels-label").getAttribute("aria-checked")).toBe("false");
     } finally {
-      setBottomNavLabels("on");
+      act(() => setBottomNavLabels("on"));
       vi.restoreAllMocks();
     }
   });
@@ -360,7 +363,7 @@ describe("General", () => {
       click(toggleLabelled("setting-nav-labels-label"));
       expect(getBottomNavLabels()).toBe("on");
     } finally {
-      setBottomNavLabels("on");
+      act(() => setBottomNavLabels("on"));
       vi.restoreAllMocks();
     }
   });

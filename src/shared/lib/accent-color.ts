@@ -2,6 +2,7 @@ import { bridgeApi } from "./api";
 import { logIgnored } from "./log";
 import { createPreferenceStore } from "./preference-store";
 import { STORAGE_KEYS } from "./storage";
+import { hasTauriBridge } from "./tauri-env";
 import type { ResolvedTheme } from "./theme";
 
 /** The app's default accent color (`--purple-fill` in `src/styles/tokens.css`). */
@@ -444,6 +445,7 @@ export function applyAccentColorToDocument(resolvedTheme: ResolvedTheme = curren
 }
 
 async function applyAccentColorToWindow(): Promise<void> {
+  if (!hasTauriBridge()) return;
   try {
     await bridgeApi.setTitleBarColor(store.get());
   } catch (cause) {

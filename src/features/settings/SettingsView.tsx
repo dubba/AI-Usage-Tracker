@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { DevicesIcon, SettingsIcon } from "../../shared/ui/icons";
 import { SETTINGS_DESCRIPTION } from "../../shared/lib/constants";
 import { isMobileDevice } from "../../shared/lib/platform";
@@ -31,6 +31,8 @@ export function SettingsView({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const suppressScrollSpyRef = useRef(false);
+  // The jump runs when the target changes, never because the parent passed a new callback.
+  const reportJumpedSection = useEffectEvent((section: SettingsSectionId) => onActiveSectionChange?.(section));
 
   useEffect(() => {
     if (!jumpTarget) return;
@@ -65,7 +67,7 @@ export function SettingsView({
       } else {
         scroller.scrollTop = top;
       }
-      onActiveSectionChange?.(jumpTarget.section);
+      reportJumpedSection(jumpTarget.section);
     });
     return () => {
       window.cancelAnimationFrame(frame);

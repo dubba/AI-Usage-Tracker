@@ -2,6 +2,7 @@ import { applyAccentColorToDocument, initAccentColor } from "./accent-color";
 import { logIgnored } from "./log";
 import { createPreferenceStore } from "./preference-store";
 import { STORAGE_KEYS } from "./storage";
+import { hasTauriBridge } from "./tauri-env";
 
 /** "oled" is the dark theme with pure black surfaces instead of grays. */
 export type ThemePreference = "dark" | "oled" | "light" | "system";
@@ -37,6 +38,7 @@ function applyToDocument(): void {
 
 // Keeps the native title bar in step with the page. `null` hands control back to the OS.
 async function applyToWindow(): Promise<void> {
+  if (!hasTauriBridge()) return;
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     const preference = store.get();
