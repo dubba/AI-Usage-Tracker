@@ -585,3 +585,14 @@ test("the signing key check runs by hand from main only, in the release Environm
     assert.equal(run(ref).status, 1, `ref ${JSON.stringify(ref)} must be refused`);
   }
 });
+
+test("preflight and CI ignore the same cargo audit advisories", () => {
+  const auditToml = readFileSync(resolve(workflowsDir, "../../src-tauri/.cargo/audit.toml"), "utf-8");
+  const local = [...auditToml.matchAll(/^\s*"(RUSTSEC-\d{4}-\d{4})"/gm)].map((m) => m[1]).sort();
+  const validate = workflows.find((w) => w.name === "validate.yml").text;
+  const ignore = /^\s*ignore:\s*(\S+)\s*$/m.exec(jobText(validate, "dependency-audit"));
+  assert.ok(ignore, "dependency-audit passes an ignore list");
+  const ci = ignore[1].split(",").sort();
+  assert.ok(local.length > 0, "audit.toml lists advisories");
+  assert.deepEqual(ci, local);
+});

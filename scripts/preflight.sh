@@ -228,8 +228,13 @@ fi
     skip "npm run test:* scripts" "no script or workflow changes in push"
   fi
   if [ "$need_npm" = 1 ]; then
+    # Full tree, dev tools included: the Vite dev server listens on the LAN
+    # for phone development, so a Critical advisory there blocks the push.
+    # High findings only warn (CI gates shipped dependencies separately).
+    step "npm audit (critical)" fail npm audit --audit-level=critical
     step "npm audit" warn npm audit --audit-level=high
   else
+    skip "npm audit (critical)" "no Rust or frontend changes in push"
     skip "npm audit" "no Rust or frontend changes in push"
   fi
   if [ "$rust" != 1 ]; then
@@ -276,7 +281,7 @@ wait
 
 failed=0
 order=("worktree" "npm ci" "cargo fmt --check" "npm run check" "npm run build" "npm test"
-  "npm run test:* scripts" "${cargo_ids[@]}" "npm audit" "cargo audit")
+  "npm run test:* scripts" "${cargo_ids[@]}" "npm audit (critical)" "npm audit" "cargo audit")
 for id in "${order[@]}"; do
   state=$(cat "$logs/$id.state" 2>/dev/null || echo "FAIL (no result)")
   case $state in
