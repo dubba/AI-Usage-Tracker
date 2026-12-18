@@ -1,10 +1,32 @@
 # Changelog
 
-## Unreleased (1 change)
+## Unreleased (17 changes)
 
-### Improved (1)
+### Security (4)
+
+- On Mac and Windows, the sign-in window now opens only its own sign-in's return address on this computer, so another program listening on a local port can no longer receive the sign-in code. The app's sign-in listener also refuses requests from web pages that disguise themselves as this computer.
+- Update checks now refuse to be redirected to an unencrypted address.
+- The app's window no longer has permission to change Launch at Startup, send notifications or save the window layout by itself; the app does those from its own code, as it already did.
+- **Copy Diagnostics** now also removes keys and tokens that sit inside web addresses, more kinds of sign-in values in addresses, and Windows user names written in lowercase.
+
+### Improved (2)
 
 - **Copy Diagnostics** now shows how long the app took to start and how long each refresh took, per provider, which helps when reporting a slow app. The Claude limit-resets line now appears only when it changes instead of after every refresh, so the log keeps more history.
+- The app now checks for updates once when it starts instead of two or three times, and with beta updates on, or on phones, each check downloads GitHub's release list once instead of up to three times.
+
+### Fixed (11)
+
+- Editing a group no longer loses your unsaved changes every 30 seconds when the dashboard refreshes.
+- Settings > Updates no longer shows a green "Up to date" when the update check failed or has not run yet. It now says "Couldn't check for updates" or "Not checked yet", and a failed check no longer hides an update found earlier.
+- If an account's notification settings can't be loaded, the dialog now says so and offers Try Again, instead of showing the defaults and letting them be saved over your real settings.
+- **Clear Usage History** now clears the charts on the Usage page right away instead of leaving the old bars until the next refresh.
+- An OpenCode Go account no longer fails every refresh when its usage page contains certain characters or an unexpected reset time.
+- On the Usage page, an Antigravity account's model groups now say "week ended" once their weekly limit resets, instead of showing last week's percentage as this week's, like the other accounts already did.
+- On a French (AZERTY) keyboard, ⌘Q no longer counts as the Add Account shortcut, and keyboard shortcuts no longer act behind an open card menu or dropdown list.
+- Pressing Escape in a confirmation shown over another dialog, as in Sync Devices, now closes only the confirmation. Choosing Notifications or Remove from an account card's menu no longer moves keyboard focus out of the dialog it opens.
+- Changing two settings quickly no longer shows one of them going back to its old value or stops showing that it is still saving, and pressing Launch at Startup twice quickly no longer sends the same change twice.
+- If choosing a Google Cloud project for Google AI Studio usage fails, the project list comes back so you can choose again. Before, every later attempt said another sign-in was in progress until the app restarted.
+- On an iPad or a touchscreen computer with a keyboard, the focus outline now shows once you press Tab or an arrow key, so you can see where you are. Phones still show none.
 
 ## v0.7.8 - 2026-12-17 (6 changes)
 
