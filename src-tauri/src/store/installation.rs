@@ -9,6 +9,20 @@ use std::path::Path;
 
 pub const INSTALLATION_RECEIPT_FILE: &str = ".installation_receipt";
 
+/// The identifier the shipped app is built with (`tauri.conf.json`). Tauri names the data folder
+/// after it on every platform; a test keeps the two in step.
+pub(crate) const SHIPPING_IDENTIFIER: &str = "com.dubba.ai.usage.tracker";
+
+/// True when `data_dir` is the shipped app's own data folder.
+///
+/// Saved sign-ins live under fixed Keychain / Credential Manager service names that do not depend
+/// on the identifier. A build with another identifier (a QA or benchmark copy) gets an empty data
+/// folder of its own but sees the real app's entries, so it must never purge them as "left over
+/// from an uninstall" or sweep them as "belonging to no account": they belong to the real app.
+pub(crate) fn owns_shared_credentials(data_dir: &Path) -> bool {
+    data_dir.file_name().and_then(|name| name.to_str()) == Some(SHIPPING_IDENTIFIER)
+}
+
 const KNOWN_METADATA_FILES: &[&str] = &[
     "accounts.json",
     "accounts.json.bak",
@@ -43,7 +57,7 @@ pub fn ensure_clean_installation(data_dir: &Path) {
         return;
     }
 
-    if !has_existing_metadata(data_dir) {
+    if !has_existing_metadata(data_dir) && owns_shared_credentials(data_dir) {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             if let Err(err) =
@@ -69,6 +83,44 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn shipping_identifier_matches_the_app_configuration() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"].as_str(), Some(SHIPPING_IDENTIFIER));
+    }
+
+    #[test]
+    fn only_the_shipping_data_folder_owns_the_shared_credentials() {
+        let parent = tempdir().unwrap();
+        assert!(owns_shared_credentials(
+            &parent.path().join(SHIPPING_IDENTIFIER)
+        ));
+        for other in [
+            "com.dubba.ai.usage.tracker.check",
+            "com.dubba.ai.usage.tracker.bench",
+            "com.example.other",
+            "",
+        ] {
+            assert!(
+                !owns_shared_credentials(&parent.path().join(other)),
+                "{other:?} must not purge or sweep the real app's sign-ins"
+            );
+        }
+        // A folder that merely contains the identifier further up is not the app's own.
+        assert!(!owns_shared_credentials(
+            &parent.path().join(SHIPPING_IDENTIFIER).join("nested")
+        ));
+    }
+
+    #[test]
+    fn a_foreign_identifier_still_gets_its_receipt() {
+        let parent = tempdir().unwrap();
+        let dir = parent.path().join("com.dubba.ai.usage.tracker.check");
+        ensure_clean_installation(&dir);
+        assert!(dir.join(INSTALLATION_RECEIPT_FILE).exists());
+    }
 
     #[test]
     fn fresh_directory_has_no_existing_metadata() {

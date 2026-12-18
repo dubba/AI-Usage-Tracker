@@ -27,6 +27,7 @@ mod tests;
 
 pub use accounts::AccountStore;
 pub use installation::ensure_clean_installation;
+pub(crate) use installation::owns_shared_credentials;
 // Only `credential_file` names this type, and it is compiled under the same cfg (see above).
 #[cfg(all(target_os = "ios", not(debug_assertions)))]
 pub use credentials::allow_background_credential_access;

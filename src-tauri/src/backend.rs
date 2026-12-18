@@ -101,6 +101,14 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
             error,
         )
     })?);
+    // A copy built with another identifier shares the credential service names but not the
+    // account list, so it leaves the real app's saved sign-ins alone (see
+    // `owns_shared_credentials`).
+    if !crate::store::owns_shared_credentials(&data_dir) {
+        diagnostics::info(
+            "Not the shipped app's data folder: saved sign-ins of other copies are left alone",
+        );
+    }
     // Saved sign-ins whose account is gone still hold refresh tokens. Swept here, before the
     // refresh loop or any window can save a new one (N-05).
     #[cfg(all(

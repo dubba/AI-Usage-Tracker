@@ -53,6 +53,10 @@ fn account_of(user: &str) -> Option<&str> {
 /// The account ids whose entries must stay, or `None` when the account list cannot be trusted
 /// enough to delete anything.
 pub(crate) fn ids_to_keep(data_dir: &Path, live_ids: &[String]) -> Option<HashSet<String>> {
+    // A copy built with another identifier shares the service names, not the account list.
+    if !crate::store::installation::owns_shared_credentials(data_dir) {
+        return None;
+    }
     if live_ids.is_empty() || !data_dir.join("accounts.json").is_file() {
         return None;
     }
@@ -236,6 +240,16 @@ mod tests {
         }
     }
 
+    /// A data folder named like the shipped app's, inside a temporary parent.
+    fn shipping_data_dir() -> (tempfile::TempDir, std::path::PathBuf) {
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent
+            .path()
+            .join(crate::store::installation::SHIPPING_IDENTIFIER);
+        std::fs::create_dir(&dir).unwrap();
+        (parent, dir)
+    }
+
     fn keep(ids: &[&str]) -> HashSet<String> {
         ids.iter().map(|id| id.to_string()).collect()
     }
@@ -325,36 +339,47 @@ mod tests {
 
     #[test]
     fn an_untrusted_account_list_deletes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
+        let (_parent, dir) = shipping_data_dir();
         let live = vec!["live".to_string()];
         // No accounts.json (a fresh install, or the list came from the backup).
-        assert_eq!(ids_to_keep(dir.path(), &live), None);
-        std::fs::write(dir.path().join("accounts.json"), "{}").unwrap();
+        assert_eq!(ids_to_keep(&dir, &live), None);
+        std::fs::write(dir.join("accounts.json"), "{}").unwrap();
         // No accounts at all: removal already cleaned up, and an empty list is the riskiest guess.
-        assert_eq!(ids_to_keep(dir.path(), &[]), None);
-        assert_eq!(ids_to_keep(dir.path(), &live), Some(keep(&["live"])));
+        assert_eq!(ids_to_keep(&dir, &[]), None);
+        assert_eq!(ids_to_keep(&dir, &live), Some(keep(&["live"])));
         // An unreadable list was set aside this launch or an earlier one.
-        std::fs::write(dir.path().join("accounts.json.invalid-2"), "x").unwrap();
-        assert_eq!(ids_to_keep(dir.path(), &live), None);
+        std::fs::write(dir.join("accounts.json.invalid-2"), "x").unwrap();
+        assert_eq!(ids_to_keep(&dir, &live), None);
+    }
+
+    #[test]
+    fn a_copy_with_another_identifier_deletes_nothing() {
+        // A QA or benchmark build: its own (valid) account list says nothing about the real
+        // app's saved sign-ins, which share the service names.
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent.path().join("com.dubba.ai.usage.tracker.check");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("accounts.json"), "{}").unwrap();
+        assert_eq!(ids_to_keep(&dir, &["live".to_string()]), None);
     }
 
     #[test]
     fn ids_in_the_backup_are_kept_too() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("accounts.json"), "{}").unwrap();
+        let (_parent, dir) = shipping_data_dir();
+        std::fs::write(dir.join("accounts.json"), "{}").unwrap();
         std::fs::write(
-            dir.path().join("accounts.json.bak"),
+            dir.join("accounts.json.bak"),
             r#"{"version":2,"accounts":[{"id":"older"},{"id":"live"}]}"#,
         )
         .unwrap();
         assert_eq!(
-            ids_to_keep(dir.path(), &["live".to_string()]),
+            ids_to_keep(&dir, &["live".to_string()]),
             Some(keep(&["live", "older"]))
         );
         // A broken backup adds nothing and does not stop the sweep.
-        std::fs::write(dir.path().join("accounts.json.bak"), "not json").unwrap();
+        std::fs::write(dir.join("accounts.json.bak"), "not json").unwrap();
         assert_eq!(
-            ids_to_keep(dir.path(), &["live".to_string()]),
+            ids_to_keep(&dir, &["live".to_string()]),
             Some(keep(&["live"]))
         );
     }
