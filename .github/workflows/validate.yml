@@ -38,6 +38,7 @@ jobs:
       - run: npm run test:macos-uninstall
       - run: npm run test:workflows
       - run: npm run test:tauri-dev
+      - run: npm run test:bench
       - run: npm run build
 
   dependency-audit:
