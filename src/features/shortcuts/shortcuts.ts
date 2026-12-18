@@ -60,8 +60,15 @@ export function matchShortcut(event: ShortcutKeyEvent, mac: boolean): ShortcutAc
   const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (!modifier) return null;
   const key = event.key.toLowerCase();
+  // A letter's physical key stands in only when the layout types something non-Latin there
+  // (Cyrillic, Greek...). On a Latin layout the letter typed wins: on AZERTY the key in QWERTY's
+  // A position types Q, and Cmd+Q must not open Add Account. Digits and the comma always fall
+  // back, because AZERTY types & é " on the digits without Shift.
+  const latinLetter = /^[a-z]$/.test(key);
   const codeKey = event.code?.startsWith("Key")
-    ? event.code.slice(3).toLowerCase()
+    ? latinLetter
+      ? null
+      : event.code.slice(3).toLowerCase()
     : event.code === "Comma"
       ? ","
       : event.code?.startsWith("Digit")

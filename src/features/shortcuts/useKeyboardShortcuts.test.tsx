@@ -73,6 +73,22 @@ describe("useKeyboardShortcuts", () => {
     expect(handlers.refreshAll).toHaveBeenCalledTimes(1);
   });
 
+  it("does nothing while a menu or a dropdown list is open", () => {
+    const handlers = makeHandlers();
+    mounted = mount(<Probe enabled handlers={handlers} />);
+    for (const role of ["menu", "listbox"]) {
+      const open = document.createElement("div");
+      open.setAttribute("role", role);
+      document.body.appendChild(open);
+      const event = press("r");
+      expect(handlers.refreshAll).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+      open.remove();
+    }
+    press("r");
+    expect(handlers.refreshAll).toHaveBeenCalledTimes(1);
+  });
+
   it("always calls the latest handlers", () => {
     const first = makeHandlers();
     const second = makeHandlers();

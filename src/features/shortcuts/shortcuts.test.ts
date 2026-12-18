@@ -65,6 +65,15 @@ describe("matchShortcut", () => {
     expect(matchShortcut(press("?", { metaKey: true, code: "Comma" }), true)).toBe("openSettings");
   });
 
+  it("follows the typed character on Latin layouts such as AZERTY", () => {
+    // AZERTY: QWERTY's A position types Q, its Q position types A, its M position types ",".
+    expect(matchShortcut(press("q", { metaKey: true, code: "KeyA" }), true)).toBeNull();
+    expect(matchShortcut(press("a", { metaKey: true, code: "KeyQ" }), true)).toBe("addAccount");
+    expect(matchShortcut(press(",", { metaKey: true, code: "KeyM" }), true)).toBe("openSettings");
+    // QWERTZ: the Z/Y swap.
+    expect(matchShortcut(press("z", { ctrlKey: true, code: "KeyY" }), false)).toBeNull();
+  });
+
   it("leaves other modifier combinations alone", () => {
     expect(matchShortcut(press("r", { ctrlKey: true, shiftKey: true }), false)).toBeNull();
     expect(matchShortcut(press("r", { ctrlKey: true, altKey: true }), false)).toBeNull();
