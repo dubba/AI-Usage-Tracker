@@ -1,6 +1,5 @@
 import { useId } from "react";
-import { useClock } from "../../shared/hooks/useClock";
-import { isWindowExpired, usageTone } from "../../shared/lib/usage-logic";
+import { usageTone } from "../../shared/lib/usage-logic";
 import { ProviderIcon } from "../../shared/ui/ProviderIcon";
 import type { Account, ActivityTracker } from "../../types";
 import { accountEmail } from "./account-title";
@@ -8,6 +7,7 @@ import { formatDayPercent } from "./activity-format";
 import type { ActivityPeriod } from "./activity-period";
 import { antigravityFamilyLabel } from "./antigravity-models";
 import { DailyBars } from "./DailyBars";
+import { useTrackerUsage } from "./tracker-usage";
 
 /** One weekly limit of one account: who it is, how much is used, and the daily bars (with the resets marked). */
 export function WeeklyTracker({
@@ -27,8 +27,7 @@ export function WeeklyTracker({
   const titleId = useId();
   const label = account.label;
   const plan = account.planDisplay;
-  const expired = useClock((now) => isWindowExpired(tracker.resetsAt, Math.max(now, Date.now())));
-  const used = expired ? null : tracker.currentUsedPercent;
+  const { expired, used } = useTrackerUsage(tracker);
   // Toned by what is left, like the account cards. The number itself is always what was used:
   // this page is about consumption, and the daily bars below count usage too.
   const tone = usageTone(used == null ? null : 100 - used);

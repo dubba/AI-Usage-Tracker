@@ -7,6 +7,7 @@ import { formatDayPercent } from "./activity-format";
 import type { ActivityPeriod } from "./activity-period";
 import { antigravityFamilyLabel, sortAntigravityTrackers } from "./antigravity-models";
 import { DailyBars } from "./DailyBars";
+import { useTrackerUsage } from "./tracker-usage";
 
 /**
  * One consolidated card for an Antigravity account: shared provider header (icon, name, plan pill,
@@ -72,41 +73,65 @@ export function AntigravityTrackerCard({
         </div>
       ) : null}
       <div className="activity-model-sections">
-        {orderedTrackers.map((tracker) => {
-          const modelName = antigravityFamilyLabel(tracker.windowLabel);
-          const used = tracker.currentUsedPercent;
-          const tone = usageTone(used == null ? null : 100 - used);
-          const monthly = tracker.windowKind === "monthly";
-          const chartName = `${label} ${modelName}`;
-
-          return (
-            <section className="activity-model-section" key={tracker.windowId} aria-label={modelName}>
-              <div className="activity-model-head">
-                <div className="activity-model-identity">
-                  <h3 className="activity-model-name">{modelName}</h3>
-                </div>
-                <div className={`activity-card-total activity-model-total tone-${tone}`}>
-                  <strong aria-label={used == null ? "Usage unknown" : `${formatDayPercent(used)} of the ${monthly ? "monthly" : "weekly"} limit used`}>
-                    {formatDayPercent(used)}
-                  </strong>
-                  <span className="activity-card-total-period" aria-hidden="true">
-                    {`${used == null ? "" : "used "}${monthly ? "this month" : "this week"}`}
-                  </span>
-                </div>
-              </div>
-              <DailyBars
-                name={chartName}
-                days={tracker.days}
-                dayStarts={dayStarts}
-                resets={tracker.resets}
-                resetUsedPercent={tracker.resetUsedPercent}
-                period={period}
-                limit={tracker.windowKind}
-              />
-            </section>
-          );
-        })}
+        {orderedTrackers.map((tracker) => (
+          <ModelSection key={tracker.windowId} accountLabel={label} tracker={tracker} dayStarts={dayStarts} period={period} />
+        ))}
       </div>
     </article>
+  );
+}
+
+/** One model group: its percentage used (unknown once its limit has reset) and its daily bars, which stay. */
+function ModelSection({
+  accountLabel,
+  tracker,
+  dayStarts,
+  period,
+}: {
+  accountLabel: string;
+  tracker: ActivityTracker;
+  dayStarts: readonly Date[];
+  period: ActivityPeriod;
+}) {
+  const modelName = antigravityFamilyLabel(tracker.windowLabel);
+  const { expired, used } = useTrackerUsage(tracker);
+  const tone = usageTone(used == null ? null : 100 - used);
+  const monthly = tracker.windowKind === "monthly";
+
+  return (
+    <section className="activity-model-section" aria-label={modelName}>
+      <div className="activity-model-head">
+        <div className="activity-model-identity">
+          <h3 className="activity-model-name">{modelName}</h3>
+        </div>
+        <div className={`activity-card-total activity-model-total tone-${tone}`}>
+          <strong
+            aria-label={
+              expired
+                ? "Usage unknown since reset"
+                : used == null
+                  ? "Usage unknown"
+                  : `${formatDayPercent(used)} of the ${monthly ? "monthly" : "weekly"} limit used`
+            }
+          >
+            {formatDayPercent(used)}
+          </strong>
+          <span className="activity-card-total-period" aria-hidden="true">
+            {expired
+              ? (monthly ? "month ended" : "week ended")
+              : `${used == null ? "" : "used "}${monthly ? "this month" : "this week"}`}
+          </span>
+        </div>
+      </div>
+      <DailyBars
+        name={`${accountLabel} ${modelName}`}
+        days={tracker.days}
+        dayStarts={dayStarts}
+        resets={tracker.resets}
+        resetUsedPercent={tracker.resetUsedPercent}
+        period={period}
+        limit={tracker.windowKind}
+      />
+    </section>
   );
 }

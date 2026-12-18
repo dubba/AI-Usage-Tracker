@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 /// <reference types="node" />
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import { estimated, makeAccount, makeTracker, measured, noData } from "../../test-utils/activity-fixtures";
@@ -128,6 +129,31 @@ describe("AntigravityTrackerCard", () => {
     expect(sections[2].querySelector(".activity-model-total strong")!.textContent).toBe("88%");
     expect(sections[2].querySelector(".activity-model-total")!.classList.contains("tone-critical")).toBe(true);
     expect(sections[2].querySelector(".activity-bars")!.getAttribute("aria-label")).toContain("Antigravity Argon Models, last 7 days");
+  });
+
+  it("hides a model group's pre-reset percentage once its week has ended, but keeps its bars", () => {
+    const pastReset = "2026-11-16T15:28:00Z";
+    const root = renderCard(antigravityAccount, [{ ...geminiTracker, resetsAt: pastReset }, claudeTracker]);
+    const sections = [...root.querySelectorAll(".activity-model-section")];
+
+    const ended = sections[0];
+    expect(ended.querySelector(".activity-model-total strong")!.textContent).toBe("—");
+    expect(ended.querySelector(".activity-model-total strong")!.getAttribute("aria-label")).toBe("Usage unknown since reset");
+    expect(ended.querySelector(".activity-card-total-period")!.textContent).toBe("week ended");
+    expect(ended.querySelector(".activity-model-total")!.classList.contains("tone-neutral")).toBe(true);
+    expect(ended.querySelectorAll(".activity-bar").length).toBeGreaterThan(0);
+
+    // The other group's week is still running.
+    expect(sections[1].querySelector(".activity-model-total strong")!.textContent).toBe("72%");
+  });
+
+  it("drops a group's percentage when its reset passes while the page is open", async () => {
+    const root = renderCard(antigravityAccount, [{ ...geminiTracker, resetsAt: "2026-11-17T12:00:30Z" }]);
+    expect(root.querySelector(".activity-model-total strong")!.textContent).toBe("36%");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000);
+    });
+    expect(root.querySelector(".activity-model-total strong")!.textContent).toBe("—");
   });
 
   it("omits missing plan pill and email cleanly", () => {
