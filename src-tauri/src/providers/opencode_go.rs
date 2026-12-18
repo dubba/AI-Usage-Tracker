@@ -162,7 +162,9 @@ fn looks_like_login(body: &str) -> bool {
 fn parse_ssr_window(body: &str, key: &str) -> Option<ParsedWindow> {
     let marker = format!("{key}:");
     let start = body.find(&marker)?;
-    let segment = &body[start..body.len().min(start + 700)];
+    // Byte windows end on a character boundary: the page is user-visible
+    // text, and slicing inside a multi-byte character panics.
+    let segment = &body[start..body.floor_char_boundary(start + 700)];
     let usage_percent = number_after(segment, "usagePercent:")?;
     let reset_in_seconds = number_after(segment, "resetInSec:")?;
     Some(ParsedWindow {
@@ -198,7 +200,7 @@ fn parse_data_slots(
     let mut weekly = None;
     let mut monthly = None;
     for segment in body.split("data-slot=\"usage-item\"").skip(1) {
-        let block = &segment[..segment.len().min(1400)];
+        let block = &segment[..segment.floor_char_boundary(1400)];
         let Some(label) = text_after(block, "data-slot=\"usage-label\">") else {
             continue;
         };
@@ -296,6 +298,24 @@ fn parse_human_duration(value: &str) -> Option<f64> {
     found.then_some(total)
 }
 
+/// The longest reset the page can honestly mean: the monthly window with
+/// plenty of slack. A longer value, or one that is not a number, is junk.
+const MAX_RESET_SECONDS: f64 = 400.0 * 86_400.0;
+
+/// When a window resets, from the page's seconds-until-reset. `None` for no
+/// reset, junk, or a value too large to add to the clock (which used to
+/// panic and leave the account unrefreshable).
+fn reset_time(reset_in_seconds: f64) -> Option<String> {
+    let seconds = reset_in_seconds.round();
+    if !seconds.is_finite() || seconds <= 0.0 || seconds > MAX_RESET_SECONDS {
+        return None;
+    }
+    let offset = Duration::try_seconds(seconds as i64)?;
+    Utc::now()
+        .checked_add_signed(offset)
+        .map(|resets_at| resets_at.to_rfc3339())
+}
+
 fn normalize_window(
     id: &str,
     label: &str,
@@ -303,9 +323,8 @@ fn normalize_window(
     window_seconds: Option<u64>,
 ) -> UsageWindow {
     let used = raw.usage_percent.clamp(0.0, 100.0);
-    let reset_in_seconds = raw.reset_in_seconds.max(0.0).round() as i64;
-    let resets_at = if used > 0.0 && reset_in_seconds > 0 {
-        Some((Utc::now() + Duration::seconds(reset_in_seconds)).to_rfc3339())
+    let resets_at = if used > 0.0 {
+        reset_time(raw.reset_in_seconds)
     } else {
         None
     };
@@ -389,7 +408,7 @@ pub fn parse_email_from_dashboard(body: &str) -> Option<String> {
                 }
             }
             let start = match_idx + marker.len();
-            let tail = &body[start..body.len().min(start + 250)];
+            let tail = &body[start..body.floor_char_boundary(start + 250)];
             if let Some(colon_pos) = tail.find(':') {
                 if colon_pos <= 10 {
                     let after_colon = tail[colon_pos + 1..].trim_start();
@@ -423,6 +442,81 @@ pub fn parse_email_from_dashboard(body: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `prefix`, then ASCII filler, so that a three-byte "€" starts at byte
+    /// `at` and straddles a limit that ends one or two bytes later.
+    fn euro_at(prefix: &str, at: usize) -> String {
+        assert!(prefix.len() <= at);
+        format!("{prefix}{}€ tail", "x".repeat(at - prefix.len()))
+    }
+
+    #[test]
+    fn a_multi_byte_character_at_the_window_limit_does_not_panic() {
+        let body = euro_at("rollingUsage:{usagePercent:25,resetInSec:1800,", 699);
+        assert!(!body.is_char_boundary(700));
+        let parsed = parse_ssr_window(&body, "rollingUsage").unwrap();
+        assert_eq!(parsed.usage_percent, 25.0);
+        assert_eq!(parsed.reset_in_seconds, 1800.0);
+    }
+
+    #[test]
+    fn a_multi_byte_character_at_the_usage_item_limit_does_not_panic() {
+        let item = r#"><span data-slot="usage-label">Weekly</span><span data-slot="usage-value">40%</span>"#;
+        let segment = euro_at(item, 1399);
+        assert!(!segment.is_char_boundary(1400));
+        let body = format!(r#"<div data-slot="usage-item"{segment}"#);
+        let (_, weekly, _) = parse_data_slots(&body);
+        assert_eq!(weekly.unwrap().usage_percent, 40.0);
+    }
+
+    #[test]
+    fn a_multi_byte_character_at_the_email_limit_does_not_panic() {
+        let tail = euro_at(r#"":"#, 249);
+        assert!(!tail.is_char_boundary(250));
+        let body = format!(r#"{{"email{tail}"#);
+        assert_eq!(parse_email_from_dashboard(&body), None);
+    }
+
+    #[test]
+    fn a_huge_or_junk_reset_value_shows_no_reset_time_instead_of_panicking() {
+        let parsed = parse_ssr_window(
+            "rollingUsage:{usagePercent:25,resetInSec:1e999}",
+            "rollingUsage",
+        )
+        .unwrap();
+        assert!(parsed.reset_in_seconds.is_infinite());
+        for reset_in_seconds in [
+            parsed.reset_in_seconds,
+            f64::NAN,
+            9.3e18,
+            MAX_RESET_SECONDS + 1.0,
+            -5.0,
+            0.2,
+        ] {
+            let window = normalize_window(
+                "rolling",
+                "Rolling",
+                ParsedWindow {
+                    usage_percent: 25.0,
+                    reset_in_seconds,
+                },
+                None,
+            );
+            assert_eq!(window.resets_at, None, "{reset_in_seconds}");
+        }
+        let window = normalize_window(
+            "rolling",
+            "Rolling",
+            ParsedWindow {
+                usage_percent: 25.0,
+                reset_in_seconds: 1800.0,
+            },
+            None,
+        );
+        assert!(window.resets_at.is_some());
+        let human = parse_human_duration(&format!("{} days", "9".repeat(400))).unwrap();
+        assert_eq!(reset_time(human), None);
+    }
 
     #[test]
     fn parses_email_from_dashboard_json_script() {
