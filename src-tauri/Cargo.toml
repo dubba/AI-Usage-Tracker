@@ -1,7 +1,7 @@
 [package]
 name = "ai-usage-tracker"
 version = "0.7.8"
-description = "Standalone multi-provider AI usage monitor and optional Paseo integration"
+description = "Standalone multi-provider AI usage monitor"
 authors = ["AI Usage Tracker contributors"]
 edition = "2021"
 license = "MIT"

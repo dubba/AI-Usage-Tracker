@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0 changes)
+## Unreleased (1 change)
+
+### Improved (1)
+
+- **Copy Diagnostics** now shows how long the app took to start and how long each refresh took, per provider, which helps when reporting a slow app. The Claude limit-resets line now appears only when it changes instead of after every refresh, so the log keeps more history.
 
 ## v0.7.8 - 2026-12-17 (6 changes)
 

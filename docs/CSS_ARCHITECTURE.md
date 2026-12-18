@@ -9,22 +9,23 @@ The order below **is the cascade**. Later files override earlier ones, so do not
 | # | File | Loaded from | What it holds |
 |---|------|-------------|---------------|
 | 1 | `styles/tokens.css` | `app/main.tsx` (first import) | Custom properties (colors, text sizes, safe-area insets) and the `@layer` order |
-| 2 | `features/pairing/pairing.css` | `app/App.tsx` | Link Devices dialog. It loads early on purpose and wins by specificity, not order |
-| 3 | `features/startup/startup-gate.css` | `features/startup/StartupGate.tsx` | Startup/retry screen |
-| 4 | `styles/base.css` | `app/main.tsx` | Reset, app shell grid, base buttons |
-| 5 | `styles/shell-patches.css` | `app/main.tsx` | Eleven earlier patch files concatenated in their original order (see the banners inside) |
-| 6 | `styles/obsidian-dashboard.css` | `app/main.tsx` | The main stylesheet. Most visible styling lives here |
-| 7 | `styles/ui-refinements.css` | `app/main.tsx` | Tooltips, toasts, error banners, sync status, ordering controls |
-| 8 | `styles/dashboard-reorder.css` | `app/main.tsx` | Drag-to-reorder visuals |
-| 9 | `styles/modal-close.css` | `app/main.tsx` | The close button and removal-confirm button |
-| 10 | `styles/account-card-responsive.css` | `app/main.tsx` | Account card layout at every width |
-| 11 | `styles/sidebar-list.css` | `app/main.tsx` | The sidebar list: flat rows, two labeled meters, Accounts and Groups headers. Overrides the older `.provider-summary-row` rules by repeating the class; must not depend on ancestors, because a drag clones the row onto `body` |
+| 2 | `styles/theme-palette.css` | `app/main.tsx` (second import) | The `--c-*` palette tokens with their dark and light values, in `@layer tokens` (the core surface tokens stay in `tokens.css`) |
+| 3 | `features/pairing/pairing.css` | `app/App.tsx` | Link Devices dialog. It loads early on purpose and wins by specificity, not order |
+| 4 | `features/startup/startup-gate.css` | `features/startup/StartupGate.tsx` | Startup/retry screen |
+| 5 | `styles/base.css` | `app/main.tsx` | Reset, app shell grid, base buttons |
+| 6 | `styles/shell-patches.css` | `app/main.tsx` | Eleven earlier patch files concatenated in their original order (see the banners inside) |
+| 7 | `styles/obsidian-dashboard.css` | `app/main.tsx` | The main stylesheet. Most visible styling lives here |
+| 8 | `styles/ui-refinements.css` | `app/main.tsx` | Tooltips, toasts, error banners, sync status, ordering controls |
+| 9 | `styles/dashboard-reorder.css` | `app/main.tsx` | Drag-to-reorder visuals |
+| 10 | `styles/modal-close.css` | `app/main.tsx` | The close button and removal-confirm button |
+| 11 | `styles/account-card-responsive.css` | `app/main.tsx` | Account card layout at every width |
+| 12 | `styles/sidebar-list.css` | `app/main.tsx` | The sidebar list: flat rows, two labeled meters, Accounts and Groups headers. Overrides the older `.provider-summary-row` rules by repeating the class; must not depend on ancestors, because a drag clones the row onto `body` |
 
 `app/App.tsx` pulls in `pairing.css` while `app/main.tsx` is still resolving its imports, which is why it sits before `base.css`. Check the real order in the browser (`document.querySelectorAll('style[data-vite-dev-id]')` in `npm run dev`) after changing any import.
 
 ## Layered component files
 
-The newer component stylesheets are the first rules in `@layer components`: `features/activity/activity.css` (the Usage page), `app/bottom-nav.css` (the bottom navigation bar) and `app/top-bar.css` (the desktop top bar with the Accounts, Usage and Settings pages and the add buttons, which also puts the shell in two rows while it shows). Each is imported by its component, so it loads with the component and not in the order of the table above; that does not matter, because a layered rule loses to every unlayered one whatever the order.
+The newer component stylesheets are the first rules in `@layer components`: `features/activity/activity.css` (the Usage page), `app/bottom-nav.css` (the bottom navigation bar) `app/top-bar.css` (the desktop top bar with the Accounts, Usage and Settings pages and the add buttons, which also puts the shell in two rows while it shows), `features/accounts/accounts-layout.css` (the Compact toggle, compact cards and the two-column card grid), `features/settings/settings-layout.css` (the desktop Settings jump list in the sidebar and the 720px column; also imported by `Sidebar.tsx`) and `shared/ui/segment-indicator.css` (the sliding selection on segmented controls; its transparent selected fill is `!important` to beat the unlayered button backgrounds). Each is imported by its component, so it loads with the component and not in the order of the table above; that does not matter, because a layered rule loses to every unlayered one whatever the order.
 
 The element defaults those components override are in `@layer base`, which comes before `components`, so a layered component overrides them with an ordinary rule:
 
