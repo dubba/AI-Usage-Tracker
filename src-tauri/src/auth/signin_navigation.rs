@@ -133,7 +133,7 @@ pub(crate) enum SignIn<'a> {
 
 /// True when `url` is the sign-in's own callback: plain HTTP on the same
 /// loopback host, port, and path. The query (code and state) may differ.
-fn is_active_callback(url: &Url, callback: &Url) -> bool {
+pub(crate) fn is_active_callback(url: &Url, callback: &Url) -> bool {
     url.scheme() == "http"
         && callback.scheme() == "http"
         && url.username().is_empty()

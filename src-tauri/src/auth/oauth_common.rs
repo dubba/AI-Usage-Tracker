@@ -92,6 +92,27 @@ pub(crate) fn spawn_callback_server(
     failure_prefix: &'static str,
     fail: impl FnOnce(String) + Send + 'static,
 ) {
+    let port = listener
+        .local_addr()
+        .map(|address| address.port())
+        .unwrap_or(0);
+    // Only requests addressed to this loopback listener by name or number reach the handlers. A
+    // page on another site that points its own name at 127.0.0.1 (DNS rebinding) sends its own
+    // name as the Host and is refused before the state check.
+    let router = router.layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| async move {
+            let host = request
+                .headers()
+                .get(axum::http::header::HOST)
+                .and_then(|value| value.to_str().ok());
+            if !host.is_some_and(|host| is_loopback_host(host, port)) {
+                return axum::response::IntoResponse::into_response(
+                    axum::http::StatusCode::MISDIRECTED_REQUEST,
+                );
+            }
+            next.run(request).await
+        },
+    ));
     tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, router)
             .with_graceful_shutdown(async {
@@ -103,6 +124,15 @@ pub(crate) fn spawn_callback_server(
             app.abort_login_resources(&attempt_id);
         }
     });
+}
+
+/// Whether a callback request's `Host` names this loopback listener: `127.0.0.1`, `localhost` or
+/// `[::1]`, with its port.
+pub(crate) fn is_loopback_host(host: &str, port: u16) -> bool {
+    let host = host.to_ascii_lowercase();
+    ["127.0.0.1", "localhost", "[::1]"]
+        .iter()
+        .any(|name| host == format!("{name}:{port}"))
 }
 
 /// After `after`, gives up on the attempt if it is still waiting: `fail` is told `message` and the
@@ -199,6 +229,63 @@ mod tests {
             projects: None,
             selected_project_id: None,
         }
+    }
+
+    #[test]
+    fn only_a_loopback_host_with_the_listeners_port_is_accepted() {
+        for host in [
+            "127.0.0.1:4321",
+            "localhost:4321",
+            "LOCALHOST:4321",
+            "[::1]:4321",
+        ] {
+            assert!(is_loopback_host(host, 4321), "{host}");
+        }
+        for host in [
+            "127.0.0.1:4322",
+            "localhost",
+            "evil.example:4321",
+            "127.0.0.1.evil.example:4321",
+            "localhost.:4321",
+            "",
+        ] {
+            assert!(!is_loopback_host(host, 4321), "{host}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_callback_server_refuses_a_request_addressed_to_another_name() {
+        let (app, _dir) = test_app();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (_stop, shutdown) = oneshot::channel();
+        let router = Router::new().route("/callback", axum::routing::get(|| async { "hello" }));
+        spawn_callback_server(
+            app,
+            "a1".into(),
+            listener,
+            router,
+            shutdown,
+            "failed",
+            |_| {},
+        );
+
+        let client = reqwest::Client::new();
+        let url = format!("http://{addr}/callback");
+        let rebound = client
+            .get(&url)
+            .header("Host", format!("evil.example:{}", addr.port()))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rebound.status(), reqwest::StatusCode::MISDIRECTED_REQUEST);
+        let named = client
+            .get(&url)
+            .header("Host", format!("localhost:{}", addr.port()))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(named.text().await.unwrap(), "hello");
     }
 
     #[tokio::test]

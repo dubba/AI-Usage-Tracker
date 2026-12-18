@@ -514,9 +514,6 @@ fn provider_login_window_stays_on_sign_in_pages() {
         "https://appleid.apple.com/auth/authorize",
         "https://login.microsoftonline.com/common/oauth2",
         "about:blank",
-        "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz",
-        "http://localhost:53692/callback?code=abc",
-        "http://[::1]:11451/?code=abc",
     ] {
         assert!(
             is_allowed_provider_login_navigation(&Url::parse(url).unwrap()),
@@ -533,6 +530,10 @@ fn provider_login_window_stays_on_sign_in_pages() {
         "javascript:alert(1)",
         "file:///tmp/secret",
         "http://127.0.0.1:1455/",
+        // A callback loads only when it is the running sign-in's own (`is_own_callback`).
+        "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz",
+        "http://localhost:53692/callback?code=abc",
+        "http://[::1]:11451/?code=abc",
         "https://accounts.google.com/o/oauth2/auth?ai-usage-tracker-back=1",
         "https://accounts.google.com/o/oauth2/auth?ai-usage-tracker-popup-close=1",
     ] {
@@ -881,4 +882,34 @@ async fn a_callback_without_this_attempts_state_changes_nothing() {
         Some("Your session expired, sign in at evil.example"),
         "only the provider's own redirect may set the message"
     );
+}
+
+#[test]
+fn the_sign_in_window_loads_only_its_own_callback() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = AppState::new(directory.path().to_path_buf()).unwrap();
+    let own = Url::parse("http://127.0.0.1:1455/auth/callback?code=abc&state=xyz").unwrap();
+    // No sign-in running: nothing is its callback.
+    assert!(!is_own_callback(&app, &own));
+
+    *app.pending_login.write() = Some(crate::model::LoginStatus::waiting("attempt-1", None));
+    app.set_login_callback("attempt-1", "http://127.0.0.1:1455/auth/callback");
+    assert!(is_own_callback(&app, &own));
+    for foreign in [
+        // Another program's loopback listener, or another path on the same port.
+        "http://127.0.0.1:1456/auth/callback?code=abc",
+        "http://127.0.0.1:1455/other?code=abc",
+        "http://localhost:1455/auth/callback?code=abc",
+        "https://127.0.0.1:1455/auth/callback?code=abc",
+        "http://user@127.0.0.1:1455/auth/callback?code=abc",
+    ] {
+        assert!(
+            !is_own_callback(&app, &Url::parse(foreign).unwrap()),
+            "{foreign}"
+        );
+    }
+
+    // A finished sign-in has no callback any more.
+    *app.pending_login.write() = Some(crate::model::LoginStatus::failed("attempt-1", "x".into()));
+    assert!(!is_own_callback(&app, &own));
 }

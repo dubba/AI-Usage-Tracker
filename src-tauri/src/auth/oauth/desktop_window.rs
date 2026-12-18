@@ -129,14 +129,20 @@ pub(crate) fn is_allowed_provider_login_navigation(url: &Url) -> bool {
     if url.as_str() == "about:blank" {
         return true;
     }
-    if looks_like_oauth_callback(url) && url.scheme() == "http" && url.username().is_empty() {
-        return true;
-    }
+    // The loopback callback is not in this list: the window lets through only the callback its
+    // own sign-in recorded (`is_own_callback`), never another local listener.
     if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() {
         return false;
     }
     url.host_str()
         .is_some_and(crate::auth::signin_navigation::host_is_sign_in)
+}
+
+/// Whether `url` is the callback the running sign-in recorded: same host, port and path.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn is_own_callback(app: &AppState, url: &Url) -> bool {
+    app.active_login_callback()
+        .is_some_and(|callback| crate::auth::signin_navigation::is_active_callback(url, &callback))
 }
 
 /// Opens `authorization_url` in a private window with a top-left Back button.
@@ -173,6 +179,7 @@ pub(crate) fn open_provider_login_window(
     let back_attempt = attempt_id.to_string();
     let nav_callback_seen = callback_seen.clone();
     let nav_popups_handle = handle.clone();
+    let nav_state = app.clone();
     let load_dir = profile_dir.clone();
     let popup_handle = handle.clone();
     let window = match login_window::open_private_login_window(
@@ -248,6 +255,14 @@ pub(crate) fn open_provider_login_window(
                         return false;
                     }
                     if is_loopback_callback(url) {
+                        // Another program listening on a loopback port could otherwise receive
+                        // the authorization code: only this sign-in's exact callback loads.
+                        if !is_own_callback(&nav_state, url) {
+                            crate::diagnostics::warn(
+                                "Sign-in blocked a loopback address that is not its callback.",
+                            );
+                            return false;
+                        }
                         close_provider_login_popups(&nav_popups_handle);
                         // The window closes once the result page has been shown (on_page_load).
                         nav_callback_seen.store(true, Ordering::SeqCst);
