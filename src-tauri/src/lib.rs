@@ -14,6 +14,7 @@ mod history;
 use usage_core::{health, limits, model, refresh_backoff};
 mod migrations;
 mod pairing;
+mod perf;
 mod platform;
 mod providers;
 mod refresh_loop;
@@ -36,6 +37,7 @@ use tauri_plugin_autostart::MacosLauncher;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    perf::mark_process_start();
     // The uninstaller runs the app with this flag to remove its data. Handled before anything
     // else, the single-instance plugin included, so it never reaches a copy already running.
     #[cfg(windows)]

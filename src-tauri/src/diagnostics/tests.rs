@@ -261,3 +261,17 @@ fn the_report_lists_status_without_identity_or_secrets() {
     assert!(failed.contains("Startup: Couldn't load saved data: disk full"));
     assert!(failed.contains("The app state is not available."));
 }
+
+#[test]
+fn an_unchanged_line_is_logged_once_per_key() {
+    let key = "diagnostics-test:on-change";
+    assert!(changed_since_last(key, "2 offered, 1 kept"));
+    assert!(!changed_since_last(key, "2 offered, 1 kept"));
+    assert!(changed_since_last(key, "2 offered, 2 kept"));
+    // Another account with the same summary still gets its line.
+    assert!(changed_since_last(
+        "diagnostics-test:other",
+        "2 offered, 2 kept"
+    ));
+    assert!(changed_since_last(key, "2 offered, 1 kept"));
+}

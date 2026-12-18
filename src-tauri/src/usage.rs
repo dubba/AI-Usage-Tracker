@@ -256,29 +256,41 @@ where
 {
     let accounts = app.store.list();
     let now = Instant::now();
+    let counters_before = crate::perf::Counters::now();
     let mut tasks = tokio::task::JoinSet::new();
+    let mut skipped = 0usize;
 
     for account in &accounts {
         if !health::refreshes_on_schedule(account) {
+            skipped += 1;
             continue;
         }
         if respect_backoff && app.refresh_backoff.lock().is_deferred(&account.id, now) {
+            skipped += 1;
             continue;
         }
         let refresh_app = app.clone();
         let refresh_id = account.id.clone();
+        let provider = account.provider.id();
         let run_fn = run.clone();
         tasks.spawn(async move {
+            let started = Instant::now();
             let result =
                 refresh_account_with(refresh_app, &refresh_id, ACCOUNT_REFRESH_TIMEOUT, run_fn)
                     .await;
-            (refresh_id, result)
+            (provider, started.elapsed(), result)
         });
     }
 
+    let mut wave = crate::perf::WaveTimes::default();
     while let Some(join_result) = tasks.join_next().await {
         match join_result {
-            Ok((_id, _result)) => {}
+            // A provider failure is saved on the account and still returns it, with the error.
+            Ok((provider, spent, result)) => wave.record(
+                provider,
+                spent,
+                result.is_ok_and(|account| account.last_error.is_none()),
+            ),
             Err(error) => {
                 if error.is_panic() {
                     crate::diagnostics::warn(&format!(
@@ -287,6 +299,20 @@ where
                 }
             }
         }
+    }
+
+    let refreshed = wave.ok() + wave.failed();
+    if refreshed > 0 {
+        crate::diagnostics::info(&format!(
+            "Refresh: {refreshed} accounts in {} ({} ok, {} failed, {skipped} skipped); slowest {}; {}",
+            crate::perf::format_duration(now.elapsed()),
+            wave.ok(),
+            wave.failed(),
+            wave.slowest_by_provider(),
+            crate::perf::Counters::now()
+                .since(counters_before)
+                .describe(),
+        ));
     }
 
     app.store.list()

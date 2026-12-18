@@ -233,6 +233,7 @@ pub fn atomic_write_private(path: &Path, payload: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("Unable to create temp file for {}: {error}", path.display()))?;
     tmp.write_all(payload)
         .map_err(|error| format!("Unable to write {}: {error}", path.display()))?;
+    crate::perf::count_file_write(payload.len());
     tmp.as_file()
         .sync_all()
         .map_err(|error| format!("Unable to sync {}: {error}", path.display()))?;

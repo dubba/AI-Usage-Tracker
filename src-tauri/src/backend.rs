@@ -66,6 +66,8 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     };
     crate::store::set_data_dir(data_dir.clone());
     diagnostics::init(&data_dir);
+    let mut phases = crate::perf::Phases::new();
+    let counters_before = crate::perf::Counters::now();
     // Windows: credentials stay on this PC instead of roaming with the user's profile (N-10).
     #[cfg(windows)]
     {
@@ -84,6 +86,8 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     #[cfg(desktop)]
     crate::auth::login_profile::sweep_all_stale_profiles();
 
+    phases.mark("platform prep");
+
     // Ensure a fresh install or reinstall starts clean without inheriting stale credentials.
     crate::store::ensure_clean_installation(&data_dir);
 
@@ -95,12 +99,14 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     // The Paseo Bridge (local API) is gone; its access token must not stay behind in the
     // Keychain, Credential Manager or credentials folder.
     crate::store::forget_bridge_token();
+    phases.mark("install checks");
     let state = Arc::new(AppState::new(data_dir.clone()).map_err(|error| {
         issue(
             "AI Usage Tracker couldn't load its saved data. Nothing was deleted",
             error,
         )
     })?);
+    phases.mark("load data");
     // A copy built with another identifier shares the credential service names but not the
     // account list, so it leaves the real app's saved sign-ins alone (see
     // `owns_shared_credentials`).
@@ -124,6 +130,7 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
             .map(|account| account.id)
             .collect::<Vec<_>>(),
     );
+    phases.mark("sign-in sweep");
     // Sign-ins saved before the background refresh existed are readable only while
     // the phone is unlocked. Converting them needs an unlocked phone, which the
     // app has whenever the user opens it.
@@ -137,5 +144,16 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     migrate_google_ai_studio_accounts(state.as_ref());
     // After the move above, so a moved account's label is compared with its new provider.
     normalize_legacy_text(state.as_ref());
+    phases.mark("migrations");
+    diagnostics::info(&format!(
+        "Startup: saved data ready in {} ({}), {} after launch; {}; {} accounts",
+        crate::perf::format_duration(phases.total()),
+        phases.describe(),
+        crate::perf::format_duration(crate::perf::since_start()),
+        crate::perf::Counters::now()
+            .since(counters_before)
+            .describe(),
+        state.store.list().len(),
+    ));
     Ok(state)
 }

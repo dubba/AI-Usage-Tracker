@@ -33,6 +33,7 @@ pub(crate) fn credential_entry(user: &str) -> Result<Entry, StoreError> {
 
 #[cfg(not(target_os = "android"))]
 pub(crate) fn credential_entry_for(service: &str, user: &str) -> Result<Entry, StoreError> {
+    crate::perf::count_credential_op();
     Entry::new(service, user).map_err(|error| StoreError::Credential(error.to_string()))
 }
 

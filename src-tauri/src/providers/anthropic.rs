@@ -140,7 +140,11 @@ pub async fn refresh(
     let parsed_resets =
         limit_resets::from_cedar_ember(raw.cedar_ember.as_ref(), chrono::Utc::now());
     if let Some(block) = raw.cedar_ember.as_ref() {
-        crate::diagnostics::info(&limit_reset_summary(block, parsed_resets.len()));
+        // Logged when it changes, not on every refresh: it used to fill most of the log.
+        crate::diagnostics::info_on_change(
+            &format!("anthropic-limit-resets:{}", account.id),
+            &limit_reset_summary(block, parsed_resets.len()),
+        );
     }
 
     Ok((

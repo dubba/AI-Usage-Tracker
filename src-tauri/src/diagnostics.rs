@@ -37,10 +37,40 @@ pub fn init(data_dir: &Path) {
     }
 }
 
-/// Routine events worth a line in Copy Diagnostics: the desktop updater and Sync Devices
-/// (`pairing::sync_log`).
+/// Routine events worth a line in Copy Diagnostics: the desktop updater, Sync Devices
+/// (`pairing::sync_log`), and the startup and refresh timing lines (`perf`).
 pub fn info(message: &str) {
     log("INFO", message);
+}
+
+/// Like [`info`], but only when `message` differs from the last one logged under `key` in this
+/// process. For lines a refresh would otherwise repeat unchanged every few minutes. The key stays
+/// in memory only; it never reaches the log.
+pub fn info_on_change(key: &str, message: &str) {
+    if changed_since_last(key, message) {
+        info(message);
+    }
+}
+
+fn changed_since_last(key: &str, message: &str) -> bool {
+    use std::collections::HashMap;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    /// Far above the account limit; reaching it just starts over.
+    const MAX_KEYS: usize = 512;
+    static LAST: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+    let mut hasher = DefaultHasher::new();
+    message.hash(&mut hasher);
+    let digest = hasher.finish();
+    let mut guard = LAST.lock();
+    let last = guard.get_or_insert_with(HashMap::new);
+    if last.get(key) == Some(&digest) {
+        return false;
+    }
+    if last.len() >= MAX_KEYS {
+        last.clear();
+    }
+    last.insert(key.to_string(), digest);
+    true
 }
 
 pub fn warn(message: &str) {

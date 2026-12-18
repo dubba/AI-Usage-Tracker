@@ -13,6 +13,7 @@ use tauri::{AppHandle, State};
 pub async fn get_dashboard_snapshot(
     state: State<'_, Arc<AppState>>,
 ) -> CommandResult<DashboardSnapshot> {
+    crate::perf::note_first_snapshot_request();
     let accounts = state
         .account_order
         .apply(state.store.list())
