@@ -390,7 +390,7 @@ describe("Updates", () => {
   });
 
   it("says the app is up to date and checks on request", () => {
-    const update = updateState();
+    const update = updateState({ appUpdate: { ...available(), available: false, availableVersion: null } });
     app = mount(view({ update }));
     expect(document.querySelector(".settings-installed-version")?.textContent).toBe("Current Version: 1.0.0");
     expect(document.querySelector(".settings-updates-subcard-status")?.textContent).toContain("Up to date");
@@ -420,6 +420,18 @@ describe("Updates", () => {
     expect(downloadingBtn.disabled).toBe(true);
     expect(downloadingBtn.classList.contains("settings-accent-action")).toBe(true);
     expect(downloadingBtn.classList.contains("button-green")).toBe(false);
+  });
+
+  it("never shows Up to date after a failed check or before the first one", () => {
+    app = mount(view({ update: updateState({ appUpdate: { ...available(), available: false, availableVersion: null, error: "offline" } }) }));
+    const status = () => document.querySelector(".settings-updates-subcard-status");
+    expect(status()?.textContent).toContain("Couldn't check for updates");
+    expect(status()?.textContent).not.toContain("Up to date");
+    expect(status()?.querySelector(".status-indicator-dot.green")).toBeNull();
+    expect(button("Check Now").disabled).toBe(false);
+
+    app.rerender(view({ update: updateState({ appUpdate: null }) }));
+    expect(status()?.textContent).toBe("Not checked yet");
   });
 
   it("shows progress while checking and disables the buttons", () => {

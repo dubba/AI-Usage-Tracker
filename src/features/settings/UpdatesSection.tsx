@@ -62,11 +62,18 @@ export function UpdatesSection({
                       <span className="status-indicator-dot amber" aria-hidden="true" />
                       <span>{`Version ${update.availableVersion.replace(/^v/i, "")} available`}</span>
                     </>
-                  ) : (
+                  ) : update?.error ? (
+                    <>
+                      <span className="status-indicator-dot amber" aria-hidden="true" />
+                      <span>Couldn't check for updates</span>
+                    </>
+                  ) : update ? (
                     <>
                       <span className="status-indicator-dot green" aria-hidden="true" />
                       <span>Up to date</span>
                     </>
+                  ) : (
+                    <span>Not checked yet</span>
                   )}
                 </div>
               )}

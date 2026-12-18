@@ -23,6 +23,10 @@ export function useAppUpdate({ automaticUpdatesEnabled }: { automaticUpdatesEnab
   // without this guard a late one would leave the button stuck on "Downloading…".
   const installInFlightRef = useRef(false);
   const lastCheckRequestRef = useRef(0);
+  const checksInFlightRef = useRef(0);
+  // Read through a ref so checkForUpdate stays the same function for the
+  // whole session: when it changed, the launch check ran a second time.
+  const installedVersionRef = useRef(FALLBACK_APP_VERSION);
 
   const showTransientUpdateMessage = useCallback((msg: string | null) => {
     if (updateMessageTimerRef.current) {
@@ -46,7 +50,10 @@ export function useAppUpdate({ automaticUpdatesEnabled }: { automaticUpdatesEnab
 
   useEffect(() => {
     getVersion()
-      .then((ver) => setInstalledVersion(ver || FALLBACK_APP_VERSION))
+      .then((ver) => {
+        installedVersionRef.current = ver || FALLBACK_APP_VERSION;
+        setInstalledVersion(installedVersionRef.current);
+      })
       .catch((cause) => {
         logIgnored("app version", cause);
         setInstalledVersion(FALLBACK_APP_VERSION);
@@ -56,6 +63,9 @@ export function useAppUpdate({ automaticUpdatesEnabled }: { automaticUpdatesEnab
   const checkForUpdate = useCallback(async (showFeedback = false) => {
     // A check would overwrite the busy state of a download in progress.
     if (installInFlightRef.current) return;
+    // A background check while another check runs would only repeat it.
+    if (!showFeedback && checksInFlightRef.current > 0) return;
+    checksInFlightRef.current += 1;
     const checkId = ++lastCheckRequestRef.current;
     setUpdateBusy("checking");
     const minDelayPromise = new Promise((resolve) => setTimeout(resolve, 500));
@@ -76,25 +86,29 @@ export function useAppUpdate({ automaticUpdatesEnabled }: { automaticUpdatesEnab
         if (showFeedback) {
           setUpdateError(status.error);
         }
-        setAppUpdate((current) => (current?.available && !showFeedback ? current : status));
+        // A failed check never hides an update that an earlier check found.
+        setAppUpdate((current) => (current?.available ? current : status));
         return;
       }
       setAppUpdate(status);
       if (showFeedback && !(status.available && status.availableVersion)) {
-        showTransientUpdateMessage(`You are on the latest version (v${status.currentVersion || installedVersion}).`);
+        showTransientUpdateMessage(`You are on the latest version (v${status.currentVersion || installedVersionRef.current}).`);
       }
     } catch (cause) {
       await minDelayPromise;
       if (checkId !== lastCheckRequestRef.current) return;
+      const message = describeError("update", "Couldn't check for updates", cause);
       if (showFeedback) {
-        setUpdateError(describeError("update", "Couldn't check for updates", cause));
+        setUpdateError(message);
       }
+      setAppUpdate((current) => (current?.available ? current : failedCheck(installedVersionRef.current, message)));
     } finally {
+      checksInFlightRef.current -= 1;
       if (checkId === lastCheckRequestRef.current && !installInFlightRef.current) {
         setUpdateBusy(null);
       }
     }
-  }, [installedVersion, showTransientUpdateMessage]);
+  }, [showTransientUpdateMessage]);
 
   const installUpdate = useCallback(async () => {
     if (installInFlightRef.current) return;
@@ -122,8 +136,13 @@ export function useAppUpdate({ automaticUpdatesEnabled }: { automaticUpdatesEnab
 
   useEffect(() => {
     // Always check once at launch so users are informed about new versions
-    // even when automatic checks are disabled in Settings.
+    // even when automatic checks are disabled in Settings. checkForUpdate
+    // never changes, so this runs once; settings loading only affects the
+    // interval below.
     void checkForUpdate(false);
+  }, [checkForUpdate]);
+
+  useEffect(() => {
     if (!automaticUpdatesEnabled) return;
     const updateInterval = window.setInterval(() => void checkForUpdate(false), UPDATE_CHECK_INTERVAL_MS);
     return () => window.clearInterval(updateInterval);
@@ -187,4 +206,8 @@ export function useAppUpdate({ automaticUpdatesEnabled }: { automaticUpdatesEnab
     checkForUpdate,
     installUpdate,
   };
+}
+
+function failedCheck(currentVersion: string, error: string): AppUpdateStatus {
+  return { currentVersion, available: false, availableVersion: null, date: null, body: null, error };
 }

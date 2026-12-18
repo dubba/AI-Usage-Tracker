@@ -96,8 +96,6 @@ beforeEach(() => {
   api.checkForUpdate.mockReset().mockResolvedValue(status());
   api.installUpdate.mockReset().mockResolvedValue(undefined);
   api.getPendingUpdateNotice.mockReset().mockResolvedValue(null);
-  // Matching the fallback keeps `installedVersion` unchanged, which would otherwise re-create
-  // `checkForUpdate` and run a second launch check (see the note in the "version" test).
   getVersion.mockReset().mockResolvedValue(FALLBACK_APP_VERSION);
 });
 
@@ -111,10 +109,10 @@ afterEach(() => {
 describe("useAppUpdate", () => {
   describe("version and launch check", () => {
     it("reads the installed version, falling back when it cannot be read", async () => {
-      // Note: a changed version re-creates `checkForUpdate`, so the launch check runs twice.
       getVersion.mockResolvedValue("9.9.9");
       await mountSettled();
       expect(latest.installedVersion).toBe("9.9.9");
+      expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
       mounted?.unmount();
 
       getVersion.mockRejectedValue(new Error("no version"));
@@ -139,6 +137,29 @@ describe("useAppUpdate", () => {
       await advance(MIN_CHECK_MS);
       expect(latest.updateBusy).toBeNull();
       expect(latest.appUpdate?.availableVersion).toBe("1.1.0");
+    });
+
+    it("checks exactly once at launch while the version and settings load", async () => {
+      // The real launch order: settings are unknown at first, then load, and
+      // the installed version arrives with a different value than the fallback.
+      getVersion.mockResolvedValue("9.9.9");
+      api.getPendingUpdateNotice.mockResolvedValue(null);
+      mounted = mount(<Harness automatic={undefined} />);
+      await settle();
+      mounted.rerender(<Harness automatic={true} />);
+      await settle();
+      await advance(MIN_CHECK_MS);
+      expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
+      expect(api.getPendingUpdateNotice).toHaveBeenCalledTimes(1);
+    });
+
+    it("records a thrown background failure so the screen cannot claim up to date", async () => {
+      api.checkForUpdate.mockRejectedValueOnce(new Error("offline"));
+      await mountSettled();
+      expect(latest.appUpdate?.error).toBe("Couldn't check for updates: offline");
+      expect(latest.appUpdate?.available).toBe(false);
+      // A background failure stays quiet next to the button.
+      expect(latest.updateError).toBeNull();
     });
 
     it("checks again every 8 hours only when automatic updates are on", async () => {
@@ -196,6 +217,41 @@ describe("useAppUpdate", () => {
       });
       expect(latest.appUpdate?.availableVersion).toBe("1.1.0");
       expect(latest.updateError).toBeNull();
+    });
+
+    it("keeps an already-found update when a manual check fails", async () => {
+      api.checkForUpdate.mockResolvedValueOnce(status({ available: true, availableVersion: "1.1.0" }));
+      await mountSettled();
+      api.checkForUpdate.mockResolvedValueOnce(status({ error: "offline" }));
+      await act(async () => {
+        const check = latest.checkForUpdate(true);
+        await vi.advanceTimersByTimeAsync(MIN_CHECK_MS);
+        await check;
+      });
+      expect(latest.appUpdate?.availableVersion).toBe("1.1.0");
+      expect(latest.updateError).toBe("offline");
+
+      api.checkForUpdate.mockRejectedValueOnce(new Error("boom"));
+      await act(async () => {
+        const check = latest.checkForUpdate(true);
+        await vi.advanceTimersByTimeAsync(MIN_CHECK_MS);
+        await check;
+      });
+      expect(latest.appUpdate?.availableVersion).toBe("1.1.0");
+    });
+
+    it("skips a background check while another check is running", async () => {
+      const pending = deferred<AppUpdateStatus>();
+      api.checkForUpdate.mockReturnValueOnce(pending.promise);
+      mounted = mount(<Harness automatic={false} />);
+      await settle();
+      await act(async () => {
+        await latest.checkForUpdate(false);
+      });
+      expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
+      pending.resolve(status());
+      await advance(MIN_CHECK_MS);
+      expect(latest.updateBusy).toBeNull();
     });
 
     it("shows a thrown error from a manual check and ends the busy state", async () => {
@@ -261,8 +317,7 @@ describe("useAppUpdate", () => {
       const slowCheck = deferred<AppUpdateStatus>();
       const fastCheck = deferred<AppUpdateStatus>();
 
-      mounted = mount(<Harness automatic={false} />);
-      await settle();
+      await mountSettled(false);
 
       api.checkForUpdate.mockReturnValueOnce(fastCheck.promise);
       let firstPromise!: Promise<void>;
@@ -270,6 +325,7 @@ describe("useAppUpdate", () => {
         firstPromise = latest.checkForUpdate(false);
       });
 
+      // A manual check may overlap a running one; a background one may not.
       api.checkForUpdate.mockReturnValueOnce(slowCheck.promise);
       let secondPromise!: Promise<void>;
       act(() => {
@@ -381,8 +437,8 @@ describe("useAppUpdate", () => {
       await settle();
       expect(latest.pendingUpdateVersion).toBe("1.2.3");
       expect(latest.updateNotesOpen).toBe(true);
-      // One launch check plus one from the notice.
-      expect(api.checkForUpdate.mock.calls.length).toBeGreaterThanOrEqual(2);
+      // The launch check already covers the notice's re-check.
+      expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
       await advance(MIN_CHECK_MS);
     });
 
