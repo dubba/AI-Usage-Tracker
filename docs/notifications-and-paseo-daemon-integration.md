@@ -4,7 +4,7 @@ Usage-limit alerts ship through the app's own notifier. The Paseo daemon client 
 
 What shipped is recorded in [THREAT_MODEL.md](THREAT_MODEL.md):
 
-- Desktop notifications: `platform/macos_notifications.rs` and the `notification:default` capability.
+- Desktop notifications: `platform/macos_notifications.rs` and the notification plugin, used from Rust only (the page has no notification permission).
 - The vendored notification plugin and its iOS crash fix: `src-tauri/vendor/tauri-plugin-notification/VENDORED.md`.
 - Android expandable notifications: `AlertNotifications.kt`.
 - Clicks on the "update available" notification: `updater/version.rs` (`is_update_notice_version`), handled from `updater/mod.rs`.

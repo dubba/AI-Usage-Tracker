@@ -336,6 +336,24 @@ mod tests {
             .filter(|permission| permission.starts_with("allow-"))
             .cloned()
             .collect();
+        // Plugin permissions the page really uses, and nothing else. The backend drives
+        // autostart, notifications and window state from Rust, which needs no permission; a
+        // page grant such as `plugin:autostart|enable` would skip the Windows quoting in
+        // `platform/autostart.rs`.
+        let plugin_permissions: BTreeSet<_> = main_permissions
+            .iter()
+            .filter(|permission| !permission.starts_with("allow-"))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            plugin_permissions,
+            BTreeSet::from([
+                "core:default",
+                "core:window:allow-set-min-size",
+                "core:window:allow-set-theme",
+            ]),
+            "the main window must not gain plugin permissions the page does not use"
+        );
         assert_eq!(
             main_app_permissions,
             handlers.iter().map(|command| allow(command)).collect(),
