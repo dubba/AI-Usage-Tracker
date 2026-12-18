@@ -166,6 +166,26 @@ describe("useUsageAlerts", () => {
     expect(mounted.container.querySelectorAll(".usage-alert-toast")).toHaveLength(0);
   });
 
+  it("does not stay paused after the hovered alert is closed", async () => {
+    vi.useFakeTimers();
+    mounted = mount(<AlertHost enabled />);
+    await settle();
+
+    emitAlert(SAMPLE_ALERT);
+    const toast = mounted.container.querySelector<HTMLElement>(".usage-alert-toast")!;
+    act(() => {
+      toast.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body }));
+    });
+    click(mounted.container.querySelector<HTMLButtonElement>(".usage-alert-toast-close")!);
+    expect(mounted.container.querySelectorAll(".usage-alert-toast")).toHaveLength(0);
+
+    emitAlert(SECOND_ALERT);
+    act(() => {
+      vi.advanceTimersByTime(ALERT_AUTO_DISMISS_MS);
+    });
+    expect(mounted.container.querySelectorAll(".usage-alert-toast")).toHaveLength(0);
+  });
+
   it("collapses multiple alerts into one '2 alerts' banner and stays open until dismissed", async () => {
     vi.useFakeTimers();
     const onSelectAlert = vi.fn();

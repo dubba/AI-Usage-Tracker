@@ -15,6 +15,7 @@ function settingsState(overrides: Partial<AppSettingsState> = {}): AppSettingsSt
   return {
     appSettings: { accountRefreshMinutes: 15, automaticUpdatesEnabled: true, includeBetaUpdates: false } as AppSettings,
     autostart: false,
+    autostartBusy: false,
     refreshIntervalBusy: false,
     automaticUpdatesBusy: false,
     includeBetaUpdatesBusy: false,

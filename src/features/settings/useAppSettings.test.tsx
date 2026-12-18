@@ -157,4 +157,60 @@ describe("useAppSettings", () => {
     });
     expect(reportError).toHaveBeenCalledWith("autostart", expect.any(Error), "Couldn't change the start-at-login setting");
   });
+
+  it("keeps each setting busy until its own save finishes when two overlap", async () => {
+    await open();
+    const refresh = deferred<AppSettings>();
+    const beta = deferred<AppSettings>();
+    api.setAccountRefreshMinutes.mockReturnValue(refresh.promise);
+    api.setIncludeBetaUpdates.mockReturnValue(beta.promise);
+    let refreshSave!: Promise<void>;
+    let betaSave!: Promise<void>;
+    act(() => {
+      refreshSave = latest.saveAccountRefreshMinutes(30);
+      betaSave = latest.saveIncludeBetaUpdates(true);
+    });
+    expect(latest.refreshIntervalBusy).toBe(true);
+    expect(latest.includeBetaUpdatesBusy).toBe(true);
+
+    // The beta save finishes first; its answer predates the refresh change.
+    api.getAppSettings.mockResolvedValue(settings({ accountRefreshMinutes: 30, includeBetaUpdates: true }));
+    beta.resolve(settings({ includeBetaUpdates: true }));
+    await act(async () => {
+      await betaSave;
+    });
+    expect(latest.includeBetaUpdatesBusy).toBe(false);
+    expect(latest.refreshIntervalBusy).toBe(true);
+
+    refresh.resolve(settings({ accountRefreshMinutes: 30 }));
+    await act(async () => {
+      await refreshSave;
+    });
+    await settle();
+    expect(latest.refreshIntervalBusy).toBe(false);
+    // Neither overlapping answer is trusted; the settings are read again once both are done.
+    expect(latest.appSettings?.accountRefreshMinutes).toBe(30);
+    expect(latest.appSettings?.includeBetaUpdates).toBe(true);
+  });
+
+  it("ignores a second start-at-login press while the first is still saving", async () => {
+    await open();
+    const first = deferred<boolean>();
+    api.setAutostart.mockReturnValue(first.promise);
+    let pending!: Promise<void>;
+    act(() => {
+      pending = latest.toggleAutostart();
+    });
+    expect(latest.autostartBusy).toBe(true);
+    await act(async () => {
+      await latest.toggleAutostart();
+    });
+    expect(api.setAutostart).toHaveBeenCalledTimes(1);
+    first.resolve(true);
+    await act(async () => {
+      await pending;
+    });
+    expect(latest.autostartBusy).toBe(false);
+    expect(latest.autostart).toBe(true);
+  });
 });

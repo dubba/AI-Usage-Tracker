@@ -26,7 +26,8 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 
 /** Launch at startup, the bottom bar's labels, appearance, and how often accounts refresh. */
 export function GeneralSection() {
-  const { appSettings, autostart, toggleAutostart, refreshIntervalBusy, saveAccountRefreshMinutes } = useAppSettingsState();
+  const { appSettings, autostart, autostartBusy, toggleAutostart, refreshIntervalBusy, saveAccountRefreshMinutes } =
+    useAppSettingsState();
   const [themePreference, setThemePreference] = useThemePreference();
   const [accentColor] = useAccentColor();
   const [accentPickerOpen, setAccentPickerOpen] = useState(false);
@@ -44,6 +45,7 @@ export function GeneralSection() {
           <SettingsToggleRow
             checked={autostart}
             labelledBy="setting-autostart-label"
+            disabled={autostartBusy}
             onChange={() => void toggleAutostart()}
           >
             <div>

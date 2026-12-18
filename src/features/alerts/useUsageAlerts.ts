@@ -28,15 +28,9 @@ export function useUsageAlerts(enabled = true) {
   const remainingRef = useRef(ALERT_AUTO_DISMISS_MS);
   const seqRef = useRef(0);
 
+  // A pure updater: once the list is empty, the effect below clears the pause and the timer.
   const dismiss = useCallback((id: string) => {
-    setAlerts((current) => {
-      const next = current.filter((alert) => alert.id !== id);
-      if (next.length === 0) {
-        setPaused(false);
-        remainingRef.current = ALERT_AUTO_DISMISS_MS;
-      }
-      return next;
-    });
+    setAlerts((current) => current.filter((alert) => alert.id !== id));
   }, []);
 
   const dismissAll = useCallback(() => {
