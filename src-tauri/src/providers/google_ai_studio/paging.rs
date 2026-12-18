@@ -22,7 +22,7 @@ pub(super) const MAX_METRIC_TYPES: usize = 100;
 /// How long one listing may take in all, apart from each request's timeout.
 pub(super) const MAX_LISTING_TIME: Duration = Duration::from_secs(60);
 
-pub(super) struct Pager {
+pub(crate) struct Pager {
     what: &'static str,
     pages: usize,
     seen: HashSet<String>,
@@ -30,7 +30,7 @@ pub(super) struct Pager {
 }
 
 impl Pager {
-    pub(super) fn new(what: &'static str) -> Self {
+    pub(crate) fn new(what: &'static str) -> Self {
         Self::with_deadline(what, Instant::now() + MAX_LISTING_TIME)
     }
 
@@ -46,7 +46,7 @@ impl Pager {
     /// Called after each page with the reply's next-page token and how many
     /// items are kept so far. `Ok(None)` ends the listing, `Ok(Some(token))`
     /// asks for the next page, and an error means a bound was passed.
-    pub(super) fn next(
+    pub(crate) fn next(
         &mut self,
         token: Option<String>,
         items: usize,

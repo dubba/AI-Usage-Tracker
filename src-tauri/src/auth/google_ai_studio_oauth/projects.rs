@@ -77,6 +77,9 @@ pub(super) async fn list_projects(
 ) -> Result<Vec<CloudProjectOption>, String> {
     let mut page_token: Option<String> = None;
     let mut projects = Vec::new();
+    // Google says when the list ends only through nextPageToken; a faulty reply could keep the
+    // sign-in listing forever (same bounds as the usage listings).
+    let mut pager = crate::providers::google_ai_studio::paging::Pager::new("Google Cloud");
     loop {
         let mut request = app
             .client
@@ -103,9 +106,11 @@ pub(super) async fn list_projects(
         let page: ProjectSearchResponse = serde_json::from_str(&body)
             .map_err(|_| String::from("Google returned an invalid project list."))?;
         projects.extend(page.projects.into_iter().filter_map(project_option));
-        page_token = page
-            .next_page_token
-            .filter(|value| !value.trim().is_empty());
+        page_token = pager
+            .next(page.next_page_token, projects.len())
+            .map_err(|_| {
+                String::from("Google's Cloud project list did not end as expected. Try again.")
+            })?;
         if page_token.is_none() {
             break;
         }

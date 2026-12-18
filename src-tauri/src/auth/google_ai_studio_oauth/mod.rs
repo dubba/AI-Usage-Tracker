@@ -217,7 +217,7 @@ async fn select_project(
 ) -> Result<LoginStart, String> {
     let attempt_id = Uuid::new_v4().to_string();
     let expires_at = (Utc::now() + Duration::minutes(OAUTH_LOGIN_TIMEOUT_MINUTES)).to_rfc3339();
-    {
+    let restore = {
         let mut pending = app.pending_login.write();
         if pending
             .as_ref()
@@ -225,11 +225,17 @@ async fn select_project(
         {
             return Err(crate::auth::oauth_common::LOGIN_IN_PROGRESS_MESSAGE.into());
         }
-        *pending = Some(LoginStatus::waiting(
+        let previous = pending.replace(LoginStatus::waiting(
             attempt_id.clone(),
             Some("Checking the selected Google Cloud project.".into()),
         ));
-    }
+        RestoreOnFailure {
+            app: app.clone(),
+            attempt_id: attempt_id.clone(),
+            previous,
+            armed: true,
+        }
+    };
 
     // Refresh and save under the same lock a usage refresh holds, then release
     // it before project setup. That path locks again, and this mutex is not reentrant.
@@ -246,15 +252,60 @@ async fn select_project(
         })
         .await?;
 
+    still_waiting(app.as_ref(), &attempt_id)?;
     let project = resolve_project_by_id(app.as_ref(), &project_id, &oauth.access_token).await?;
-    let outcome = finish_project_setup(app.clone(), &account_id, project, oauth, None).await?;
+    still_waiting(app.as_ref(), &attempt_id)?;
+    let outcome =
+        finish_project_setup(app.clone(), &attempt_id, &account_id, project, oauth, None).await?;
     apply_outcome(app.as_ref(), &attempt_id, outcome)?;
+    restore.disarm();
 
     Ok(LoginStart {
         attempt_id,
         authorization_url: String::new(),
         expires_at,
     })
+}
+
+/// Puts the sign-in back as it was before a project was chosen (the project list) when the
+/// choice fails, so another project can be picked. The attempt used to stay "Waiting" after
+/// such a failure, and every later choice was refused as a sign-in already in progress. A
+/// cancel during the check is left as it is.
+struct RestoreOnFailure {
+    app: Arc<AppState>,
+    attempt_id: String,
+    previous: Option<LoginStatus>,
+    armed: bool,
+}
+
+impl RestoreOnFailure {
+    fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for RestoreOnFailure {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut pending = self.app.pending_login.write();
+        if pending
+            .as_ref()
+            .is_some_and(|login| login.is_waiting_for(&self.attempt_id))
+        {
+            *pending = self.previous.take();
+        }
+    }
+}
+
+/// Stops a project choice that was cancelled, before its next Google call or write.
+fn still_waiting(app: &AppState, attempt_id: &str) -> Result<(), String> {
+    if app.login_is_waiting(attempt_id) {
+        Ok(())
+    } else {
+        Err("The Google authorization was canceled.".into())
+    }
 }
 
 async fn callback(
@@ -366,6 +417,7 @@ async fn complete_callback(
             {
                 finish_project_setup(
                     context.app.clone(),
+                    &context.attempt_id,
                     &context.account_id,
                     project,
                     oauth,
@@ -380,6 +432,7 @@ async fn complete_callback(
                 if projects.len() == 1 {
                     finish_project_setup(
                         context.app.clone(),
+                        &context.attempt_id,
                         &context.account_id,
                         projects[0].clone(),
                         oauth,
@@ -398,6 +451,7 @@ async fn complete_callback(
             enable_monitoring(context.app.as_ref(), &project, &oauth.access_token).await?;
             finish_connected_project(
                 context.app.clone(),
+                &context.attempt_id,
                 &context.account_id,
                 project,
                 oauth,
@@ -413,14 +467,17 @@ async fn complete_callback(
 
 async fn finish_project_setup(
     app: Arc<AppState>,
+    attempt_id: &str,
     account_id: &str,
     project: CloudProjectOption,
     oauth: OAuthSecret,
     email: Option<String>,
 ) -> Result<CallbackOutcome, String> {
     if monitoring_enabled(app.as_ref(), &project, &oauth.access_token).await? {
-        finish_connected_project(app, account_id, project, oauth, email).await
+        finish_connected_project(app, attempt_id, account_id, project, oauth, email).await
     } else {
+        // A sign-in cancelled during the checks saves no project.
+        still_waiting(app.as_ref(), attempt_id)?;
         save_project_selection(app.as_ref(), account_id, &project, oauth, email).await?;
         Ok(CallbackOutcome::MonitoringDisabled(project))
     }
@@ -428,6 +485,7 @@ async fn finish_project_setup(
 
 async fn finish_connected_project(
     app: Arc<AppState>,
+    attempt_id: &str,
     account_id: &str,
     project: CloudProjectOption,
     oauth: OAuthSecret,
@@ -435,6 +493,8 @@ async fn finish_connected_project(
 ) -> Result<CallbackOutcome, String> {
     validate_monitoring_access_with_retry(app.as_ref(), &project.project_id, &oauth.access_token)
         .await?;
+    // The monitoring check retries for up to ten seconds; a cancel in that time saves nothing.
+    still_waiting(app.as_ref(), attempt_id)?;
     save_project_selection(app.as_ref(), account_id, &project, oauth, email).await?;
     let account = usage::refresh_account(app, account_id).await?;
     Ok(CallbackOutcome::Complete(account))
@@ -969,6 +1029,85 @@ mod tests {
         let stored = load_google_ai_studio_secret(account_id).unwrap();
         assert_eq!(stored.api_key, "new-api-key");
         assert_eq!(stored.cloud_oauth.unwrap().refresh_token, "rotated");
+    }
+
+    fn choosing_project(attempt_id: &str) -> LoginStatus {
+        LoginStatus {
+            attempt_id: attempt_id.into(),
+            status: LoginState::ChooseProject,
+            message: None,
+            account: None,
+            projects: Some(vec![CloudProjectOption {
+                project_id: "example-project-123".into(),
+                project_number: "123".into(),
+                display_name: "Example".into(),
+            }]),
+            selected_project_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_project_choice_brings_back_the_project_list_instead_of_wedging() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+        let _credentials = crate::store::pin_data_dir_for_test(temp.path().to_path_buf());
+        let account_id = "choose-fails";
+        app.store.upsert(studio_account(account_id)).unwrap();
+        // No Cloud sign-in stored, so the choice fails before any Google call.
+        let ProviderSecret::GoogleAiStudio(mut stored) = studio_secret("unused") else {
+            unreachable!()
+        };
+        stored.cloud_oauth = None;
+        save_provider_secret(account_id, &ProviderSecret::GoogleAiStudio(stored)).unwrap();
+        *app.pending_login.write() = Some(choosing_project("sign-in"));
+
+        for _ in 0..2 {
+            let error =
+                select_project(app.clone(), account_id.into(), "example-project-123".into())
+                    .await
+                    .expect_err("the choice must fail");
+            assert_ne!(
+                error,
+                crate::auth::oauth_common::LOGIN_IN_PROGRESS_MESSAGE,
+                "a failed choice must not block the next one"
+            );
+            let pending = app.pending_login.read().clone().unwrap();
+            assert_eq!(pending.attempt_id, "sign-in");
+            assert_eq!(pending.status, LoginState::ChooseProject);
+            assert_eq!(pending.projects.unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_choice_cancelled_while_it_runs_stays_cancelled() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+        *app.pending_login.write() = Some(LoginStatus::waiting("choice", None));
+        let restore = RestoreOnFailure {
+            app: app.clone(),
+            attempt_id: "choice".into(),
+            previous: Some(choosing_project("sign-in")),
+            armed: true,
+        };
+        // The user cancels while the project is being checked.
+        *app.pending_login.write() = None;
+        assert!(still_waiting(&app, "choice").is_err());
+        drop(restore);
+        assert!(app.pending_login.read().is_none());
+
+        // A successful choice keeps its own result.
+        *app.pending_login.write() = Some(LoginStatus::waiting("choice", None));
+        RestoreOnFailure {
+            app: app.clone(),
+            attempt_id: "choice".into(),
+            previous: Some(choosing_project("sign-in")),
+            armed: true,
+        }
+        .disarm();
+        assert_eq!(
+            app.pending_login.read().as_ref().unwrap().attempt_id,
+            "choice"
+        );
     }
 
     fn studio_secret(refresh_token: &str) -> ProviderSecret {

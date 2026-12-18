@@ -23,7 +23,7 @@ use std::{
     sync::Arc,
 };
 
-mod paging;
+pub(crate) mod paging;
 mod quota;
 
 use paging::Pager;
