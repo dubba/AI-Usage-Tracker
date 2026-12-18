@@ -97,8 +97,11 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     let credential_upgrade = crate::store::upgrade_plaintext_credentials();
 
     // The Paseo Bridge (local API) is gone; its access token must not stay behind in the
-    // Keychain, Credential Manager or credentials folder.
-    crate::store::forget_bridge_token();
+    // Keychain, Credential Manager or credentials folder. A copy built with another identifier
+    // leaves it to the shipped app, whose entry it is.
+    if crate::store::owns_shared_credentials(&data_dir) {
+        crate::store::forget_bridge_token();
+    }
     phases.mark("install checks");
     let state = Arc::new(AppState::new(data_dir.clone()).map_err(|error| {
         issue(
