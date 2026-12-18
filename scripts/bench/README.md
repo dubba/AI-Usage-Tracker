@@ -58,8 +58,38 @@ backend side: `Startup: saved data ready in …` (each startup step, how long af
 written, sign-in store calls) and `Startup: first dashboard request … after launch`. Read them with
 Copy Diagnostics or in `logs/app.log` in the app data folder.
 
-To measure without touching your own data, run a build with a different identifier, for example
-`npx tauri build --debug --config '{"identifier":"com.dubba.ai.usage.tracker.bench"}'`, and copy
-synthetic data into its data folder (`~/Library/Application Support/com.dubba.ai.usage.tracker.bench`
-on a Mac). A copy with another identifier never purges or sweeps the real app's saved sign-ins
-(`owns_shared_credentials` in `src-tauri/src/store/installation.rs`).
+To measure without touching your own data, build a copy with a different identifier and give it
+synthetic data (macOS):
+
+```bash
+npx tauri build --no-bundle --config '{"identifier":"com.dubba.ai.usage.tracker.bench"}'
+node scripts/bench/native-data.mjs 8          # 8 made-up accounts, automatic updates off
+src-tauri/target/release/ai-usage-tracker &   # wait ~10 s, then quit it
+grep -E "Startup:|Refresh:" ~/Library/Application\ Support/com.dubba.ai.usage.tracker.bench/logs/app.log
+node scripts/bench/native-data.mjs clean      # remove the benchmark folder
+```
+
+`native-data.mjs` writes only into the `.bench` folder. The copy shares the Keychain service names
+with the real app, so it is built to leave them alone: it never purges or sweeps saved sign-ins and
+never deletes the old bridge token there (`owns_shared_credentials` in
+`src-tauri/src/store/installation.rs`). Its synthetic accounts have no saved sign-ins, so a refresh
+fails without contacting a provider. The window opens on screen while it runs. The release build
+(about 2 minutes warm) replaces `src-tauri/target/release/ai-usage-tracker`, a build output only.
+
+### Native baseline (Apple M4, macOS, release build of `c37a22be`, 2026-12-18)
+
+Four launches each; the first launch of a fresh folder in parentheses.
+
+| | 8 accounts | 64 accounts |
+| --- | --- | --- |
+| Saved data ready (backend startup work) | 2–5 ms (19 ms) | 2–4 ms (15 ms) |
+| …reached this long after launch | 187–223 ms (472 ms) | 200–243 ms |
+| First dashboard request after launch | 364–401 ms (892 ms) | 382–421 ms |
+| Main process memory after 12 s (WebKit processes not included) | 100–123 MB | 105–123 MB |
+| Launch refresh of accounts fetched a minute earlier | all 8 refreshed | all 64 refreshed |
+| Files written by that refresh | 8 writes, 94 KB | 64 writes, 5,933 KB |
+| Sign-in store calls by that refresh | 16 (2 per account) | 128 (2 per account) |
+
+The backend's own startup work is about 1% of the time to the first dashboard request; the rest is
+Tauri, the window and the page. The refresh rewrites the whole account file once per account
+(about 93 KB each at 64 accounts), which is the quadratic write cost the roadmap's batching fixes.
