@@ -44,7 +44,12 @@ export function AccountAlertModal({
   onSaved: () => void;
 }) {
   const [settings, setSettings] = useState<UsageAlertSetting[]>([]);
-  const [loading, setLoading] = useState(false);
+  // The defaults shown before the saved settings arrive must never be saved
+  // over them, so editing and saving wait for a successful read.
+  const [loadState, setLoadState] = useState<"loading" | "loaded" | "failed">("loading");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const loading = loadState === "loading";
+  const loaded = loadState === "loaded";
   const { error, setError } = useDialogError(account?.id);
   const { busy: saving, setBusy: setSaving, run } = useAsyncAction({ source: "alerts", setError });
   const dialogRef = useRef<HTMLElement>(null);
@@ -65,27 +70,27 @@ export function AccountAlertModal({
     if (!account) {
       setSettings([]);
       setError(null);
-      setLoading(false);
+      setLoadState("loading");
       setSaving(false);
       return;
     }
 
     let cancelled = false;
-    setLoading(true);
+    setLoadState("loading");
     setError(null);
     void bridgeApi.getAccountAlerts(account.id)
       .then((saved) => {
         if (cancelled) return;
         setSettings(availableWindows.map((windowId) => saved.find((setting) => setting.windowId === windowId) ?? defaultSetting(windowId)));
+        setLoadState("loaded");
       })
       .catch((cause) => {
-        if (!cancelled) setError(describeError("alerts", "Couldn't load the alert settings", cause));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (cancelled) return;
+        setError(describeError("alerts", "Couldn't load the alert settings", cause));
+        setLoadState("failed");
       });
     return () => { cancelled = true; };
-  }, [account, availableWindows, setError, setSaving]);
+  }, [account, availableWindows, loadAttempt, setError, setSaving]);
 
   if (!account) return null;
 
@@ -109,7 +114,18 @@ export function AccountAlertModal({
       <section className="account-settings-section">
         {loading ? <div className="waiting-panel"><span className="spinner" />Loading notification settings…</div> : null}
 
-        {!loading && availableWindows.length ? (
+        {loadState === "failed" ? (
+          <div className="alert-empty-state compact-alert-empty">
+            <BellIcon />
+            <strong>Couldn't load your notification settings</strong>
+            <span>Nothing can be changed until they load, so your saved choices stay as they are.</span>
+            <button type="button" className="button ghost" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+              Try Again
+            </button>
+          </div>
+        ) : null}
+
+        {loaded && availableWindows.length ? (
           <div className="alert-window-list">
             {availableWindows.map((windowId) => {
               const setting = settings.find((candidate) => candidate.windowId === windowId) ?? defaultSetting(windowId);
@@ -150,7 +166,7 @@ export function AccountAlertModal({
           </div>
         ) : null}
 
-        {!loading && !availableWindows.length ? (
+        {loaded && !availableWindows.length ? (
           <div className="alert-empty-state compact-alert-empty">
             <BellIcon />
             <strong>No 5-hour, 7-day, or 30-day limits detected yet</strong>
@@ -164,7 +180,7 @@ export function AccountAlertModal({
       </div>
       <div className="modal-actions">
         <button type="button" className="button ghost" onClick={requestClose} disabled={saving}>Cancel</button>
-        <button type="button" className="button primary" onClick={() => void save()} disabled={loading || saving || !availableWindows.length}>{saving ? "Saving…" : "Save Notifications"}</button>
+        <button type="button" className="button primary" onClick={() => void save()} disabled={!loaded || saving || !availableWindows.length}>{saving ? "Saving…" : "Save Notifications"}</button>
       </div>
       {error ? <DialogError message={error} onDismiss={() => setError(null)} /> : null}
     </ModalDialog>
