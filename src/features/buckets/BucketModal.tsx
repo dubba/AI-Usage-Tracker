@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
 import { bridgeApi } from "../../shared/lib/api";
 import { useAsyncAction } from "../../shared/hooks/useAsyncAction";
 import { AlertTriangleIcon, TrashIcon } from "../../shared/ui/icons";
@@ -60,8 +60,11 @@ export function BucketModal({
     onClose();
   };
 
-  const sameIds = (a: string[], b: string[]) =>
-    a.length === b.length && [...a].sort().join("") === [...b].sort().join("");
+  const sameIds = (a: string[], b: string[]) => {
+    if (a.length !== b.length) return false;
+    const set = new Set(a);
+    return b.every((id) => set.has(id));
+  };
   const dirty =
     name !== baseline.name || selectedProvider !== baseline.provider || !sameIds(selectedAccountIds, baseline.accountIds);
   const nestedOpen = confirmingDelete || confirmingDiscard;
@@ -79,34 +82,43 @@ export function BucketModal({
   const handleEscape = useEscapeOrClosePolicy(Boolean(error), () => setError(null), requestClose);
   useModalA11y(dialogRef, open && !nestedOpen, handleEscape);
 
+  // The draft starts over only when the dialog opens or switches to another
+  // group. The account list is a fresh array on every dashboard poll, so it
+  // must not reset the draft: that wiped unsaved edits every 30 seconds.
+  const bucketId = bucket?.id ?? null;
+  const startDraft = useEffectEvent(() => {
+    // Edit and Create both start unfiltered: a group whose accounts belong to
+    // one provider must not hide every other provider from the picker. The
+    // dropdown is a search aid, not a property of the group.
+    const initialName = bucket?.name ?? "";
+    const initialProviderChoice: Provider | "all" = "all";
+    const initialIds = bucket?.accountIds ?? [];
+    setName(initialName);
+    setNameError(null);
+    setSelectedProvider(initialProviderChoice);
+    setSelectedAccountIds(initialIds);
+    setBaseline({ name: initialName, provider: initialProviderChoice, accountIds: initialIds });
+    setError(null);
+    setBusy(false);
+    setConfirmingDiscard(false);
+    setConfirmingDelete(Boolean(initialConfirmDelete && bucket));
+  });
   useEffect(() => {
-    if (open) {
-      let initialName = "";
-      let initialProviderChoice: Provider | "all";
-      let initialIds: string[];
-      if (bucket) {
-        initialName = bucket.name;
-        // Edit always starts unfiltered: a group whose accounts belong to one
-        // provider must not hide every other provider from the picker. The
-        // dropdown is a search aid, not a property of the group.
-        initialProviderChoice = "all";
-        initialIds = bucket.accountIds;
-      } else {
-        // Create always starts unfiltered, even if opened from a provider row.
-        initialProviderChoice = "all";
-        initialIds = [];
-      }
-      setName(initialName);
-      setNameError(null);
-      setSelectedProvider(initialProviderChoice);
-      setSelectedAccountIds(initialIds);
-      setBaseline({ name: initialName, provider: initialProviderChoice, accountIds: initialIds });
-      setError(null);
-      setBusy(false);
-      setConfirmingDiscard(false);
-      setConfirmingDelete(Boolean(initialConfirmDelete && bucket));
-    }
-  }, [open, bucket, initialConfirmDelete, accounts, setError, setBusy]);
+    if (open) startDraft();
+  }, [open, bucketId]);
+
+  // An account removed while the dialog is open drops out of both the draft
+  // and the baseline, so it is neither saved back nor counted as an edit.
+  useEffect(() => {
+    if (!open) return;
+    const known = new Set(accounts.map((account) => account.id));
+    const keepKnown = (ids: string[]) => (ids.every((id) => known.has(id)) ? ids : ids.filter((id) => known.has(id)));
+    setSelectedAccountIds(keepKnown);
+    setBaseline((current) => {
+      const accountIds = keepKnown(current.accountIds);
+      return accountIds === current.accountIds ? current : { ...current, accountIds };
+    });
+  }, [open, accounts]);
 
   const filteredAccounts = useMemo(() => {
     if (selectedProvider === "all") return accounts;

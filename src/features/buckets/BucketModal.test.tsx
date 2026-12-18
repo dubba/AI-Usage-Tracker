@@ -324,3 +324,78 @@ describe("BucketModal unsaved changes and deletion clarity", () => {
     expect(dialog.querySelector("[role=alertdialog]")).not.toBeNull();
   });
 });
+
+describe("BucketModal draft across dashboard polls", () => {
+  const accounts = () => [makeAccount("a1", "anthropic"), makeAccount("a2", "grok"), makeAccount("a3", "grok")];
+  const nameInput = () => document.querySelector<HTMLInputElement>(".bucket-modal-form .text-input")!;
+  const checkboxFor = (label: string) =>
+    Array.from(document.querySelectorAll<HTMLLabelElement>(".bucket-account-item"))
+      .find((row) => row.textContent?.includes(label))!
+      .querySelector<HTMLInputElement>("input[type=checkbox]")!;
+  const render = (bucket: AccountBucket, list: Account[]) => (
+    <BucketModal open bucket={bucket} accounts={list} onClose={vi.fn()} onSaved={vi.fn()} />
+  );
+
+  it("keeps the name, filter and ticked accounts through two polls", async () => {
+    const bucket = makeBucket(["a1"], null);
+    renderEdit(bucket, accounts());
+    typeInto(nameInput(), "Renamed Group");
+    click(checkboxFor("Account a2"));
+    click(document.querySelector<HTMLButtonElement>(".bucket-filter-actions .custom-dropdown-trigger")!);
+    await settle();
+    click(Array.from(document.querySelectorAll<HTMLElement>(".custom-dropdown-item")).find((el) => el.textContent?.includes("Grok"))!);
+    await settle();
+
+    // Each poll hands the dialog a new accounts array and a new bucket object.
+    mounted!.rerender(render({ ...bucket }, accounts()));
+    await settle();
+    mounted!.rerender(render({ ...bucket }, accounts()));
+    await settle();
+
+    expect(nameInput().value).toBe("Renamed Group");
+    expect(filterLabel()).toBe("Grok");
+    expect(checkboxFor("Account a2").checked).toBe(true);
+    click(document.querySelector<HTMLButtonElement>(".bucket-modal-save-group .button.primary")!);
+    await settle();
+    expect(api.saveBucket).toHaveBeenCalledWith("Renamed Group", "grok", ["a1", "a2"], "b1");
+  });
+
+  it("drops an account removed mid-edit without marking the form changed", async () => {
+    const bucket = makeBucket(["a1", "a2"], null);
+    const onClose = vi.fn();
+    mounted = mount(<BucketModal open bucket={bucket} accounts={accounts()} onClose={onClose} onSaved={vi.fn()} />);
+    mounted.rerender(
+      <BucketModal open bucket={bucket} accounts={accounts().filter((a) => a.id !== "a2")} onClose={onClose} onSaved={vi.fn()} />,
+    );
+    await settle();
+    expect(document.querySelector(".bucket-selected-count")?.textContent).toBe("(1 selected)");
+    click(Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Cancel")!);
+    expect(document.querySelector(".confirm-dialog-backdrop")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a fresh draft when it switches to another group", async () => {
+    renderEdit(makeBucket(["a1"], null), accounts());
+    typeInto(nameInput(), "Unsaved");
+    mounted!.rerender(render({ ...makeBucket(["a3"], null), id: "b2", name: "Other Group" }, accounts()));
+    await settle();
+    expect(nameInput().value).toBe("Other Group");
+    expect(checkboxFor("Account a3").checked).toBe(true);
+    expect(checkboxFor("Account a1").checked).toBe(false);
+  });
+
+  it("treats ids that only differ in how they would concatenate as different", async () => {
+    // ["ab","c"] and ["a","bc"] joined with "" were once equal.
+    const list = ["ab", "c", "a", "bc"].map((id) => makeAccount(id, "grok"));
+    const onClose = vi.fn();
+    mounted = mount(<BucketModal open bucket={makeBucket(["ab", "c"], null)} accounts={list} onClose={onClose} onSaved={vi.fn()} />);
+    click(checkboxFor("Account ab"));
+    click(checkboxFor("Account c"));
+    click(checkboxFor("Account bc"));
+    click(Array.from(document.querySelectorAll(".bucket-account-item")).find((row) => row.querySelector(".bucket-account-label")?.textContent === "Account a")!.querySelector("input")!);
+    click(Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Cancel")!);
+    await settle();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector(".confirm-dialog-backdrop")?.textContent).toContain("Discard changes?");
+  });
+});
