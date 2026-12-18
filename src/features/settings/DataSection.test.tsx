@@ -69,6 +69,20 @@ describe("DataSection", () => {
     );
   });
 
+  it("tells the app the history is gone only after the clear succeeds, so old charts can go", async () => {
+    const onHistoryCleared = vi.fn();
+    api.clearActivityHistory.mockRejectedValueOnce(new Error("disk full")).mockResolvedValueOnce(undefined);
+    render({ onHistoryCleared });
+
+    click(byLabel("Clear usage history"));
+    await flush();
+    expect(onHistoryCleared).not.toHaveBeenCalled();
+
+    click(byLabel("Clear usage history"));
+    await flush();
+    expect(onHistoryCleared).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the usage history clearing in progress, and the button cannot be pressed twice", async () => {
     let finish!: () => void;
     api.clearActivityHistory.mockReturnValue(new Promise<void>((done) => (finish = done)));

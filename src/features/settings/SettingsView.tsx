@@ -19,6 +19,7 @@ export function SettingsView({
   onOpenLink,
   onOpenUpdateNotes,
   onAllDataDeleted,
+  onHistoryCleared,
   jumpTarget,
   onActiveSectionChange,
 }: {
@@ -26,6 +27,7 @@ export function SettingsView({
   onOpenLink: (url: string) => void;
   onOpenUpdateNotes?: () => void;
   onAllDataDeleted: () => void;
+  onHistoryCleared?: () => void;
   jumpTarget?: { section: SettingsSectionId; seq: number } | null;
   onActiveSectionChange?: (section: SettingsSectionId) => void;
 }) {
@@ -157,7 +159,7 @@ export function SettingsView({
           </div>
         </section>
 
-        <DataSection onAllDataDeleted={onAllDataDeleted} />
+        <DataSection onAllDataDeleted={onAllDataDeleted} onHistoryCleared={onHistoryCleared} />
 
         {!isMobileDevice() ? (
           <section className="settings-card settings-shortcuts-card" aria-labelledby="settings-section-shortcuts">

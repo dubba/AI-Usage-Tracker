@@ -50,16 +50,22 @@ function useClearAction(
  */
 export function DataSection({
   onAllDataDeleted,
+  onHistoryCleared,
 }: {
   /** Runs once everything is deleted; the app reloads itself so no screen keeps showing removed data. */
   onAllDataDeleted: () => void;
+  /** Runs once the usage history is cleared, so the Usage page drops the charts it still holds. */
+  onHistoryCleared?: () => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
   const [historyState, clearHistory] = useClearAction(
-    () => bridgeApi.clearActivityHistory(),
+    async () => {
+      await bridgeApi.clearActivityHistory();
+      onHistoryCleared?.();
+    },
     "Couldn't clear usage history",
     setFailure,
   );

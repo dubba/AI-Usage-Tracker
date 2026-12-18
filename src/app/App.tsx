@@ -362,6 +362,10 @@ export default function App() {
     clearAppStorage();
     window.location.reload();
   }, []);
+  // The Usage page stays mounted behind Settings with its charts cached. Clearing the history
+  // starts it over, so it cannot keep showing the bars that were just removed.
+  const [historyGeneration, setHistoryGeneration] = useState(0);
+  const handleHistoryCleared = useCallback(() => setHistoryGeneration((generation) => generation + 1), []);
   const handleAlertSaved = useCallback(async () => {
     dispatchModal({ type: "close", kind: "alert" });
     await load();
@@ -371,6 +375,7 @@ export default function App() {
     <>
       <div className="kept-page" data-page="activity" hidden={section !== "activity"} inert={section !== "activity"}>
         <ActivityView
+          key={historyGeneration}
           accounts={activityAccounts}
           filterLabel={groupFilterLabel(selectedGroup)}
           isFiltered={sidebarIsOverlay && selectedGroup.type !== "all"}
@@ -418,6 +423,7 @@ export default function App() {
               onOpenLink={openLink}
               onOpenUpdateNotes={() => update.setUpdateNotesOpen(true)}
               onAllDataDeleted={handleAllDataDeleted}
+              onHistoryCleared={handleHistoryCleared}
               jumpTarget={settingsJumpTarget}
               onActiveSectionChange={setActiveSettingsSection}
             />
