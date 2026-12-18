@@ -24,6 +24,8 @@
     "uninstall:macos": "bash scripts/uninstall-macos.sh",
     "test:workflows": "node --test scripts/workflow-guards.test.mjs",
     "test:tauri-dev": "node --test scripts/tauri-dev.test.mjs",
+    "test:bench": "node --test scripts/bench/compare.test.mjs",
+    "bench": "node scripts/bench/run.mjs",
     "test": "vitest run",
     "preflight": "bash scripts/preflight.sh",
     "hooks:install": "git config core.hooksPath .githooks"

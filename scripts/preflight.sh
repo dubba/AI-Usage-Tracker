@@ -185,7 +185,8 @@ android_check() {
 script_tests() {
   npm run test:resolve-version && npm run test:release-notes && npm run test:sidestore-source &&
     npm run test:updater-manifest &&
-    npm run test:macos-uninstall && npm run test:workflows && npm run test:tauri-dev
+    npm run test:macos-uninstall && npm run test:workflows && npm run test:tauri-dev &&
+    npm run test:bench
 }
 
 step "worktree" fail git -C "$repo" worktree add --detach "$wt" "$target"
