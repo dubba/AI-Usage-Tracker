@@ -553,9 +553,7 @@ pub struct UsageAlertPayload {
 }
 
 pub fn emit_alerts_for_account(app: &AppState, account: &Account) {
-    let Ok(notifications) = app.alerts.evaluate(account) else {
-        return;
-    };
+    let notifications = app.alerts.evaluate(account);
     if notifications.is_empty() {
         return;
     }

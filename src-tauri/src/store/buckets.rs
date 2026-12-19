@@ -3,7 +3,7 @@ use crate::{
     model::{now_rfc3339, AccountBucket, Provider},
     pairing::payload::MAX_ACCOUNTS,
     store::is_valid_account_id,
-    store::json_file::JsonFileStore,
+    store::json_file::{change_then_save, JsonFileStore},
 };
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -84,44 +84,43 @@ impl BucketStore {
         }
         let account_ids = normalize_account_ids(account_ids);
 
-        let mut buckets = self.buckets.write();
-        let now = now_rfc3339();
+        let saved = self.change(|buckets| {
+            let now = now_rfc3339();
 
-        let bucket = if let Some(bucket_id) = id {
-            let index = buckets
-                .iter()
-                .position(|b| b.id == bucket_id)
-                .ok_or_else(|| "Bucket group not found.".to_string())?;
-            let created_at = buckets[index].created_at.clone();
-            let updated = AccountBucket {
-                id: bucket_id,
-                name,
-                provider,
-                account_ids,
-                created_at,
-                updated_at: now,
+            let bucket = if let Some(bucket_id) = id {
+                let index = buckets
+                    .iter()
+                    .position(|b| b.id == bucket_id)
+                    .ok_or_else(|| "Bucket group not found.".to_string())?;
+                let created_at = buckets[index].created_at.clone();
+                let updated = AccountBucket {
+                    id: bucket_id,
+                    name,
+                    provider,
+                    account_ids,
+                    created_at,
+                    updated_at: now,
+                };
+                buckets[index] = updated.clone();
+                updated
+            } else {
+                if buckets.len() >= MAX_BUCKETS {
+                    return Err(format!("You can have at most {MAX_BUCKETS} bucket groups."));
+                }
+                let new_bucket = AccountBucket {
+                    id: format!("bucket_{}", Uuid::new_v4().simple()),
+                    name,
+                    provider,
+                    account_ids,
+                    created_at: now.clone(),
+                    updated_at: now,
+                };
+                buckets.push(new_bucket.clone());
+                new_bucket
             };
-            buckets[index] = updated.clone();
-            updated
-        } else {
-            if buckets.len() >= MAX_BUCKETS {
-                return Err(format!("You can have at most {MAX_BUCKETS} bucket groups."));
-            }
-            let new_bucket = AccountBucket {
-                id: format!("bucket_{}", Uuid::new_v4().simple()),
-                name,
-                provider,
-                account_ids,
-                created_at: now.clone(),
-                updated_at: now,
-            };
-            buckets.push(new_bucket.clone());
-            new_bucket
-        };
-
-        drop(buckets);
-        self.persist()?;
-        Ok(bucket)
+            Ok(Some(bucket))
+        })?;
+        Ok(saved.expect("a saved bucket is always returned"))
     }
 
     pub fn upsert_imported(&self, mut incoming: AccountBucket) -> Result<(), String> {
@@ -135,81 +134,83 @@ impl BucketStore {
         clamp_chars(&mut incoming.created_at, 64);
         clamp_chars(&mut incoming.updated_at, 64);
 
-        let mut buckets = self.buckets.write();
-        let now = now_rfc3339();
+        self.change(|buckets| {
+            let now = now_rfc3339();
 
-        let existing_index = buckets.iter().position(|b| {
-            b.id == incoming.id
-                || (b.name.trim().eq_ignore_ascii_case(incoming.name.trim())
-                    && b.provider == incoming.provider)
-        });
+            let existing_index = buckets.iter().position(|b| {
+                b.id == incoming.id
+                    || (b.name.trim().eq_ignore_ascii_case(incoming.name.trim())
+                        && b.provider == incoming.provider)
+            });
 
-        if let Some(index) = existing_index {
-            let existing = &mut buckets[index];
-            for id in incoming.account_ids {
-                if existing.account_ids.len() >= MAX_ACCOUNTS {
-                    break;
+            if let Some(index) = existing_index {
+                let existing = &mut buckets[index];
+                for id in incoming.account_ids {
+                    if existing.account_ids.len() >= MAX_ACCOUNTS {
+                        break;
+                    }
+                    if !existing.account_ids.contains(&id) {
+                        existing.account_ids.push(id);
+                    }
                 }
-                if !existing.account_ids.contains(&id) {
-                    existing.account_ids.push(id);
+                existing.updated_at = now;
+            } else {
+                if buckets.len() >= MAX_BUCKETS {
+                    return Err(format!("You can have at most {MAX_BUCKETS} bucket groups."));
                 }
+                buckets.push(incoming);
             }
-            existing.updated_at = now;
-        } else {
-            if buckets.len() >= MAX_BUCKETS {
-                return Err(format!("You can have at most {MAX_BUCKETS} bucket groups."));
-            }
-            buckets.push(incoming);
-        }
-        drop(buckets);
-        self.persist()
+            Ok(Some(()))
+        })?;
+        Ok(())
     }
 
     pub fn delete(&self, id: &str) -> Result<(), String> {
-        let mut buckets = self.buckets.write();
-        let initial_len = buckets.len();
-        buckets.retain(|b| b.id != id);
-        if buckets.len() != initial_len {
-            drop(buckets);
-            self.persist()?;
-        }
+        self.change(|buckets| {
+            let initial_len = buckets.len();
+            buckets.retain(|b| b.id != id);
+            Ok((buckets.len() != initial_len).then_some(()))
+        })?;
         Ok(())
     }
 
     /// Deletes every bucket group.
     pub fn clear(&self) -> Result<(), String> {
-        let mut buckets = self.buckets.write();
-        if !buckets.is_empty() {
-            buckets.clear();
-            drop(buckets);
-            self.persist()?;
-        }
+        self.change(|buckets| Ok((!buckets.is_empty()).then(|| buckets.clear())))?;
         Ok(())
     }
 
     pub fn cleanup_account(&self, account_id: &str) -> Result<(), String> {
-        let mut buckets = self.buckets.write();
-        let mut modified = false;
-        for bucket in buckets.iter_mut() {
-            let before = bucket.account_ids.len();
-            bucket.account_ids.retain(|id| id != account_id);
-            if bucket.account_ids.len() != before {
-                bucket.updated_at = now_rfc3339();
-                modified = true;
+        self.change(|buckets| {
+            let mut modified = false;
+            for bucket in buckets.iter_mut() {
+                let before = bucket.account_ids.len();
+                bucket.account_ids.retain(|id| id != account_id);
+                if bucket.account_ids.len() != before {
+                    bucket.updated_at = now_rfc3339();
+                    modified = true;
+                }
             }
-        }
-        if modified {
-            drop(buckets);
-            self.persist()?;
-        }
+            Ok(modified.then_some(()))
+        })?;
         Ok(())
     }
 
-    fn persist(&self) -> Result<(), String> {
-        self.file.save(&BucketsFile {
-            version: 1,
-            buckets: self.buckets.read().clone(),
-        })
+    /// Changes the bucket groups, written before memory changes (`change_then_save`).
+    fn change<R>(
+        &self,
+        change: impl FnOnce(&mut Vec<AccountBucket>) -> Result<Option<R>, String>,
+    ) -> Result<Option<R>, String> {
+        change_then_save(
+            &self.buckets,
+            |buckets| {
+                self.file.save(&BucketsFile {
+                    version: 1,
+                    buckets: buckets.clone(),
+                })
+            },
+            change,
+        )
     }
 }
 
@@ -323,6 +324,23 @@ mod tests {
         assert_eq!(store.list().len(), 1);
         store.delete(&bucket.id).expect("delete");
         assert_eq!(store.list().len(), 0);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_changes_nothing() {
+        let dir = tempdir().expect("tempdir");
+        let store = BucketStore::load(dir.path()).expect("load");
+        let bucket = store
+            .save(None, "Kept".into(), None, vec!["t1".into()])
+            .expect("save");
+        let path = dir.path().join(BUCKETS_FILE_NAME);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(store.delete(&bucket.id).is_err());
+        assert!(store.cleanup_account("t1").is_err());
+        assert!(store.save(None, "New".into(), None, Vec::new()).is_err());
+        assert_eq!(store.list(), [bucket]);
     }
 
     #[test]

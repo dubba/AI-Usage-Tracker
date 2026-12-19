@@ -1,4 +1,7 @@
-use crate::{model::Account, store::json_file::JsonFileStore};
+use crate::{
+    model::Account,
+    store::json_file::{change_then_save, JsonFileStore},
+};
 // The rules (which windows an alert watches, when it fires) live in `usage_core::alerts`; this
 // store keeps the settings and what each one already notified about.
 use parking_lot::RwLock;
@@ -6,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::atomic::{AtomicBool, Ordering},
 };
 pub use usage_core::alerts::AlertNotification;
 use usage_core::alerts::{self, ALERT_WINDOW_IDS};
@@ -39,9 +43,14 @@ struct AlertFile {
     accounts: HashMap<String, Vec<StoredUsageAlertSetting>>,
 }
 
+type AlertSettings = HashMap<String, Vec<StoredUsageAlertSetting>>;
+
 pub struct AlertStore {
     file: JsonFileStore<AlertFile>,
-    accounts: RwLock<HashMap<String, Vec<StoredUsageAlertSetting>>>,
+    accounts: RwLock<AlertSettings>,
+    /// Memory holds alert state the file does not: `evaluate` keeps what it notified about even
+    /// when saving it failed, and the next save carries it.
+    unsaved: AtomicBool,
 }
 
 impl AlertStore {
@@ -54,6 +63,7 @@ impl AlertStore {
         Ok(Self {
             file,
             accounts: RwLock::new(saved.accounts),
+            unsaved: AtomicBool::new(false),
         })
     }
 
@@ -123,48 +133,49 @@ impl AlertStore {
             }
         }
 
-        let existing = self
-            .accounts
-            .read()
-            .get(account_id)
-            .cloned()
-            .unwrap_or_default();
-        let mut stored = settings
-            .iter()
-            .map(|setting| {
-                let previous = existing.iter().find(|candidate| {
-                    candidate.window_id == setting.window_id
-                        && candidate.enabled == setting.enabled
-                        && candidate.threshold_percent == setting.threshold_percent
-                });
-                StoredUsageAlertSetting {
-                    window_id: setting.window_id.clone(),
-                    enabled: setting.enabled,
-                    threshold_percent: setting.threshold_percent,
-                    last_notified_key: previous
-                        .and_then(|candidate| candidate.last_notified_key.clone()),
-                }
-            })
-            .collect::<Vec<_>>();
-        sort_settings(&mut stored, |setting| setting.window_id.as_str());
-
-        let mut accounts = self.accounts.write();
-        if stored.is_empty() {
-            accounts.remove(account_id);
-        } else {
-            accounts.insert(account_id.to_string(), stored);
-        }
-        self.persist_locked(&accounts)?;
+        // What each setting already notified about is read under the same lock as the change,
+        // so an alert `evaluate` records meanwhile is not overwritten with an older state.
+        self.change(|accounts| {
+            let existing = accounts.get(account_id).cloned().unwrap_or_default();
+            let mut stored = settings
+                .iter()
+                .map(|setting| {
+                    let previous = existing.iter().find(|candidate| {
+                        candidate.window_id == setting.window_id
+                            && candidate.enabled == setting.enabled
+                            && candidate.threshold_percent == setting.threshold_percent
+                    });
+                    StoredUsageAlertSetting {
+                        window_id: setting.window_id.clone(),
+                        enabled: setting.enabled,
+                        threshold_percent: setting.threshold_percent,
+                        last_notified_key: previous
+                            .and_then(|candidate| candidate.last_notified_key.clone()),
+                    }
+                })
+                .collect::<Vec<_>>();
+            sort_settings(&mut stored, |setting| setting.window_id.as_str());
+            if stored.is_empty() {
+                accounts.remove(account_id);
+            } else {
+                accounts.insert(account_id.to_string(), stored);
+            }
+            Ok(Some(()))
+        })?;
         Ok(settings)
     }
 
-    pub fn evaluate(&self, account: &Account) -> Result<Vec<AlertNotification>, String> {
+    /// The alerts `account`'s usage sets off that were not sent before. What was notified is
+    /// recorded in memory first and then saved; if the save fails the alerts are still returned
+    /// and the record is saved with the next change (at least once: an alert is never dropped
+    /// because the file could not be written, though one may repeat after a restart).
+    pub fn evaluate(&self, account: &Account) -> Vec<AlertNotification> {
         if account.last_usage.is_none() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
         let mut accounts = self.accounts.write();
         let Some(settings) = accounts.get_mut(&account.id) else {
-            return Ok(Vec::new());
+            return Vec::new();
         };
 
         let mut notifications = Vec::new();
@@ -200,34 +211,45 @@ impl AlertStore {
             }
         }
 
-        if changed {
-            self.persist_locked(&accounts)?;
+        if changed || self.unsaved.load(Ordering::SeqCst) {
+            match self.write_file(&accounts) {
+                Ok(()) => self.unsaved.store(false, Ordering::SeqCst),
+                Err(error) => {
+                    self.unsaved.store(true, Ordering::SeqCst);
+                    crate::diagnostics::warn(&format!(
+                        "Unable to save which usage alerts were sent; they are kept and saved with the next change: {error}"
+                    ));
+                }
+            }
         }
-        Ok(notifications)
+        notifications
     }
 
     pub fn remove(&self, account_id: &str) -> Result<(), String> {
-        let mut accounts = self.accounts.write();
-        if accounts.remove(account_id).is_some() {
-            self.persist_locked(&accounts)?;
-        }
+        self.change(|accounts| Ok(accounts.remove(account_id).map(|_| ())))?;
         Ok(())
     }
 
     /// Forgets every account's alert settings, including those of accounts that no longer exist.
     pub fn clear(&self) -> Result<(), String> {
-        let mut accounts = self.accounts.write();
-        if !accounts.is_empty() {
-            accounts.clear();
-            self.persist_locked(&accounts)?;
-        }
+        self.change(|accounts| Ok((!accounts.is_empty()).then(|| accounts.clear())))?;
         Ok(())
     }
 
-    fn persist_locked(
+    /// Changes the settings, written before memory changes (`change_then_save`). A successful
+    /// write also carries any alert state an earlier failed save left only in memory.
+    fn change(
         &self,
-        accounts: &HashMap<String, Vec<StoredUsageAlertSetting>>,
-    ) -> Result<(), String> {
+        change: impl FnOnce(&mut AlertSettings) -> Result<Option<()>, String>,
+    ) -> Result<Option<()>, String> {
+        let result = change_then_save(&self.accounts, |next| self.write_file(next), change)?;
+        if result.is_some() {
+            self.unsaved.store(false, Ordering::SeqCst);
+        }
+        Ok(result)
+    }
+
+    fn write_file(&self, accounts: &AlertSettings) -> Result<(), String> {
         self.file.save(&AlertFile {
             version: 1,
             accounts: accounts.clone(),

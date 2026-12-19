@@ -244,6 +244,9 @@ pub struct AppState {
     pub refresh_permits: Arc<Semaphore>,
     /// Failure backoff for automatic refreshes (in memory only).
     pub refresh_backoff: Mutex<RefreshBackoff>,
+    /// Removed accounts whose order, alert, group or history entries could not all be removed
+    /// yet; tried again with the next removal.
+    pending_cleanups: Mutex<std::collections::HashSet<String>>,
     refresh_check: Notify,
     /// What the next pairing transfer carries beyond accounts; reset between transfers.
     pub pairing_options: RwLock<crate::pairing::PairingTransferOptions>,
@@ -297,6 +300,7 @@ impl AppState {
             in_flight_refreshes: Mutex::new(HashMap::new()),
             refresh_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_REFRESHES)),
             refresh_backoff: Mutex::new(RefreshBackoff::default()),
+            pending_cleanups: Mutex::new(Default::default()),
             refresh_check: Notify::new(),
             pairing_options: RwLock::new(Default::default()),
         })
@@ -600,16 +604,44 @@ impl AppState {
         crate::auth::mobile_auth::clear_provider_sign_in_session(app.as_ref());
     }
 
+    /// Removes the account (its sign-in, then its details: a failure there keeps the account),
+    /// then what the other stores keep about it. Once the account is gone the removal has
+    /// succeeded: each of those parts is tried, and one that fails is logged and tried again with
+    /// the next removal instead of stopping the others.
     fn remove_account_locked(&self, account_id: &str) -> Result<(), String> {
         self.store
             .remove(account_id)
             .map_err(|error| error.to_string())?;
         self.refresh_backoff.lock().forget(account_id);
-        self.account_order.remove(account_id)?;
-        self.alerts.remove(account_id)?;
-        self.buckets.cleanup_account(account_id)?;
-        self.history.remove_account(account_id)?;
+        self.pending_cleanups.lock().insert(account_id.to_string());
+        self.finish_pending_cleanups();
         Ok(())
+    }
+
+    fn finish_pending_cleanups(&self) {
+        let pending: Vec<String> = self.pending_cleanups.lock().iter().cloned().collect();
+        for id in pending {
+            // An account that came back (a sync brought it again) keeps what it has now.
+            if self.store.get(&id).is_none() {
+                let failures: Vec<String> = [
+                    self.account_order.remove(&id),
+                    self.alerts.remove(&id),
+                    self.buckets.cleanup_account(&id),
+                    self.history.remove_account(&id),
+                ]
+                .into_iter()
+                .filter_map(Result::err)
+                .collect();
+                if !failures.is_empty() {
+                    crate::diagnostics::warn(&format!(
+                        "Part of a removed account's data could not be deleted yet; it is tried again with the next removal: {}",
+                        failures.join("; ")
+                    ));
+                    continue;
+                }
+            }
+            self.pending_cleanups.lock().remove(&id);
+        }
     }
 
     /// Forgets the transfer file this device made, and deletes it from `dir` (its cache folder) or,

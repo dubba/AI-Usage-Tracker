@@ -1,4 +1,7 @@
-use crate::{model::Account, store::json_file::JsonFileStore};
+use crate::{
+    model::Account,
+    store::json_file::{change_then_save, JsonFileStore},
+};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -34,36 +37,12 @@ impl AccountOrderStore {
     }
 
     pub fn apply(&self, accounts: Vec<Account>) -> Result<Vec<Account>, String> {
-        let mut account_by_id = accounts
-            .into_iter()
-            .map(|account| (account.id.clone(), account))
-            .collect::<HashMap<_, _>>();
-        let mut ordered = Vec::with_capacity(account_by_id.len());
-        let mut normalized_ids = Vec::with_capacity(account_by_id.len());
-
-        for account_id in self.account_ids.read().iter() {
-            if let Some(account) = account_by_id.remove(account_id) {
-                normalized_ids.push(account.id.clone());
-                ordered.push(account);
-            }
-        }
-
-        let mut remaining = account_by_id.into_values().collect::<Vec<_>>();
-        remaining.sort_by(|left, right| {
-            left.created_at
-                .cmp(&right.created_at)
-                .then_with(|| left.id.cmp(&right.id))
-        });
-        for account in remaining {
-            normalized_ids.push(account.id.clone());
-            ordered.push(account);
-        }
-
+        let (ordered, normalized_ids) = order_accounts(&self.account_ids.read(), accounts);
         if *self.account_ids.read() != normalized_ids {
-            *self.account_ids.write() = normalized_ids;
-            self.persist()?;
+            // Every dashboard read comes here, so the write lock is taken only when the saved
+            // order needs updating (an account was added or removed).
+            self.change(|ids| Ok((*ids != normalized_ids).then(|| *ids = normalized_ids)))?;
         }
-
         Ok(ordered)
     }
 
@@ -92,8 +71,10 @@ impl AccountOrderStore {
             );
         }
 
-        *self.account_ids.write() = requested_ids;
-        self.persist()?;
+        self.change(|ids| {
+            *ids = requested_ids;
+            Ok(Some(()))
+        })?;
         self.apply(accounts)
     }
 
@@ -102,33 +83,66 @@ impl AccountOrderStore {
     }
 
     pub fn remove(&self, account_id: &str) -> Result<(), String> {
-        let mut account_ids = self.account_ids.write();
-        let previous_len = account_ids.len();
-        account_ids.retain(|candidate| candidate != account_id);
-        if account_ids.len() != previous_len {
-            drop(account_ids);
-            self.persist()?;
-        }
+        self.change(|ids| {
+            let before = ids.len();
+            ids.retain(|candidate| candidate != account_id);
+            Ok((ids.len() != before).then_some(()))
+        })?;
         Ok(())
     }
 
     /// Forgets the saved order, including ids of accounts that no longer exist.
     pub fn clear(&self) -> Result<(), String> {
-        let mut account_ids = self.account_ids.write();
-        if !account_ids.is_empty() {
-            account_ids.clear();
-            drop(account_ids);
-            self.persist()?;
-        }
+        self.change(|ids| Ok((!ids.is_empty()).then(|| ids.clear())))?;
         Ok(())
     }
 
-    fn persist(&self) -> Result<(), String> {
-        self.file.save(&AccountOrderFile {
-            version: 1,
-            account_ids: self.account_ids.read().clone(),
-        })
+    /// Changes the saved order, written before memory changes (`change_then_save`).
+    fn change(
+        &self,
+        change: impl FnOnce(&mut Vec<String>) -> Result<Option<()>, String>,
+    ) -> Result<Option<()>, String> {
+        change_then_save(
+            &self.account_ids,
+            |ids| {
+                self.file.save(&AccountOrderFile {
+                    version: 1,
+                    account_ids: ids.clone(),
+                })
+            },
+            change,
+        )
     }
+}
+
+/// `accounts` in the saved order, then any the order does not list, oldest first; and the ids in
+/// that order, which is what the saved order should become.
+fn order_accounts(saved: &[String], accounts: Vec<Account>) -> (Vec<Account>, Vec<String>) {
+    let mut account_by_id = accounts
+        .into_iter()
+        .map(|account| (account.id.clone(), account))
+        .collect::<HashMap<_, _>>();
+    let mut ordered = Vec::with_capacity(account_by_id.len());
+    let mut normalized_ids = Vec::with_capacity(account_by_id.len());
+
+    for account_id in saved {
+        if let Some(account) = account_by_id.remove(account_id) {
+            normalized_ids.push(account.id.clone());
+            ordered.push(account);
+        }
+    }
+
+    let mut remaining = account_by_id.into_values().collect::<Vec<_>>();
+    remaining.sort_by(|left, right| {
+        left.created_at
+            .cmp(&right.created_at)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    for account in remaining {
+        normalized_ids.push(account.id.clone());
+        ordered.push(account);
+    }
+    (ordered, normalized_ids)
 }
 
 #[cfg(test)]
@@ -164,6 +178,23 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["b", "a"]
         );
+    }
+
+    #[test]
+    fn an_order_that_cannot_be_saved_changes_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = AccountOrderStore::load(directory.path()).unwrap();
+        let accounts = vec![account("a", "A"), account("b", "B")];
+        store
+            .save(vec!["b".into(), "a".into()], accounts.clone())
+            .unwrap();
+        let path = directory.path().join(ORDER_FILE_NAME);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(store.save(vec!["a".into(), "b".into()], accounts).is_err());
+        assert!(store.remove("b").is_err());
+        assert_eq!(store.snapshot_ids(), ["b", "a"]);
     }
 
     #[test]

@@ -11,8 +11,12 @@
 //!
 //! Recovering from an unreadable file (moving it aside) is the caller's job, through
 //! `load_with_metadata_recovery` in `state.rs`.
+//!
+//! Changes go through [`change_then_save`]: on a copy, saved before the copy replaces what is in
+//! memory, all under the store's write lock.
 
 use crate::platform::fs_util::{atomic_write_private, ensure_private_dir, ensure_private_file};
+use parking_lot::RwLock;
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
     fs,
@@ -60,10 +64,68 @@ impl<T: Serialize + DeserializeOwned + Default> JsonFileStore<T> {
     }
 }
 
+/// Runs `change` on a copy of what `state` holds and, when it returns `Some`, saves the copy with
+/// `save` and only then puts it in `state`. The write lock is held throughout, so a failed save
+/// leaves memory as it was, and two changes reach the disk in the order they reach memory (a save
+/// made after the lock was dropped could land after a newer one and undo it). `None` means
+/// nothing changed: nothing is saved.
+pub(crate) fn change_then_save<S: Clone, R>(
+    state: &RwLock<S>,
+    save: impl FnOnce(&S) -> Result<(), String>,
+    change: impl FnOnce(&mut S) -> Result<Option<R>, String>,
+) -> Result<Option<R>, String> {
+    let mut held = state.write();
+    let mut next = held.clone();
+    let Some(result) = change(&mut next)? else {
+        return Ok(None);
+    };
+    save(&next)?;
+    *held = next;
+    Ok(Some(result))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde::Deserialize;
+
+    #[test]
+    fn a_change_is_published_only_after_it_is_saved() {
+        let state = RwLock::new(vec![1]);
+        let failed = change_then_save(
+            &state,
+            |_| Err("disk full".into()),
+            |next: &mut Vec<i32>| {
+                next.push(2);
+                Ok(Some(()))
+            },
+        );
+        assert!(failed.is_err());
+        assert_eq!(*state.read(), [1], "a failed save changes nothing");
+
+        let mut saved = Vec::new();
+        change_then_save(
+            &state,
+            |next| {
+                saved = next.clone();
+                Ok(())
+            },
+            |next: &mut Vec<i32>| {
+                next.push(3);
+                Ok(Some(()))
+            },
+        )
+        .unwrap();
+        assert_eq!(*state.read(), [1, 3]);
+        assert_eq!(saved, [1, 3]);
+
+        let unchanged = change_then_save(
+            &state,
+            |_| panic!("nothing changed, so nothing is saved"),
+            |_: &mut Vec<i32>| Ok(None::<()>),
+        );
+        assert!(unchanged.unwrap().is_none());
+    }
 
     #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
     struct Sample {

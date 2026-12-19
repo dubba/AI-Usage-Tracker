@@ -507,6 +507,34 @@ fn recorded_readings(state: &AppState, account_id: &str) -> usize {
 }
 
 #[tokio::test]
+async fn a_removal_whose_alert_cleanup_fails_still_removes_the_account_and_finishes_later() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let alert = vec![crate::store::alerts::UsageAlertSetting {
+        window_id: "weekly".into(),
+        enabled: true,
+        threshold_percent: 20,
+    }];
+    for id in ["state-cleanup-first", "state-cleanup-second"] {
+        state.store.upsert(account_with_weekly_usage(id)).unwrap();
+        state.alerts.save(id, alert.clone()).unwrap();
+    }
+    // A directory where the alert file goes makes its save fail.
+    let alerts_file = directory.path().join("usage-alerts.json");
+    std::fs::remove_file(&alerts_file).unwrap();
+    std::fs::create_dir(&alerts_file).unwrap();
+
+    state.remove_account("state-cleanup-first").await.unwrap();
+    assert!(state.store.get("state-cleanup-first").is_none());
+    assert_eq!(state.alerts.get("state-cleanup-first").len(), 1, "not yet");
+
+    std::fs::remove_dir(&alerts_file).unwrap();
+    state.remove_account("state-cleanup-second").await.unwrap();
+    assert!(state.alerts.get("state-cleanup-first").is_empty(), "finished");
+    assert!(state.alerts.get("state-cleanup-second").is_empty());
+}
+
+#[tokio::test]
 async fn removing_an_account_forgets_its_activity_history_and_only_its_own() {
     let directory = tempfile::tempdir().unwrap();
     let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
