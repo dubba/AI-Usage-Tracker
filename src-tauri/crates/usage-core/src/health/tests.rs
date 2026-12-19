@@ -71,6 +71,17 @@ fn every_stored_field_is_still_serialized() {
     assert_eq!(serialized, stored);
 }
 
+/// The account file stores exactly what `Account` reads back, and none of the values worked out
+/// from it.
+#[test]
+fn the_stored_form_holds_only_the_stored_fields() {
+    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let mut stored = merged(&fixture["baseAccount"], &Value::Object(Map::new()));
+    stored["lastUsage"] = fixture["baseUsage"].clone();
+    let account: Account = serde_json::from_value(stored.clone()).unwrap();
+    assert_eq!(serde_json::to_value(account.stored()).unwrap(), stored);
+}
+
 const NOW: &str = "2026-09-03T12:00:00Z";
 
 fn now() -> DateTime<Utc> {

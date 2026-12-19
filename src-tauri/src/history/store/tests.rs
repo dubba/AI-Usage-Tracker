@@ -174,6 +174,11 @@ fn only_changes_and_hourly_heartbeats_are_written() {
     assert_eq!(record(20.0, Some(reset), 25), 1, "back within rounding");
     assert_eq!(record(20.5, Some(reset), 30), 2, "the percent moved");
     assert_eq!(
+        record(20.5, Some(reset + 300), 32),
+        2,
+        "a reset time worked out from 'seconds until reset' drifts a little"
+    );
+    assert_eq!(
         record(20.5, Some(reset + 3600), 35),
         3,
         "the reset time moved"
@@ -189,6 +194,21 @@ fn only_changes_and_hourly_heartbeats_are_written() {
     let readings = stored(&store, "acc", "weekly");
     let times: Vec<i64> = readings.iter().map(|reading| reading.t - now()).collect();
     assert_eq!(times, [0, 30 * 60, 35 * 60, 95 * 60]);
+}
+
+#[test]
+fn a_reset_time_that_appears_or_goes_away_is_written() {
+    let root = tempfile::tempdir().unwrap();
+    let store = HistoryStore::load_at(root.path(), now());
+    let reset = now() + 3 * DAY;
+    store.record(&claude("acc", 20.0, None, now())).unwrap();
+    store
+        .record(&claude("acc", 20.0, Some(reset), now() + 60))
+        .unwrap();
+    store
+        .record(&claude("acc", 20.0, None, now() + 120))
+        .unwrap();
+    assert_eq!(stored(&store, "acc", "weekly").len(), 3);
 }
 
 #[test]
@@ -551,7 +571,7 @@ fn persist_keeps_a_month_file_within_the_size_cap() {
         month: 10,
     };
     persist(&dir, key, &mut month).unwrap();
-    assert!(!month.dirty);
+    assert!(!month.dirty());
 
     let path = dir.join("2026-10.json");
     let size = fs::metadata(&path).unwrap().len();
@@ -581,7 +601,8 @@ fn bulky_month(count: usize) -> Month {
     );
     Month {
         trackers,
-        dirty: true,
+        generation: 1,
+        written: 0,
     }
 }
 
@@ -722,6 +743,31 @@ fn a_failed_write_is_kept_and_retried_by_the_next_reading() {
         .unwrap();
     let json = read_json(root.path(), "2026-10.json");
     assert_eq!(json["trackers"]["acc|weekly"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_write_that_finds_its_readings_already_written_does_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let store = HistoryStore::load_at(root.path(), now());
+    store.record(&claude("acc", 10.0, None, now())).unwrap();
+    let month = MonthKey::from_timestamp(now()).unwrap();
+    assert!(!store.inner.lock().months[&month].dirty());
+    // With the folder gone any write would fail: a flush with nothing new must not try one.
+    let dir = history_dir(root.path());
+    fs::remove_dir_all(&dir).unwrap();
+    fs::write(&dir, "in the way").unwrap();
+    assert!(store.flush(month).is_ok());
+}
+
+#[test]
+fn the_history_can_be_read_while_a_month_file_is_written() {
+    let root = tempfile::tempdir().unwrap();
+    let store = HistoryStore::load_at(root.path(), now());
+    store.record(&claude("acc", 10.0, None, now())).unwrap();
+    // A write in progress holds only `writer`; readers take `inner`.
+    let _writing = store.writer.lock();
+    assert!(store.inner.try_lock().is_some());
+    assert_eq!(stored(&store, "acc", "weekly").len(), 1);
 }
 
 #[test]

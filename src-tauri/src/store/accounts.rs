@@ -31,11 +31,11 @@ pub(crate) struct TombstoneFile {
 pub struct AccountStore {
     data_dir: PathBuf,
     accounts: RwLock<Vec<Account>>,
-    /// Bumped on every in-memory change, under the `accounts` lock. Lets the
-    /// (slow) file write happen outside that lock without an older snapshot
-    /// ever overwriting a newer one.
+    /// Bumped on every in-memory change, under the `accounts` write lock, so a
+    /// snapshot taken under the read lock and the version read with it match.
     version: AtomicU64,
     /// Highest version already written to disk; also serializes writers.
+    /// Always taken before `accounts`, never while holding it.
     written_version: Mutex<u64>,
     /// Serializes read-modify-write of the deleted-accounts file.
     tombstone_lock: Mutex<()>,
@@ -72,28 +72,45 @@ impl AccountStore {
         })
     }
 
-    /// Writes `snapshot` to disk unless a newer one already reached the disk.
-    /// Callers write first before updating the in-memory accounts list so a
-    /// failed disk write leaves memory in sync with the file on disk.
-    fn commit_snapshot(&self, snapshot: &[Account], version: u64) -> Result<(), StoreError> {
+    /// Runs `change` on a copy of the accounts, writes the copy (with the backup too when `erase`,
+    /// so what was taken out is not kept there), and only then makes it the accounts in memory: a
+    /// failed write changes nothing. For the person's own edits, which must land in order.
+    fn write_through<T>(
+        &self,
+        erase: bool,
+        change: impl FnOnce(&mut Vec<Account>) -> Result<Option<T>, StoreError>,
+    ) -> Result<Option<T>, StoreError> {
         let mut written = self.written_version.lock();
-        if version <= *written {
-            return Ok(());
+        let mut accounts = self.accounts.write();
+        let mut next = accounts.clone();
+        let Some(result) = change(&mut next)? else {
+            return Ok(None);
+        };
+        let version = self.next_version();
+        if erase {
+            write_account_file_and_backup(&self.data_dir, &next)?;
+        } else {
+            write_account_file(&self.data_dir, &next)?;
         }
-        write_account_file(&self.data_dir, snapshot)?;
         *written = version;
-        Ok(())
+        *accounts = next;
+        Ok(Some(result))
     }
 
-    /// Like `commit_snapshot`, for a snapshot the user took something out of: the backup gets it
-    /// too, so what was taken out is not kept there.
-    fn commit_erased(&self, snapshot: &[Account], version: u64) -> Result<(), StoreError> {
+    /// Writes the accounts in memory unless a write since `version` already carried them. The
+    /// snapshot is taken once this writer's turn comes, so one write carries every change made
+    /// while the previous one ran, and the writers queued behind it find nothing left to do.
+    fn write_pending(&self, version: u64) -> Result<(), StoreError> {
         let mut written = self.written_version.lock();
         if version <= *written {
             return Ok(());
         }
-        write_account_file_and_backup(&self.data_dir, snapshot)?;
-        *written = version;
+        let (snapshot, latest) = {
+            let accounts = self.accounts.read();
+            (accounts.clone(), self.version.load(Ordering::SeqCst))
+        };
+        write_account_file(&self.data_dir, &snapshot)?;
+        *written = latest;
         Ok(())
     }
 
@@ -135,40 +152,65 @@ impl AccountStore {
 
     pub fn upsert(&self, mut account: Account) -> Result<Account, StoreError> {
         account.classify_windows();
-        let mut accounts = self.accounts.write();
-        let mut next = accounts.clone();
-        let saved =
-            if let Some(existing) = next.iter_mut().find(|candidate| candidate.id == account.id) {
-                merge_account(existing, account);
-                existing.touch();
-                existing.clone()
-            } else {
-                next.push(account.clone());
-                account
-            };
-        let version = self.next_version();
-        self.commit_snapshot(&next, version)?;
-        *accounts = next;
-        Ok(saved)
+        let saved = self.write_through(false, |next| {
+            Ok(Some(
+                if let Some(existing) = next.iter_mut().find(|candidate| candidate.id == account.id)
+                {
+                    merge_account(existing, account);
+                    existing.touch();
+                    existing.clone()
+                } else {
+                    next.push(account.clone());
+                    account
+                },
+            ))
+        })?;
+        Ok(saved.expect("upsert always saves"))
     }
 
+    /// Changes one account and saves it before memory changes (see [`Self::write_through`]).
     pub fn mutate<F>(&self, id: &str, update: F) -> Result<Account, StoreError>
     where
         F: FnOnce(&mut Account),
     {
-        let mut accounts = self.accounts.write();
-        let mut next = accounts.clone();
-        let account = next
-            .iter_mut()
-            .find(|account| account.id == id)
-            .ok_or_else(|| StoreError::Invalid("account not found".into()))?;
-        update(account);
-        account.classify_windows();
-        account.touch();
-        let result = account.clone();
-        let version = self.next_version();
-        self.commit_snapshot(&next, version)?;
-        *accounts = next;
+        let saved = self.write_through(false, |next| {
+            let account = next
+                .iter_mut()
+                .find(|account| account.id == id)
+                .ok_or_else(|| StoreError::Invalid("account not found".into()))?;
+            update(account);
+            account.classify_windows();
+            account.touch();
+            Ok(Some(account.clone()))
+        })?;
+        Ok(saved.expect("mutate always saves"))
+    }
+
+    /// Saves a refresh result: changes the account in memory at once, then writes the file
+    /// without holding the accounts lock, so the dashboard can still read them. Results that
+    /// finish together share one write (see [`Self::write_pending`]). A failed write is logged
+    /// and the change kept in memory; the next write carries it. The result is cached usage that
+    /// the next refresh replaces, so it does not need the person's edits' write-first order.
+    pub fn mutate_refreshed<F>(&self, id: &str, update: F) -> Result<Account, StoreError>
+    where
+        F: FnOnce(&mut Account),
+    {
+        let (result, version) = {
+            let mut accounts = self.accounts.write();
+            let account = accounts
+                .iter_mut()
+                .find(|account| account.id == id)
+                .ok_or_else(|| StoreError::Invalid("account not found".into()))?;
+            update(account);
+            account.classify_windows();
+            account.touch();
+            (account.clone(), self.next_version())
+        };
+        if let Err(error) = self.write_pending(version) {
+            crate::diagnostics::warn(&format!(
+                "Unable to save refreshed usage; it is kept and saved with the next change: {error}"
+            ));
+        }
         Ok(result)
     }
 
@@ -181,16 +223,14 @@ impl AccountStore {
     /// Drops every account's saved usage snapshot and keeps the accounts, their sign-ins and
     /// their other details. Returns how many snapshots were dropped.
     pub fn clear_cached_usage(&self) -> Result<usize, StoreError> {
-        let mut accounts = self.accounts.write();
-        let mut next = accounts.clone();
-        let cleared = next
-            .iter_mut()
-            .filter_map(|account| account.last_usage.take())
-            .count();
-        let version = self.next_version();
-        self.commit_erased(&next, version)?;
-        *accounts = next;
-        Ok(cleared)
+        let cleared = self.write_through(true, |next| {
+            Ok(Some(
+                next.iter_mut()
+                    .filter_map(|account| account.last_usage.take())
+                    .count(),
+            ))
+        })?;
+        Ok(cleared.unwrap_or(0))
     }
 
     /// Forgets the deleted-account list. Used only when all local data is deleted, so a device
@@ -269,20 +309,13 @@ impl AccountStore {
     }
 
     fn remove_account_metadata(&self, id: &str) -> Result<(), StoreError> {
-        let mut accounts = self.accounts.write();
-        if !accounts.iter().any(|account| account.id == id) {
-            return Ok(());
-        }
-        let remaining: Vec<_> = accounts
-            .iter()
-            .filter(|account| account.id != id)
-            .cloned()
-            .collect();
         // Removal writes first and only then changes memory, so a failed write
-        // leaves the account in place. It is rare, so it keeps the lock.
-        let version = self.next_version();
-        self.commit_erased(&remaining, version)?;
-        *accounts = remaining;
+        // leaves the account in place.
+        self.write_through(true, |next| {
+            let before = next.len();
+            next.retain(|account| account.id != id);
+            Ok((next.len() != before).then_some(()))
+        })?;
         Ok(())
     }
 
@@ -492,10 +525,18 @@ pub(crate) fn read_account_file(data_dir: &Path) -> Result<Vec<Account>, StoreEr
     Ok(accounts)
 }
 
+/// What the account file is written as: each account's stored fields only
+/// (`Account::stored`), not the values the page gets worked out from them.
+#[derive(Serialize)]
+struct AccountFileOut<'a> {
+    version: u32,
+    accounts: Vec<crate::model::StoredAccount<'a>>,
+}
+
 fn account_payload(accounts: &[Account]) -> Result<Vec<u8>, StoreError> {
-    let file = AccountFile {
+    let file = AccountFileOut {
         version: 2,
-        accounts: accounts.to_vec(),
+        accounts: accounts.iter().map(Account::stored).collect(),
     };
     serde_json::to_vec_pretty(&file).map_err(|error| StoreError::Invalid(error.to_string()))
 }

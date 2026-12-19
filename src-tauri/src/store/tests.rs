@@ -217,11 +217,16 @@ fn concurrent_updates_leave_the_latest_state_on_disk() {
             std::thread::spawn(move || {
                 for round in 0..20 {
                     let id = format!("acc-{}", (worker + round) % 4);
-                    store
-                        .mutate(&id, |account| {
-                            account.label = format!("w{worker}-r{round}");
-                        })
-                        .unwrap();
+                    let label = format!("w{worker}-r{round}");
+                    // Half the workers save the way a refresh does, so both write paths and
+                    // their lock order are exercised together.
+                    if worker % 2 == 0 {
+                        store.mutate(&id, |account| account.label = label).unwrap();
+                    } else {
+                        store
+                            .mutate_refreshed(&id, |account| account.label = label)
+                            .unwrap();
+                    }
                 }
             })
         })
@@ -284,6 +289,57 @@ fn a_failed_write_leaves_in_memory_state_unchanged() {
     assert_eq!(store.get("one").unwrap().label, "Updated");
     let reopened = AccountStore::load(dir.path().to_path_buf()).unwrap();
     assert_eq!(reopened.list()[0].label, "Updated");
+}
+
+#[test]
+fn a_refresh_result_that_cannot_be_written_is_kept_and_saved_with_the_next_change() {
+    let dir = tempdir().unwrap();
+    let store = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    store.upsert(sample_account("one", "Start")).unwrap();
+    let path = dir.path().join("accounts.json");
+    let saved = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+
+    let result = store
+        .mutate_refreshed("one", |account| account.last_error = Some("late".into()))
+        .unwrap();
+    assert_eq!(result.last_error.as_deref(), Some("late"));
+    assert_eq!(
+        store.get("one").unwrap().last_error.as_deref(),
+        Some("late")
+    );
+
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, saved).unwrap();
+    store
+        .mutate("one", |account| account.label = "Renamed".into())
+        .unwrap();
+    let reopened = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    let account = reopened.get("one").unwrap();
+    assert_eq!(account.label, "Renamed");
+    assert_eq!(account.last_error.as_deref(), Some("late"));
+    assert!(store.mutate_refreshed("missing", |_| {}).is_err());
+}
+
+#[test]
+fn the_account_file_holds_only_stored_fields() {
+    let dir = tempdir().unwrap();
+    let store = AccountStore::load(dir.path().to_path_buf()).unwrap();
+    store.upsert(sample_account("one", "Main")).unwrap();
+    let raw: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("accounts.json")).unwrap()).unwrap();
+    let account = raw["accounts"][0].as_object().unwrap();
+    for derived in [
+        "health",
+        "googleSetup",
+        "autoRefresh",
+        "headline",
+        "planDisplay",
+    ] {
+        assert!(!account.contains_key(derived), "{derived} written to disk");
+    }
+    assert_eq!(account["label"], "Main");
 }
 
 #[test]

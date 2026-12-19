@@ -23,6 +23,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use usage_core::history::activity::RESET_JITTER_SECONDS;
 
 const DIR_NAME: &str = "activity-history";
 const FORMAT_VERSION: u32 = 1;
@@ -109,8 +110,22 @@ struct MonthFileRef<'a> {
 struct Month {
     /// Readings per tracker key, oldest first.
     trackers: BTreeMap<String, Vec<Reading>>,
-    /// Changed in memory and not yet on disk (the last write failed).
-    dirty: bool,
+    /// Bumped on every change in memory.
+    generation: u64,
+    /// The generation last written to disk. Behind `generation` while a write is pending or
+    /// after one failed.
+    written: u64,
+}
+
+impl Month {
+    /// Changed in memory and not yet on disk.
+    fn dirty(&self) -> bool {
+        self.written != self.generation
+    }
+
+    fn changed(&mut self) {
+        self.generation += 1;
+    }
 }
 
 struct Inner {
@@ -121,10 +136,14 @@ struct Inner {
     current: Option<MonthKey>,
 }
 
-/// The weekly readings of every tracker. One mutex guards memory and disk: up to four accounts
-/// refresh at once, and each refresh appends and rewrites the same month file.
+/// The weekly readings of every tracker. `inner` guards memory and is never held while a refresh's
+/// month file is written; `writer` lets one write happen at a time. Up to four accounts refresh at
+/// once: each adds its readings in memory, and the write that runs next carries every reading added
+/// so far, so the writes queued behind it find nothing left to write.
 pub struct HistoryStore {
     inner: Mutex<Inner>,
+    /// Taken before `inner`, never after it.
+    writer: Mutex<()>,
 }
 
 impl HistoryStore {
@@ -150,6 +169,7 @@ impl HistoryStore {
         }
         Self {
             inner: Mutex::new(inner),
+            writer: Mutex::new(()),
         }
     }
 
@@ -179,7 +199,38 @@ impl HistoryStore {
         if readings.is_empty() {
             return Ok(());
         }
-        self.inner.lock().record(t, readings)
+        // Bound first: a guard made in a `match` scrutinee would live into `flush` and deadlock.
+        let to_write = self.inner.lock().record(t, readings)?;
+        match to_write {
+            Some(month) => self.flush(month),
+            None => Ok(()),
+        }
+    }
+
+    /// Writes `month` if memory holds changes the disk does not have yet. The file is encoded
+    /// under `inner` and written after it is released, so the page can read the history meanwhile.
+    fn flush(&self, key: MonthKey) -> Result<(), String> {
+        let _writer = self.writer.lock();
+        let (path, payload, generation) = {
+            let mut inner = self.inner.lock();
+            let dir = inner.dir.clone();
+            let Some(month) = inner.months.get_mut(&key) else {
+                return Ok(());
+            };
+            if !month.dirty() {
+                // An earlier write already carried these readings.
+                return Ok(());
+            }
+            let Some(payload) = prepare(&dir, key, month)? else {
+                return Ok(());
+            };
+            (dir.join(key.file_name()), payload, month.generation)
+        };
+        atomic_write_private(&path, &payload)?;
+        if let Some(month) = self.inner.lock().months.get_mut(&key) {
+            month.written = month.written.max(generation);
+        }
+        Ok(())
     }
 
     /// The readings of the trackers in `keys` taken at or after `from` (unix seconds), oldest
@@ -217,6 +268,7 @@ impl HistoryStore {
     /// Forgets everything recorded for one account, in every month file.
     pub fn remove_account(&self, account_id: &str) -> Result<(), String> {
         let prefix = account_prefix(account_id);
+        let _writer = self.writer.lock();
         self.inner.lock().edit_months(|month| {
             let before = month.trackers.len();
             month.trackers.retain(|key, _| !key.starts_with(&prefix));
@@ -226,6 +278,7 @@ impl HistoryStore {
 
     /// Deletes all history, on disk and in memory.
     pub fn clear(&self) -> Result<(), String> {
+        let _writer = self.writer.lock();
         let mut inner = self.inner.lock();
         inner.months.clear();
         let entries = match fs::read_dir(&inner.dir) {
@@ -247,10 +300,16 @@ impl HistoryStore {
 }
 
 impl Inner {
-    fn record(&mut self, t: i64, readings: Vec<(String, Reading)>) -> Result<(), String> {
+    /// Adds the readings worth keeping and returns the month to write, if it has changes the disk
+    /// does not have.
+    fn record(
+        &mut self,
+        t: i64,
+        readings: Vec<(String, Reading)>,
+    ) -> Result<Option<MonthKey>, String> {
         let month = MonthKey::from_timestamp(t).ok_or("The refresh time is out of range.")?;
         match self.current {
-            Some(current) if month < current => return Ok(()),
+            Some(current) if month < current => return Ok(None),
             Some(current) if month == current => self.ensure_loaded(month),
             _ => self.advance_to(month),
         }
@@ -258,13 +317,14 @@ impl Inner {
             if should_write(self.last_reading(&key), &reading) {
                 let month = self.months.entry(month).or_default();
                 month.trackers.entry(key).or_default().push(reading);
-                month.dirty = true;
+                month.changed();
             }
         }
-        match self.months.get_mut(&month) {
-            Some(held) if held.dirty => persist(&self.dir, month, held),
-            _ => Ok(()),
-        }
+        Ok(self
+            .months
+            .get(&month)
+            .is_some_and(Month::dirty)
+            .then_some(month))
     }
 
     /// The newest reading of a tracker among the months in memory.
@@ -290,7 +350,7 @@ impl Inner {
         self.ensure_loaded(month);
         self.ensure_loaded(previous);
         self.months
-            .retain(|key, held| *key == month || *key == previous || held.dirty);
+            .retain(|key, held| *key == month || *key == previous || held.dirty());
         let oldest_kept = month.minus_months(RETENTION_MONTHS);
         for expired in list_month_files(&self.dir)
             .into_iter()
@@ -314,8 +374,10 @@ impl Inner {
                 .months
                 .remove(&key)
                 .unwrap_or_else(|| read_month(&self.dir, key));
-            let changed = edit(&mut month);
-            let saved = if changed || month.dirty {
+            if edit(&mut month) {
+                month.changed();
+            }
+            let saved = if month.dirty() {
                 persist(&self.dir, key, &mut month)
             } else {
                 Ok(())
@@ -331,13 +393,19 @@ impl Inner {
 
 /// Whether `reading` is worth storing after `last`, the newest one the tracker has. A reading that
 /// is not newer than the last is never stored: it adds nothing, and the clock may have stepped back.
+/// A reset time that moved by no more than [`RESET_JITTER_SECONDS`] is the same reset (OpenAI works
+/// it out from "seconds until reset", so it drifts between refreshes).
 fn should_write(last: Option<&Reading>, reading: &Reading) -> bool {
     let Some(last) = last else {
         return true;
     };
+    let reset_moved = match (reading.r, last.r) {
+        (Some(now), Some(before)) => (now - before).abs() > RESET_JITTER_SECONDS,
+        (now, before) => now.is_some() != before.is_some(),
+    };
     reading.t > last.t
         && (reading.hundredths().abs_diff(last.hundredths()) > 1
-            || reading.r != last.r
+            || reset_moved
             || reading.t - last.t >= HEARTBEAT_SECONDS)
 }
 
@@ -400,19 +468,28 @@ fn read_month_file(path: &Path) -> Result<Month, String> {
         .collect();
     Ok(Month {
         trackers,
-        dirty: false,
+        ..Month::default()
     })
 }
 
 /// Writes `month` as `dir/YYYY-MM.json`, or deletes the file if the month is empty.
-/// A month that would exceed [`MAX_FILE_BYTES`] is shortened, oldest readings first, so the
-/// file that lands on disk is one the next launch can read.
 fn persist(dir: &Path, key: MonthKey, month: &mut Month) -> Result<(), String> {
-    let path = dir.join(key.file_name());
+    if let Some(payload) = prepare(dir, key, month)? {
+        atomic_write_private(&dir.join(key.file_name()), &payload)?;
+        month.written = month.generation;
+    }
+    Ok(())
+}
+
+/// The bytes to write for `month`, or `None` when nothing is to be written: an empty month (its
+/// file is deleted here) or one where no reading fits the cap. Either way the month then counts as
+/// written. A month that would exceed [`MAX_FILE_BYTES`] is shortened, oldest readings first, so
+/// the file that lands on disk is one the next launch can read.
+fn prepare(dir: &Path, key: MonthKey, month: &mut Month) -> Result<Option<Vec<u8>>, String> {
     if month.trackers.is_empty() {
-        delete_month_file(&path)?;
-        month.dirty = false;
-        return Ok(());
+        delete_month_file(&dir.join(key.file_name()))?;
+        month.written = month.generation;
+        return Ok(None);
     }
 
     let before = reading_count(month);
@@ -425,15 +502,13 @@ fn persist(dir: &Path, key: MonthKey, month: &mut Month) -> Result<(), String> {
     }
     if month.trackers.is_empty() {
         // No reading fit in the cap. Leave whatever file is already on disk.
-        month.dirty = false;
-        return Ok(());
+        month.written = month.generation;
+        return Ok(None);
     }
     if payload.len() as u64 > MAX_FILE_BYTES {
         return Err("Usage history for this month is too large to store.".into());
     }
-    atomic_write_private(&path, &payload)?;
-    month.dirty = false;
-    Ok(())
+    Ok(Some(payload))
 }
 
 fn reading_count(month: &Month) -> usize {

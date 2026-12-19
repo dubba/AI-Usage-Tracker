@@ -58,8 +58,9 @@ the TypeScript types, which are generated from the Rust types (`src/types.genera
    (for example account health or a plan display name) is not a field of the stored type. It is
    added when the type is serialized, as `Account`'s `health` and `googleSetup` are (`AccountOut`
    in `model.rs`), so every copy is current and a peer or an old file cannot set it. It is also
-   written to files and payloads, where every reader ignores it as an unknown field, so its enum
-   may gain values freely.
+   written to pairing payloads, where every reader ignores it as an unknown field, so its enum
+   may gain values freely. The account file stores only the stored fields (`StoredAccount`), so
+   it is not written there; files written by older versions still carry it and are read the same.
 6. **Changes that cannot be additive are migrations.** Rewriting stored values (a renamed provider,
    a changed label) goes in `migrations.rs`: run on every start, idempotent, retried on failure.
    Apply the same rewrite to accounts that arrive by pairing, since the sender may still hold the

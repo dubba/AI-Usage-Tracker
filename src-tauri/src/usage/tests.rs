@@ -63,7 +63,9 @@ async fn a_due_refresh_leaves_fresh_accounts_alone() {
         account.id = id.into();
         account.last_usage.as_mut().unwrap().fetched_at =
             (now - chrono::TimeDelta::minutes(age)).to_rfc3339();
-        app.store.persist_account(account, &openai_secret()).unwrap();
+        app.store
+            .persist_account(account, &openai_secret())
+            .unwrap();
     }
     let refreshed = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let seen = refreshed.clone();

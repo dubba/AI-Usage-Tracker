@@ -14,8 +14,9 @@ use serde::Serialize;
 pub const OBSERVED_GAP_SECONDS: i64 = 3 * 3600;
 
 /// Two reset times this close are the same reset. OpenAI derives `resets_at` from "seconds until
-/// reset", so it moves a little between refreshes.
-const RESET_JITTER_SECONDS: i64 = 600;
+/// reset", so it moves a little between refreshes. The usage history does not store a reading for
+/// such a move alone (`history/store.rs` `should_write`).
+pub const RESET_JITTER_SECONDS: i64 = 600;
 
 /// A fall in used percent at least this big, with no reset time to say why, is a reset. Smaller
 /// falls are the provider rounding differently.

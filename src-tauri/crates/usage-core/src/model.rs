@@ -351,8 +351,9 @@ impl UsageSnapshot {
 /// An account: its stored fields, then what the backend works out from them.
 // What an `Account` serializes as. Computing the fields after `authRequired` here means every
 // copy the frontend gets (the dashboard, a refresh result, a login) carries current values. They
-// are also written to the account file and pairing payloads, where readers ignore them: `Account`
-// has no such fields, so they are never read back (docs/DATA_COMPATIBILITY.md, rule 5).
+// are also written to pairing payloads, where readers ignore them: `Account` has no such fields,
+// so they are never read back (docs/DATA_COMPATIBILITY.md, rule 5). The account file stores
+// [`StoredAccount`] instead.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "Account"))]
@@ -422,7 +423,60 @@ impl Serialize for Account {
     }
 }
 
+/// An account as the account file stores it: its stored fields and nothing worked out from them.
+/// The page and pairing peers get [`AccountOut`]; the file would only carry those values for every
+/// reader to skip.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredAccount<'a> {
+    id: &'a String,
+    label: &'a String,
+    provider: &'a Provider,
+    email: &'a Option<String>,
+    provider_account_id: &'a Option<String>,
+    chatgpt_account_id: &'a Option<String>,
+    plan: &'a Option<String>,
+    created_at: &'a String,
+    updated_at: &'a String,
+    last_usage: &'a Option<UsageSnapshot>,
+    last_error: &'a Option<String>,
+    auth_required: &'a bool,
+}
+
 impl Account {
+    /// The form the account file stores.
+    pub fn stored(&self) -> StoredAccount<'_> {
+        // Listing every field makes adding one to `Account` fail to compile until it is stored.
+        let Account {
+            id,
+            label,
+            provider,
+            email,
+            provider_account_id,
+            chatgpt_account_id,
+            plan,
+            created_at,
+            updated_at,
+            last_usage,
+            last_error,
+            auth_required,
+        } = self;
+        StoredAccount {
+            id,
+            label,
+            provider,
+            email,
+            provider_account_id,
+            chatgpt_account_id,
+            plan,
+            created_at,
+            updated_at,
+            last_usage,
+            last_error,
+            auth_required,
+        }
+    }
+
     /// Sets the kind of every window in the account's last usage.
     pub fn classify_windows(&mut self) {
         if let Some(usage) = self.last_usage.as_mut() {

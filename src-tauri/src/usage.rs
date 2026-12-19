@@ -495,7 +495,7 @@ fn save_success(app: &AppState, account_id: &str, usage: ProviderUsage) -> Resul
     let fetched_at = now_rfc3339();
     let account = app
         .store
-        .mutate(account_id, |account| {
+        .mutate_refreshed(account_id, |account| {
             account.plan = usage.plan.clone().or_else(|| account.plan.clone());
             account.email = usage.email.clone().or_else(|| account.email.clone());
             // Antigravity reports its Google Cloud project id in the usage
@@ -692,7 +692,7 @@ fn save_failure(app: &AppState, account_id: &str, error: ProviderError) -> Resul
     }
     let message = sanitize_error_message(&error.to_string());
     app.store
-        .mutate(account_id, |account| {
+        .mutate_refreshed(account_id, |account| {
             if let Some(usage) = account.last_usage.as_mut() {
                 usage.freshness = if is_auth {
                     UsageFreshness::AuthRequired
