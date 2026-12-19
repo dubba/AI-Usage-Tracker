@@ -20,6 +20,7 @@ import {
   sidebarToggleStacks,
 } from "./sidebar-width";
 import { storageGet, storageSet, STORAGE_KEYS } from "../../shared/lib/storage";
+import { isReordering, subscribeReordering } from "../../shared/lib/reorder-activity";
 import { keepWindowWideEnough } from "../dashboard/window-min-width";
 
 function readSavedWidth(key: string): number | null {
@@ -196,23 +197,40 @@ export function SidebarResizeHandle({
   }, [applyWidth, refreshMeasurements, sidebarRef, syncToViewport]);
 
   // The account cards load, and change, after the handle mounts. Measure again when the page
-  // changes, so the window's minimum width follows the cards actually on screen.
+  // changes, so the window's minimum width follows the cards actually on screen. Text changing in
+  // place (a countdown, "Updated 3m ago") is not watched: the card minimum already allows for the
+  // widest reset line, and such changes would otherwise re-measure every minute per card. Nothing is
+  // measured mid-drag; a change seen then is measured once the drag has ended.
   useEffect(() => {
     const main = shellRef.current?.querySelector(".main-stage");
     if (!main) return;
     let frame = 0;
+    let missed = false;
+    const measure = () => {
+      if (isOverlay()) return;
+      refreshMeasurements();
+      keepWindowWideEnough(currentWidth.current, mainMinWidth.current);
+    };
     const observer = new MutationObserver(() => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (isOverlay()) return;
-        refreshMeasurements();
-        keepWindowWideEnough(currentWidth.current, mainMinWidth.current);
+        if (isReordering()) {
+          missed = true;
+          return;
+        }
+        measure();
       });
     });
-    observer.observe(main, { childList: true, subtree: true, characterData: true });
+    observer.observe(main, { childList: true, subtree: true });
+    const stopWatchingDrags = subscribeReordering((active) => {
+      if (active || !missed) return;
+      missed = false;
+      measure();
+    });
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      stopWatchingDrags();
     };
   }, [shellRef, refreshMeasurements]);
 
