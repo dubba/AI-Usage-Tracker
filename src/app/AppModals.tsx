@@ -16,6 +16,10 @@ import type { ModalAction, ModalState } from "./modal-state";
  * Every dialog the app can show over the dashboard. Which one is open comes from `modal`
  * (see `modal-state.ts`); pairing and the update notes have state of their own because other
  * parts of the app open them. Each dialog's "done" callback is made by `App`.
+ *
+ * A dialog that keeps nothing between openings is only mounted while it is open, so a closed one
+ * costs nothing on each render. Add account and Sync devices stay mounted: closing them also ends a
+ * sign-in or pairing session they are running.
  */
 export function AppModals({
   modal,
@@ -71,45 +75,45 @@ export function AppModals({
         onClose={close("add")}
         onAdded={onAccountAdded}
       />
-      <BucketModal
-        open={bucketModal != null}
-        bucket={bucketModal?.bucket ?? null}
-        initialProvider={bucketModal?.provider ?? null}
+      {bucketModal ? <BucketModal
+        open
+        bucket={bucketModal.bucket ?? null}
+        initialProvider={bucketModal.provider ?? null}
         accounts={accounts}
-        initialConfirmDelete={bucketModal?.confirmDelete ?? false}
+        initialConfirmDelete={bucketModal.confirmDelete ?? false}
         onClose={close("bucket")}
         onSaved={onBucketSaved}
         onDeleted={onBucketDeleted}
-      />
-      <GoogleAiStudioUsageModal
+      /> : null}
+      {googleUsageAccount ? <GoogleAiStudioUsageModal
         account={googleUsageAccount}
         onClose={onGoogleUsageClose}
         onConnected={onGoogleUsageConnected}
-      />
-      <AccountAlertModal account={alertAccount} onClose={close("alert")} onSaved={onAlertSaved} />
-      <RemoveAccountModal
+      /> : null}
+      {alertAccount ? <AccountAlertModal account={alertAccount} onClose={close("alert")} onSaved={onAlertSaved} /> : null}
+      {accountToRemove ? <RemoveAccountModal
         account={accountToRemove}
         busy={Boolean(accountToRemove && busy.has(busyKey("remove", accountToRemove.id)))}
         onClose={close("remove")}
         onConfirm={() => {
-          if (accountToRemove) onRemoveAccount(accountToRemove, close("remove"));
+          onRemoveAccount(accountToRemove, close("remove"));
         }}
-      />
-      <UnprotectedSignInsModal
+      /> : null}
+      {unprotectedSignIns.accounts?.length ? <UnprotectedSignInsModal
         accounts={unprotectedSignIns.accounts}
         busy={unprotectedSignIns.busy}
         retryFailed={unprotectedSignIns.retryFailed}
         onRetry={() => void unprotectedSignIns.retry()}
         onRemove={() => void unprotectedSignIns.remove()}
         onClose={unprotectedSignIns.dismiss}
-      />
+      /> : null}
       <PairingModal
         open={pairing.open}
         onClose={pairing.onClose}
         onCompleted={pairing.onCompleted}
       />
-      <UpdateNotesModal
-        open={update.updateNotesOpen}
+      {update.updateNotesOpen ? <UpdateNotesModal
+        open
         version={update.appUpdate?.availableVersion ?? update.pendingUpdateVersion ?? null}
         currentVersion={update.appUpdate?.currentVersion ?? null}
         releaseDate={update.appUpdate?.date}
@@ -120,7 +124,7 @@ export function AppModals({
         updateBusy={update.updateBusy}
         updatePercent={update.updateProgress?.percent ?? null}
         updateError={update.updateError}
-      />
+      /> : null}
     </>
   );
 }

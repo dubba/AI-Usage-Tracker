@@ -382,6 +382,35 @@ describe("ActivityView", () => {
     expect(root.isConnected).toBe(true);
   });
 
+  it("loads nothing while hidden behind another page, and only what changed once shown again", async () => {
+    api.getWeeklyActivity.mockResolvedValue(answer());
+    renderView([work]);
+    await settle();
+    const total = () => api.getWeeklyActivity.mock.calls.length;
+    const afterOpen = total();
+    expect(callsFor(7)).toBe(1);
+
+    // Hidden, then shown again with nothing new: no requests.
+    mounted!.rerender(<ActivityView accounts={[work]} onAddAccount={vi.fn()} active={false} />);
+    await settle();
+    mounted!.rerender(<ActivityView accounts={[work]} onAddAccount={vi.fn()} active />);
+    await settle();
+    expect(total()).toBe(afterOpen);
+
+    // New usage and a return to the app while hidden: still nothing until the page is shown.
+    const refreshed = { ...work, lastUsage: { ...work.lastUsage!, fetchedAt: "2026-10-24T12:15:00Z" } };
+    mounted!.rerender(<ActivityView accounts={[refreshed]} onAddAccount={vi.fn()} active={false} />);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(total()).toBe(afterOpen);
+
+    // Shown: the period on screen loads once, then the others in the background.
+    mounted!.rerender(<ActivityView accounts={[refreshed]} onAddAccount={vi.fn()} active />);
+    await settle();
+    expect(callsFor(7)).toBe(2);
+    expect(total()).toBe(afterOpen * 2);
+  });
+
   it("loads again when the app comes back to the front", async () => {
     api.getWeeklyActivity.mockResolvedValue(answer());
     renderView([work]);

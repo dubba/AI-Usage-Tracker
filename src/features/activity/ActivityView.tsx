@@ -98,6 +98,7 @@ export function ActivityView({
   onOpenPairing,
   onReconnect,
   onRefresh,
+  active = true,
 }: {
   /** The accounts in the order the active view shows them. */
   accounts: readonly Account[];
@@ -112,6 +113,8 @@ export function ActivityView({
   onOpenPairing?: () => void;
   onReconnect?: (account: Account) => void;
   onRefresh?: () => void | Promise<void>;
+  /** False while the page is kept hidden behind another one: history waits until it is shown again. */
+  active?: boolean;
 }) {
   const phone = useMediaQuery(MOBILE_OVERLAY_QUERY);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -124,6 +127,7 @@ export function ActivityView({
     alsoLoad: ALL_PERIOD_DAYS,
     refreshKey,
     enabled: accounts.length > 0,
+    active,
   });
 
   // Drawing 90 bars on every card is heavy. Deferring the answer lets the switch itself move at once

@@ -20,6 +20,9 @@ export interface ActivityData {
  * when `refreshKey` changes (the dashboard got new usage from a refresh) and when the app comes
  * back to the front, and the newest answer wins however slowly an older request finishes.
  *
+ * While the page is hidden (`active: false`) nothing loads; what changed meanwhile loads when it is
+ * shown again, and nothing does if nothing changed.
+ *
  * Each period is remembered, so switching back shows that chart at once. A period that has not
  * arrived yet leaves the other one on screen instead of clearing it. A refresh of the period
  * already on screen also leaves that chart up. An error stays with the period it belongs to.
@@ -29,12 +32,15 @@ export function useWeeklyActivity({
   alsoLoad = [],
   refreshKey,
   enabled,
+  active = true,
 }: {
   dayCount: number;
   /** Other periods to fetch quietly after the shown one, so switching to them is instant. */
   alsoLoad?: readonly number[];
   refreshKey: string;
   enabled: boolean;
+  /** False while the page is hidden. */
+  active?: boolean;
 }) {
   const [byCount, setByCount] = useState<Partial<Record<number, ActivityData>>>({});
   const [failures, setFailures] = useState<Partial<Record<number, string>>>({});
@@ -65,20 +71,33 @@ export function useWeeklyActivity({
     }
   }, [dayCount, enabled, request]);
 
+  // Set when there is something new to load (first open, new usage, another period, back from the
+  // background) and cleared once the page is shown and loads it.
+  const staleRef = useRef(true);
+  const [staleOthers, setStaleOthers] = useState(0);
   useEffect(() => {
-    void load();
+    staleRef.current = true;
     // `refreshKey` is not read in `load`: a new key is the reason to load again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, refreshKey]);
+  useEffect(() => {
+    if (!active || !staleRef.current) return;
+    staleRef.current = false;
+    setStaleOthers((count) => count + 1);
+    void load();
+  }, [active, load, refreshKey]);
 
-  useOnAppResume(() => void load());
+  useOnAppResume(() => {
+    if (active) void load();
+    else staleRef.current = true;
+  });
 
   // Fetches the other periods in the background, one after another and only once the shown one is
   // in, so the switch finds them ready. A failure here is ignored: tapping the period retries it.
   const shownLoaded = byCount[dayCount] != null;
   const alsoLoadKey = alsoLoad.join(",");
   useEffect(() => {
-    if (!enabled || !shownLoaded) return;
+    if (!enabled || !shownLoaded || !active) return;
     let cancelled = false;
     void (async () => {
       for (const count of alsoLoadKey ? alsoLoadKey.split(",").map(Number) : []) {
@@ -96,8 +115,10 @@ export function useWeeklyActivity({
     return () => {
       cancelled = true;
     };
-    // A new `refreshKey` means fresh usage, so the other periods are fetched again too.
-  }, [enabled, shownLoaded, dayCount, alsoLoadKey, refreshKey]);
+    // Each fresh load of the shown period (new usage, back on the page after a change) fetches
+    // the others again too; just showing the page again does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, shownLoaded, dayCount, alsoLoadKey, staleOthers]);
 
   // Leaving the page makes an answer still on its way stale.
   useEffect(

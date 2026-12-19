@@ -54,7 +54,7 @@ import { useAppMigrations } from "./useAppMigrations";
 import { useBottomNavVisible } from "./useBottomNavVisible";
 import { useGroupOrderReconcile } from "./useGroupOrderReconcile";
 import { watchPageScrollRestore } from "./page-scroll";
-import { useSidebarNavigation } from "./useSidebarNavigation";
+import { useSidebarNavigation, type Section } from "./useSidebarNavigation";
 import { useSwipePageNavigation } from "./useSwipePageNavigation";
 import { useUnprotectedSignIns } from "./useUnprotectedSignIns";
 import type { SettingsSectionId } from "../features/settings/settings-sections";
@@ -371,11 +371,17 @@ export default function App() {
     await load();
   }, [load]);
 
+  // A page is built the first time it is opened and then kept, so switching back is instant but
+  // a launch on Accounts never builds the Usage charts or loads their history.
+  const [visitedSections, setVisitedSections] = useState<ReadonlySet<Section>>(() => new Set([section]));
+  if (!visitedSections.has(section)) setVisitedSections(new Set(visitedSections).add(section));
+
   const renderContent = () => (
     <>
       <div className="kept-page" data-page="activity" hidden={section !== "activity"} inert={section !== "activity"}>
-        <ActivityView
+        {visitedSections.has("activity") ? <ActivityView
           key={historyGeneration}
+          active={section === "activity"}
           accounts={activityAccounts}
           filterLabel={groupFilterLabel(selectedGroup)}
           isFiltered={sidebarIsOverlay && selectedGroup.type !== "all"}
@@ -387,10 +393,10 @@ export default function App() {
           onOpenPairing={() => setPairingOpen(true)}
           onReconnect={reconnect}
           onRefresh={activityAccounts.length === 0 ? undefined : handleRefreshUsage}
-        />
+        /> : null}
       </div>
       <div className="kept-page" data-page="accounts" hidden={section !== "accounts"} inert={section !== "accounts"}>
-        <AccountsView
+        {visitedSections.has("accounts") ? <AccountsView
           allAccounts={accounts}
           accounts={visibleAccounts}
           selectedGroup={selectedGroup}
@@ -413,10 +419,10 @@ export default function App() {
           busy={busy}
           unprotectedAccountIds={snapshot?.unprotectedAccountIds}
           highlightedAccount={highlightedAccount}
-        />
+        /> : null}
       </div>
       <div className="kept-page" data-page="settings" hidden={section !== "settings"} inert={section !== "settings"}>
-        <AppSettingsContext.Provider value={settings}>
+        {visitedSections.has("settings") ? <AppSettingsContext.Provider value={settings}>
           <AppUpdateContext.Provider value={update}>
             <SettingsView
               onOpenPairing={() => setPairingOpen(true)}
@@ -428,7 +434,7 @@ export default function App() {
               onActiveSectionChange={setActiveSettingsSection}
             />
           </AppUpdateContext.Provider>
-        </AppSettingsContext.Provider>
+        </AppSettingsContext.Provider> : null}
       </div>
     </>
   );
