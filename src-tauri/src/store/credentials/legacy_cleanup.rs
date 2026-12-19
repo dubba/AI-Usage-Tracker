@@ -136,5 +136,26 @@ pub(crate) fn remove_legacy_credentials(
     delete_service_root(backend, account_id, LEGACY_CREDENTIAL_SERVICE, &keep)
 }
 
+/// Accounts whose legacy entries this run of the app already removed, or found none of.
+static CLEANED: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// [`remove_legacy_credentials`] at most once per account per run of the app, unless `migrated`
+/// (the legacy secret was just copied to the current service, so its entries are new garbage).
+/// Each load used to run it, about three keychain calls even with nothing to remove. A failed
+/// cleanup is not remembered, so the next load tries again.
+pub(crate) fn remove_legacy_credentials_once(
+    backend: &impl CredentialBackend,
+    account_id: &str,
+    migrated: bool,
+) -> Result<(), StoreError> {
+    if !migrated && CLEANED.lock().contains(account_id) {
+        return Ok(());
+    }
+    remove_legacy_credentials(backend, account_id)?;
+    CLEANED.lock().insert(account_id.to_string());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

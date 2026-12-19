@@ -1,7 +1,7 @@
 use super::accounts::{write_account_file, AccountFile, AccountStore, MAX_TOMBSTONES};
 use super::credentials::cache::{
-    cached_secret, forget_secret, remember_secret, remember_secret_with_state, SECRET_CACHE,
-    SECRET_CACHE_TTL,
+    cached_secret, forget_secret, remember_secret, remember_secret_with_state, secret_cache_ttl,
+    ttl_for_refresh_interval, SECRET_CACHE, SECRET_CACHE_MIN_TTL, SECRET_CACHE_SLACK,
 };
 use super::credentials::chunking::{
     decode_provider_secret, parse_credential_manifest, split_utf16_chunks,
@@ -690,7 +690,7 @@ fn failed_write_keeps_rotated_secret_and_retries() {
     assert_eq!(cached_secret(id), Some(rotated.clone()));
     // A dirty entry never expires with the cache TTL.
     SECRET_CACHE.lock().get_mut(id).unwrap().cached_at =
-        Instant::now() - SECRET_CACHE_TTL - Duration::from_secs(1);
+        Instant::now() - secret_cache_ttl() - Duration::from_secs(3600);
     assert_eq!(cached_secret(id), Some(rotated.clone()));
 
     // Saving the same secret again must attempt the write, not skip it.
@@ -709,6 +709,35 @@ fn failed_write_keeps_rotated_secret_and_retries() {
     })
     .unwrap();
     forget_secret(id);
+}
+
+#[test]
+fn the_secret_cache_outlasts_the_refresh_interval_and_slides_with_use() {
+    let ttl_for = ttl_for_refresh_interval;
+    assert_eq!(
+        ttl_for(15),
+        Duration::from_secs(15 * 60) + SECRET_CACHE_SLACK
+    );
+    assert_eq!(
+        ttl_for(60),
+        Duration::from_secs(60 * 60) + SECRET_CACHE_SLACK
+    );
+    assert_eq!(ttl_for(0), SECRET_CACHE_MIN_TTL);
+    // Other tests load settings meanwhile, so the TTL in effect is one of the offered intervals'.
+    assert!(secret_cache_ttl() >= ttl_for(5) && secret_cache_ttl() <= ttl_for(60));
+
+    let id = "secret-cache-sliding";
+    forget_secret(id);
+    remember_secret(id, sample_openai_secret("token"));
+    // Used just before it would expire: the use keeps it for another TTL.
+    let almost = secret_cache_ttl() - Duration::from_secs(5);
+    SECRET_CACHE.lock().get_mut(id).unwrap().cached_at = Instant::now() - almost;
+    assert!(cached_secret(id).is_some());
+    assert!(SECRET_CACHE.lock()[id].cached_at.elapsed() < Duration::from_secs(5));
+    // Unused for longer than the TTL, a clean secret is dropped.
+    SECRET_CACHE.lock().get_mut(id).unwrap().cached_at =
+        Instant::now() - secret_cache_ttl() - Duration::from_secs(3600);
+    assert!(cached_secret(id).is_none());
 }
 
 #[test]

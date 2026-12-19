@@ -244,8 +244,13 @@ pub(crate) fn load_keychain_secret(account_id: &str) -> Result<ProviderSecret, S
     // service, which finishes a migration an earlier run started but did not
     // clean up (L-81). A failure leaves the legacy root in place for the next
     // load. Never runs while the legacy entry is the only copy.
+    // Once per account per run, or again after a migration (PS-3).
     if migrated || !from_legacy {
-        let _ = legacy_cleanup::remove_legacy_credentials(&legacy_cleanup::Keychain, account_id);
+        let _ = legacy_cleanup::remove_legacy_credentials_once(
+            &legacy_cleanup::Keychain,
+            account_id,
+            migrated,
+        );
     }
 
     Ok(secret)

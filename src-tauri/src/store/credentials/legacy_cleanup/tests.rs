@@ -14,6 +14,7 @@ const NEW_GEN: &str = "CurrentGen000001";
 struct FakeKeychain {
     entries: RefCell<BTreeMap<(String, String), String>>,
     fail_deletes: RefCell<BTreeSet<(String, String)>>,
+    reads: std::cell::Cell<usize>,
 }
 
 impl FakeKeychain {
@@ -44,6 +45,7 @@ impl FakeKeychain {
 
 impl CredentialBackend for FakeKeychain {
     fn get(&self, service: &str, user: &str) -> Result<Option<String>, StoreError> {
+        self.reads.set(self.reads.get() + 1);
         Ok(self
             .entries
             .borrow()
@@ -216,5 +218,36 @@ fn a_corrupt_legacy_manifest_still_lets_the_root_go() {
         r#"{"format":"chunked-v1","active":{"generation":"bad","chunks":0}}"#,
     );
     delete_account_credentials(&keychain, ID).unwrap();
+    assert!(keychain.is_empty());
+}
+
+#[test]
+fn legacy_cleanup_runs_once_per_account_unless_a_migration_or_failure_needs_it_again() {
+    const ONCE_ID: &str = "6a0d4f3e-8b21-4c7a-9e55-1d2c3b4a5f60";
+    let keychain = FakeKeychain::default();
+    let legacy_root = account_credential_user(ONCE_ID);
+    keychain.set(
+        LEGACY_CREDENTIAL_SERVICE,
+        &legacy_root,
+        r#"{"provider":"openai"}"#,
+    );
+    // A failed cleanup is not remembered: the next load tries again.
+    keychain.fail_delete_of(LEGACY_CREDENTIAL_SERVICE, &legacy_root);
+    assert!(remove_legacy_credentials_once(&keychain, ONCE_ID, false).is_err());
+    keychain.heal();
+    remove_legacy_credentials_once(&keychain, ONCE_ID, false).unwrap();
+    assert!(keychain.is_empty());
+
+    let reads = keychain.reads.get();
+    remove_legacy_credentials_once(&keychain, ONCE_ID, false).unwrap();
+    assert_eq!(keychain.reads.get(), reads, "a second load reads nothing");
+
+    // A migration that just copied a legacy secret cleans up again.
+    keychain.set(
+        LEGACY_CREDENTIAL_SERVICE,
+        &legacy_root,
+        r#"{"provider":"openai"}"#,
+    );
+    remove_legacy_credentials_once(&keychain, ONCE_ID, true).unwrap();
     assert!(keychain.is_empty());
 }

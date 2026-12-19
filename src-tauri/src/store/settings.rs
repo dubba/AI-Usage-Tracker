@@ -1,3 +1,4 @@
+use crate::store::credentials::cache::keep_secrets_for_refresh_interval;
 use crate::store::json_file::JsonFileStore;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,7 @@ impl SettingsStore {
         settings.account_refresh_minutes = snap_refresh_minutes(settings.account_refresh_minutes)
             .unwrap_or(DEFAULT_ACCOUNT_REFRESH_MINUTES);
         settings.version = settings_version();
+        keep_secrets_for_refresh_interval(settings.account_refresh_minutes);
 
         Ok(Self {
             file,
@@ -110,6 +112,7 @@ impl SettingsStore {
         next.account_refresh_minutes = minutes;
         self.persist(&next)?;
         *settings = next;
+        keep_secrets_for_refresh_interval(minutes);
         self.refresh_schedule_changed.notify_one();
 
         Ok(settings.public())
@@ -185,6 +188,7 @@ impl SettingsStore {
 
         self.persist(&next)?;
         *settings = next;
+        keep_secrets_for_refresh_interval(settings.account_refresh_minutes);
         self.refresh_schedule_changed.notify_one();
 
         Ok(settings.public())
