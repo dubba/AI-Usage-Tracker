@@ -1,6 +1,6 @@
 {
-  "recordedAt": "2026-12-18T21:19:36.587Z",
-  "commit": "74fa4bfe",
+  "recordedAt": "2026-12-19T03:02:06.345Z",
+  "commit": "00846a15",
   "machine": {
     "cpu": "Apple M4",
     "cores": 10,
@@ -11,10 +11,10 @@
     "idleSeconds": 10
   },
   "bundle": {
-    "jsBytes": 534978,
-    "jsGzipBytes": 159463,
-    "cssBytes": 289041,
-    "cssGzipBytes": 45273
+    "jsBytes": 543452,
+    "jsGzipBytes": 162408,
+    "cssBytes": 289072,
+    "cssGzipBytes": 45283
   },
   "scenarios": [
     {
@@ -22,10 +22,10 @@
       "n": 1,
       "width": 1280,
       "cpu": 1,
-      "firstCardMs": 63.6,
+      "firstCardMs": 61.5,
       "cards": 1,
-      "domNodes": 420,
-      "ipcCalls": 21,
+      "domNodes": 226,
+      "ipcCalls": 18,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -39,25 +39,24 @@
         "check_for_app_update": 1,
         "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
-        "current_login_status": 1,
-        "get_weekly_activity": 3
+        "current_login_status": 1
       },
-      "startupScriptMs": 81.1,
-      "startupLayoutMs": 13.8,
-      "heapMB": 3.2,
-      "idleScriptMsPerSec": 0.86,
-      "idleTimerCallbacksPerSec": 1,
-      "reloadScriptMs": 3.5
+      "startupScriptMs": 39.1,
+      "startupLayoutMs": 13.7,
+      "heapMB": 2.8,
+      "idleScriptMsPerSec": 0,
+      "idleTimerCallbacksPerSec": 0,
+      "reloadScriptMs": 0.1
     },
     {
       "label": "desktop-8",
       "n": 8,
       "width": 1280,
       "cpu": 1,
-      "firstCardMs": 75.6,
+      "firstCardMs": 64.9,
       "cards": 8,
-      "domNodes": 994,
-      "ipcCalls": 21,
+      "domNodes": 800,
+      "ipcCalls": 18,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -71,25 +70,24 @@
         "check_for_app_update": 1,
         "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
-        "current_login_status": 1,
-        "get_weekly_activity": 3
+        "current_login_status": 1
       },
-      "startupScriptMs": 98.6,
-      "startupLayoutMs": 18.2,
-      "heapMB": 4.5,
-      "idleScriptMsPerSec": 2.21,
-      "idleTimerCallbacksPerSec": 1,
-      "reloadScriptMs": 4.7
+      "startupScriptMs": 43.5,
+      "startupLayoutMs": 15,
+      "heapMB": 3.2,
+      "idleScriptMsPerSec": 0,
+      "idleTimerCallbacksPerSec": 0,
+      "reloadScriptMs": 0.1
     },
     {
       "label": "desktop-30",
       "n": 30,
       "width": 1280,
       "cpu": 1,
-      "firstCardMs": 92.2,
+      "firstCardMs": 71.2,
       "cards": 30,
-      "domNodes": 2577,
-      "ipcCalls": 21,
+      "domNodes": 2383,
+      "ipcCalls": 18,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -103,25 +101,24 @@
         "check_for_app_update": 1,
         "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
-        "current_login_status": 1,
-        "get_weekly_activity": 3
+        "current_login_status": 1
       },
-      "startupScriptMs": 133.5,
-      "startupLayoutMs": 20.8,
-      "heapMB": 5.8,
-      "idleScriptMsPerSec": 12.21,
-      "idleTimerCallbacksPerSec": 1,
-      "reloadScriptMs": 22.8
+      "startupScriptMs": 52.1,
+      "startupLayoutMs": 16.2,
+      "heapMB": 5.7,
+      "idleScriptMsPerSec": 0,
+      "idleTimerCallbacksPerSec": 0,
+      "reloadScriptMs": 0.1
     },
     {
       "label": "desktop-64",
       "n": 64,
       "width": 1280,
       "cpu": 1,
-      "firstCardMs": 103.3,
+      "firstCardMs": 83,
       "cards": 64,
-      "domNodes": 5026,
-      "ipcCalls": 21,
+      "domNodes": 4832,
+      "ipcCalls": 18,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -135,25 +132,24 @@
         "check_for_app_update": 1,
         "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
-        "current_login_status": 1,
-        "get_weekly_activity": 3
+        "current_login_status": 1
       },
-      "startupScriptMs": 168.5,
-      "startupLayoutMs": 21.8,
-      "heapMB": 7.7,
-      "idleScriptMsPerSec": 23.38,
-      "idleTimerCallbacksPerSec": 1,
-      "reloadScriptMs": 40.9
+      "startupScriptMs": 63,
+      "startupLayoutMs": 20.4,
+      "heapMB": 7.5,
+      "idleScriptMsPerSec": 0,
+      "idleTimerCallbacksPerSec": 0,
+      "reloadScriptMs": 0.1
     },
     {
       "label": "phone-8",
       "n": 8,
       "width": 390,
       "cpu": 4,
-      "firstCardMs": 245.1,
+      "firstCardMs": 224.2,
       "cards": 8,
-      "domNodes": 1064,
-      "ipcCalls": 18,
+      "domNodes": 899,
+      "ipcCalls": 15,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -166,15 +162,14 @@
         "check_for_app_update": 1,
         "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
-        "current_login_status": 1,
-        "get_weekly_activity": 3
+        "current_login_status": 1
       },
-      "startupScriptMs": 175.2,
-      "startupLayoutMs": 51.3,
-      "heapMB": 4.3,
-      "idleScriptMsPerSec": 4.95,
-      "idleTimerCallbacksPerSec": 1,
-      "reloadScriptMs": 16.2
+      "startupScriptMs": 131,
+      "startupLayoutMs": 50.6,
+      "heapMB": 3.2,
+      "idleScriptMsPerSec": 0,
+      "idleTimerCallbacksPerSec": 0,
+      "reloadScriptMs": 0.1
     },
     {
       "label": "desktop-200-history",
@@ -182,10 +177,10 @@
       "width": 1280,
       "cpu": 1,
       "activity": true,
-      "firstCardMs": 185.8,
-      "cards": 400,
-      "domNodes": 36035,
-      "ipcCalls": 21,
+      "firstCardMs": 121.1,
+      "cards": 200,
+      "domNodes": 14618,
+      "ipcCalls": 18,
       "calls": {
         "set_title_bar_color": 1,
         "plugin:window|set_theme": 1,
@@ -199,16 +194,14 @@
         "check_for_app_update": 1,
         "get_pending_update_notice": 1,
         "pairing_file_tapped_pending": 1,
-        "current_login_status": 1,
-        "get_weekly_activity": 3
+        "current_login_status": 1
       },
-      "startupScriptMs": 674.7,
-      "startupLayoutMs": 35,
-      "heapMB": 30.3,
-      "idleScriptMsPerSec": 55.94,
-      "idleTimerCallbacksPerSec": 1,
-      "reloadScriptMs": 208.1
+      "startupScriptMs": 95.1,
+      "startupLayoutMs": 29.9,
+      "heapMB": 12.4,
+      "idleScriptMsPerSec": 0,
+      "idleTimerCallbacksPerSec": 0,
+      "reloadScriptMs": 0.1
     }
-  ],
-  "note": "IPC counts lowered by hand after 424706d7 (one launch update check, one pending-notice read); the timings are still those recorded at 74fa4bfe."
+  ]
 }
