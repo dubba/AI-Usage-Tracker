@@ -35,6 +35,28 @@ describe("watchVirtualKeyboard", () => {
     expect(document.documentElement.style.getPropertyValue(VAR)).toBe("");
   });
 
+  it("shares one set of listeners: one watcher stopping leaves the others and the height alone", () => {
+    setMobile(true);
+    setViewport(800, 500);
+    const addListener = vi.spyOn(window, "addEventListener");
+    const first = vi.fn();
+    const second = vi.fn();
+    const a = watchVirtualKeyboard(first);
+    const b = watchVirtualKeyboard(second);
+    expect(addListener.mock.calls.filter(([type]) => type === "resize")).toHaveLength(1);
+
+    a.dispose();
+    expect(document.documentElement.style.getPropertyValue(VAR)).toBe("300px");
+    second.mockClear();
+    window.dispatchEvent(new Event("resize"));
+    expect(second).toHaveBeenLastCalledWith(true);
+    expect(first).toHaveBeenCalledTimes(1);
+
+    b.dispose();
+    expect(document.documentElement.style.getPropertyValue(VAR)).toBe("");
+    addListener.mockRestore();
+  });
+
   it("ignores small shrinkage such as a collapsing address bar", () => {
     setMobile(true);
     setViewport(800, 740);

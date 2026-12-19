@@ -45,26 +45,30 @@ function detectKeyboard(): boolean {
   return document.documentElement.classList.contains("keyboard-active");
 }
 
-/**
- * Tracks the on-screen keyboard on mobile and keeps `--visual-keyboard-height`
- * in sync. `onChange` receives the current state after every re-evaluation.
- */
-export function watchVirtualKeyboard(onChange: (open: boolean) => void): VirtualKeyboardWatcher {
-  const check = () => onChange(detectKeyboard());
+// One set of listeners for the whole page, shared by every caller: each watcher used to add its
+// own, and the first to stop cleared the keyboard height while the others still relied on it.
+const subscribers = new Set<(open: boolean) => void>();
+let stopListening: (() => void) | null = null;
 
+function checkAll(): void {
+  const open = detectKeyboard();
+  for (const subscriber of [...subscribers]) subscriber(open);
+}
+
+function startListening(): () => void {
   const vv = window.visualViewport;
-  vv?.addEventListener("resize", check);
-  vv?.addEventListener("scroll", check);
-  window.addEventListener("resize", check);
+  vv?.addEventListener("resize", checkAll);
+  vv?.addEventListener("scroll", checkAll);
+  window.addEventListener("resize", checkAll);
 
-  const observer = new MutationObserver(check);
+  const observer = new MutationObserver(checkAll);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
 
   const timers = new Set<number>();
   const recheckAfter = (ms: number) => () => {
     const id = window.setTimeout(() => {
       timers.delete(id);
-      check();
+      checkAll();
     }, ms);
     timers.add(id);
   };
@@ -73,19 +77,42 @@ export function watchVirtualKeyboard(onChange: (open: boolean) => void): Virtual
   window.addEventListener("focusin", handleFocusIn);
   window.addEventListener("focusout", handleFocusOut);
 
-  check();
+  return () => {
+    vv?.removeEventListener("resize", checkAll);
+    vv?.removeEventListener("scroll", checkAll);
+    window.removeEventListener("resize", checkAll);
+    window.removeEventListener("focusin", handleFocusIn);
+    window.removeEventListener("focusout", handleFocusOut);
+    observer.disconnect();
+    timers.forEach((id) => window.clearTimeout(id));
+    timers.clear();
+  };
+}
 
+/**
+ * Tracks the on-screen keyboard on mobile and keeps `--visual-keyboard-height`
+ * in sync. `onChange` receives the current state after every re-evaluation.
+ * All watchers share one set of listeners; the height is cleared when the last one stops.
+ */
+export function watchVirtualKeyboard(onChange: (open: boolean) => void): VirtualKeyboardWatcher {
+  // Its own function, so two watchers with the same callback are still two.
+  const subscriber = (open: boolean) => onChange(open);
+  subscribers.add(subscriber);
+  stopListening ??= startListening();
+  onChange(detectKeyboard());
+
+  let disposed = false;
   return {
-    check,
+    check: () => {
+      if (!disposed) onChange(detectKeyboard());
+    },
     dispose: () => {
-      vv?.removeEventListener("resize", check);
-      vv?.removeEventListener("scroll", check);
-      window.removeEventListener("resize", check);
-      window.removeEventListener("focusin", handleFocusIn);
-      window.removeEventListener("focusout", handleFocusOut);
-      observer.disconnect();
-      timers.forEach((id) => window.clearTimeout(id));
-      timers.clear();
+      if (disposed) return;
+      disposed = true;
+      subscribers.delete(subscriber);
+      if (subscribers.size > 0) return;
+      stopListening?.();
+      stopListening = null;
       setKeyboardHeight(null);
     },
   };
