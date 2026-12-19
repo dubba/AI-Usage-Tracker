@@ -5,7 +5,7 @@ import { mount, type Mounted } from "../../test-utils/react";
 import { nextCountdownChange } from "../lib/clock-boundaries";
 import { resetCountdown } from "../lib/format";
 import { beginReordering, endReordering, resetReorderingForTests } from "../lib/reorder-activity";
-import { useClock } from "./useClock";
+import { ClockPausedContext, useClock } from "./useClock";
 
 const START = new Date("2026-12-18T12:00:00.000Z").getTime();
 const MINUTE = 60_000;
@@ -108,6 +108,24 @@ describe("useClock", () => {
     mounted.rerender(<Countdown resetsAt={RESET_ISO} />);
     advance(0);
     expect(mounted.container.textContent).toBe("2h 7m");
+  });
+
+  it("does not update a page kept hidden, and catches up when it is shown", () => {
+    const page = (paused: boolean) => (
+      <ClockPausedContext.Provider value={paused}>
+        <Countdown />
+      </ClockPausedContext.Provider>
+    );
+    mounted = mount(page(true));
+    selects.mockClear();
+    advance(10 * MINUTE);
+    expect(mounted.container.textContent).toBe("2h 8m");
+    // Only the 30 s safety wake-ups, which call no selector.
+    expect(selects).not.toHaveBeenCalled();
+
+    mounted.rerender(page(false));
+    advance(0);
+    expect(mounted.container.textContent).toBe("1h 58m");
   });
 
   it("leaves no timer behind once nothing reads it", () => {

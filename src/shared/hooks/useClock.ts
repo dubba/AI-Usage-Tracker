@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { isReordering } from "../lib/reorder-activity";
 
 /**
@@ -17,6 +17,14 @@ const MAX_SLEEP_MS = 30_000;
 const REORDER_RETRY_MS = 1000;
 /** A selector whose next change is unknown or already past is looked at again after this long. */
 const FALLBACK_MS = 1000;
+
+/**
+ * True inside a page that is kept but hidden (see `App`): its clocks stop waking, and catch up as
+ * soon as the page is shown again.
+ */
+export const ClockPausedContext = createContext(false);
+
+const NEVER: NextChange = () => Infinity;
 
 type Subscription = { listener: () => void; next: NextChange; due: number };
 
@@ -125,7 +133,8 @@ export function useClock<T extends string | number | boolean | null>(
   select: (nowMs: number) => T,
   next: NextChange,
 ): T {
-  const nextRef = useRef(next);
+  const paused = useContext(ClockPausedContext);
+  const nextRef = useRef(paused ? NEVER : next);
   const subscriptionRef = useRef<Subscription | null>(null);
   const subscribeListener = useCallback((listener: () => void) => {
     const subscription: Subscription = { listener, next: (at) => nextRef.current(at), due: Infinity };
@@ -138,7 +147,7 @@ export function useClock<T extends string | number | boolean | null>(
   }, []);
   // Inputs can change on any render (new data), so the next change is worked out again each time.
   useLayoutEffect(() => {
-    nextRef.current = next;
+    nextRef.current = paused ? NEVER : next;
     if (subscriptionRef.current) track(subscriptionRef.current);
   });
   return useSyncExternalStore(

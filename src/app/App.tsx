@@ -57,6 +57,7 @@ import { watchPageScrollRestore } from "./page-scroll";
 import { useSidebarNavigation, type Section } from "./useSidebarNavigation";
 import { useSwipePageNavigation } from "./useSwipePageNavigation";
 import { useUnprotectedSignIns } from "./useUnprotectedSignIns";
+import { ClockPausedContext } from "../shared/hooks/useClock";
 import type { SettingsSectionId } from "../features/settings/settings-sections";
 
 // One shared empty list, so the "not loaded yet" value is the same object on every render.
@@ -379,6 +380,7 @@ export default function App() {
   const renderContent = () => (
     <>
       <div className="kept-page" data-page="activity" hidden={section !== "activity"} inert={section !== "activity"}>
+        <ClockPausedContext.Provider value={section !== "activity"}>
         {visitedSections.has("activity") ? <ActivityView
           key={historyGeneration}
           active={section === "activity"}
@@ -394,8 +396,10 @@ export default function App() {
           onReconnect={reconnect}
           onRefresh={activityAccounts.length === 0 ? undefined : handleRefreshUsage}
         /> : null}
+        </ClockPausedContext.Provider>
       </div>
       <div className="kept-page" data-page="accounts" hidden={section !== "accounts"} inert={section !== "accounts"}>
+        <ClockPausedContext.Provider value={section !== "accounts"}>
         {visitedSections.has("accounts") ? <AccountsView
           allAccounts={accounts}
           accounts={visibleAccounts}
@@ -420,6 +424,7 @@ export default function App() {
           unprotectedAccountIds={snapshot?.unprotectedAccountIds}
           highlightedAccount={highlightedAccount}
         /> : null}
+        </ClockPausedContext.Provider>
       </div>
       <div className="kept-page" data-page="settings" hidden={section !== "settings"} inert={section !== "settings"}>
         {visitedSections.has("settings") ? <AppSettingsContext.Provider value={settings}>
