@@ -530,7 +530,10 @@ async fn a_removal_whose_alert_cleanup_fails_still_removes_the_account_and_finis
 
     std::fs::remove_dir(&alerts_file).unwrap();
     state.remove_account("state-cleanup-second").await.unwrap();
-    assert!(state.alerts.get("state-cleanup-first").is_empty(), "finished");
+    assert!(
+        state.alerts.get("state-cleanup-first").is_empty(),
+        "finished"
+    );
     assert!(state.alerts.get("state-cleanup-second").is_empty());
 }
 

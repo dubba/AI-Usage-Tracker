@@ -583,18 +583,25 @@ impl AppState {
     /// a refresh that saved rotated credentials after the delete would leave an
     /// orphaned secret behind for an account the user removed.
     pub async fn remove_account(&self, account_id: &str) -> Result<(), String> {
-        let lock = self.account_lock(account_id);
-        let guard = lock.clone().lock_owned().await;
-        let result = self.remove_account_locked(account_id);
-        drop(guard);
-        drop(lock);
-        self.forget_account_lock(account_id);
+        let result = self.remove_account_keeping_session(account_id).await;
         result?;
         // The saved sign-in is gone. On a phone the in-app WebView can still
         // hold that provider's cookies, so drop those too. A failure here is
         // logged and does not bring the account back.
         self.clear_provider_sign_in_session();
         Ok(())
+    }
+
+    /// [`Self::remove_account`] without clearing the in-app sign-in session, for a caller that
+    /// clears it once after removing several (each clear can take seconds on a phone).
+    async fn remove_account_keeping_session(&self, account_id: &str) -> Result<(), String> {
+        let lock = self.account_lock(account_id);
+        let guard = lock.clone().lock_owned().await;
+        let result = self.remove_account_locked(account_id);
+        drop(guard);
+        drop(lock);
+        self.forget_account_lock(account_id);
+        result
     }
 
     /// Drops the phone's in-app provider session. No window on desktop, and no
@@ -662,11 +669,20 @@ impl AppState {
 
     /// Removes every account with its saved sign-in, then what is left over: bucket groups, the
     /// account order, alert settings, the usage history, the deleted-account list, the transfer
-    /// file, the account backup, files set aside as unreadable, the log, and all settings. Accounts go one at a time through `remove_account`, so a failure part-way leaves
+    /// file, the account backup, files set aside as unreadable, the log, and all settings. Accounts go one at a time, each removed as `remove_account` does, so a failure part-way leaves
     /// the rest of the data as it was and can simply be tried again.
     pub async fn delete_all_local_data(&self) -> Result<(), String> {
+        // The in-app sign-in session is cleared once, at the end, or before giving up when a
+        // removal fails after others succeeded.
+        let mut removed_any = false;
         for account in self.store.list() {
-            self.remove_account(&account.id).await?;
+            if let Err(error) = self.remove_account_keeping_session(&account.id).await {
+                if removed_any {
+                    self.clear_provider_sign_in_session();
+                }
+                return Err(error);
+            }
+            removed_any = true;
         }
         self.store.clear_tombstones();
         self.account_order.clear()?;
@@ -695,8 +711,8 @@ impl AppState {
                 crate::platform::ios_files::clear_downloads_bookmark(&data_dir);
             }
         }
-        // Also when nothing was stored: a sign-in can leave cookies without
-        // an account, and each removal above already cleared them once.
+        // Once for every removal above, and also when nothing was stored: a
+        // sign-in can leave cookies without an account.
         self.clear_provider_sign_in_session();
         Ok(())
     }

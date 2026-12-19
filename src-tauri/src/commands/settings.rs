@@ -9,77 +9,97 @@ pub fn get_app_settings(state: State<'_, Arc<AppState>>) -> CommandResult<AppSet
 }
 
 #[tauri::command]
-pub fn set_account_refresh_minutes(
+pub async fn set_account_refresh_minutes(
     state: State<'_, Arc<AppState>>,
     minutes: u64,
 ) -> CommandResult<AppSettings> {
-    state
-        .settings
-        .set_account_refresh_minutes(minutes)
-        .map_err(crate::diagnostics::command_error)
-        .map_err(Into::into)
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .settings
+            .set_account_refresh_minutes(minutes)
+            .map_err(crate::diagnostics::command_error)
+            .map_err(Into::into)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_automatic_updates_enabled(
+pub async fn set_automatic_updates_enabled(
     state: State<'_, Arc<AppState>>,
     enabled: bool,
 ) -> CommandResult<AppSettings> {
-    state
-        .settings
-        .set_automatic_updates_enabled(enabled)
-        .map_err(crate::diagnostics::command_error)
-        .map_err(Into::into)
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .settings
+            .set_automatic_updates_enabled(enabled)
+            .map_err(crate::diagnostics::command_error)
+            .map_err(Into::into)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_include_beta_updates(
+pub async fn set_include_beta_updates(
     state: State<'_, Arc<AppState>>,
     enabled: bool,
 ) -> CommandResult<AppSettings> {
-    state
-        .settings
-        .set_include_beta_updates(enabled)
-        .map_err(crate::diagnostics::command_error)
-        .map_err(Into::into)
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .settings
+            .set_include_beta_updates(enabled)
+            .map_err(crate::diagnostics::command_error)
+            .map_err(Into::into)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn get_autostart(app: AppHandle, state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
-    #[cfg(desktop)]
-    {
-        use tauri_plugin_autostart::ManagerExt;
-        let enabled = app
-            .autolaunch()
-            .is_enabled()
-            .map_err(crate::diagnostics::command_error)?;
-        let _ = state.settings.set_autostart_enabled(enabled);
-        Ok(enabled)
-    }
-    #[cfg(not(desktop))]
-    {
-        let _ = app;
-        Ok(state.settings.autostart_enabled())
-    }
+pub async fn get_autostart(app: AppHandle, state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        #[cfg(desktop)]
+        {
+            use tauri_plugin_autostart::ManagerExt;
+            let enabled = app
+                .autolaunch()
+                .is_enabled()
+                .map_err(crate::diagnostics::command_error)?;
+            let _ = state.settings.set_autostart_enabled(enabled);
+            Ok(enabled)
+        }
+        #[cfg(not(desktop))]
+        {
+            let _ = app;
+            Ok(state.settings.autostart_enabled())
+        }
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_autostart(
+pub async fn set_autostart(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     enabled: bool,
 ) -> CommandResult<bool> {
-    #[cfg(desktop)]
-    crate::platform::autostart::set_enabled(&app, enabled)
-        .map_err(crate::diagnostics::command_error)?;
-    #[cfg(not(desktop))]
-    let _ = app;
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        #[cfg(desktop)]
+        crate::platform::autostart::set_enabled(&app, enabled)
+            .map_err(crate::diagnostics::command_error)?;
+        #[cfg(not(desktop))]
+        let _ = app;
 
-    state
-        .settings
-        .set_autostart_enabled(enabled)
-        .map_err(crate::diagnostics::command_error)?;
-    Ok(enabled)
+        state
+            .settings
+            .set_autostart_enabled(enabled)
+            .map_err(crate::diagnostics::command_error)?;
+        Ok(enabled)
+    })
+    .await
 }
 
 /// Paints the desktop native title bar with the user's chosen `#rrggbb` accent color, and remembers
@@ -102,12 +122,16 @@ pub fn set_title_bar_color(
 /// Drops every account's saved usage snapshot. Accounts, sign-ins and settings are untouched; the
 /// page refreshes usage afterwards.
 #[tauri::command]
-pub fn clear_cached_usage(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
-    state
-        .store
-        .clear_cached_usage()
-        .map_err(crate::diagnostics::command_error)?;
-    Ok(())
+pub async fn clear_cached_usage(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .store
+            .clear_cached_usage()
+            .map_err(crate::diagnostics::command_error)?;
+        Ok(())
+    })
+    .await
 }
 
 /// Deletes everything the app keeps on this device: accounts, saved sign-ins, usage snapshots,

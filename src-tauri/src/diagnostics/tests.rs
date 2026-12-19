@@ -174,6 +174,19 @@ fn clearing_the_log_deletes_both_files_and_is_fine_without_them() {
 }
 
 #[test]
+fn the_kept_log_file_counts_its_size_and_survives_being_cleared() {
+    let dir = tempdir().unwrap();
+    // A file left by an earlier run that is already full rotates before the first line.
+    std::fs::write(dir.path().join(LOG_FILE), "x".repeat(40)).unwrap();
+    append_line(dir.path(), "first", 30);
+    assert_eq!(recent_lines(dir.path(), 10).last().unwrap(), "first");
+    assert!(dir.path().join(ROTATED_LOG_FILE).exists());
+    clear_log_in(dir.path()).unwrap();
+    append_line(dir.path(), "after clearing", 30);
+    assert_eq!(recent_lines(dir.path(), 10), ["after clearing"]);
+}
+
+#[test]
 fn the_log_rotates_and_recent_lines_span_both_files() {
     let dir = tempdir().unwrap();
     for index in 0..10 {

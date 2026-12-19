@@ -26,7 +26,16 @@ const REPORT_LOG_LINES: usize = 200;
 const REDACTED: &str = "[redacted]";
 
 static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
-static WRITE_LOCK: Mutex<()> = Mutex::new(());
+/// The open log file, kept between lines so a line costs one write instead of a size check, an
+/// open and a write. Its lock also serializes writers and clearing.
+static WRITER: Mutex<Option<OpenLog>> = Mutex::new(None);
+
+struct OpenLog {
+    dir: PathBuf,
+    file: fs::File,
+    /// Bytes in the file, counted as lines are written.
+    len: u64,
+}
 
 /// Starts writing the log file under `data_dir`. Until this runs (or if the
 /// folder cannot be created) messages still go to stderr.
@@ -101,14 +110,40 @@ fn format_line(level: &str, message: &str, timestamp: &str) -> String {
 }
 
 fn append_line(dir: &Path, line: &str, max_bytes: u64) {
-    let _guard = WRITE_LOCK.lock();
-    let path = dir.join(LOG_FILE);
-    if fs::metadata(&path).is_ok_and(|meta| meta.len() >= max_bytes) {
-        // Replaces any previous rotated file.
-        let _ = fs::rename(&path, dir.join(ROTATED_LOG_FILE));
+    let mut held = WRITER.lock();
+    // Another folder (only tests log to more than one) starts over; a full file rotates.
+    if held
+        .as_ref()
+        .is_some_and(|open| open.dir != dir || open.len >= max_bytes)
+    {
+        *held = None;
     }
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(file, "{line}");
+    if held.is_none() {
+        let path = dir.join(LOG_FILE);
+        if fs::metadata(&path).is_ok_and(|meta| meta.len() >= max_bytes) {
+            // Replaces any previous rotated file.
+            let _ = fs::rename(&path, dir.join(ROTATED_LOG_FILE));
+        }
+        *held = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .ok()
+            .map(|file| OpenLog {
+                dir: dir.to_path_buf(),
+                len: file.metadata().map_or(0, |meta| meta.len()),
+                file,
+            });
+    }
+    if let Some(open) = held.as_mut() {
+        let entry = format!("{line}\n");
+        // One write per line, not buffered, so a crash loses nothing already logged.
+        if open.file.write_all(entry.as_bytes()).is_ok() {
+            open.len += entry.len() as u64;
+        } else {
+            // Reopened with the next line (the file may have been removed).
+            *held = None;
+        }
     }
 }
 
@@ -118,7 +153,9 @@ pub fn clear_log() -> Result<(), String> {
 }
 
 fn clear_log_in(dir: &Path) -> Result<(), String> {
-    let _guard = WRITE_LOCK.lock();
+    let mut held = WRITER.lock();
+    // Closed first: the next line opens a new file.
+    *held = None;
     for name in [LOG_FILE, ROTATED_LOG_FILE] {
         match fs::remove_file(dir.join(name)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {

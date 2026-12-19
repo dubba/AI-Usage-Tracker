@@ -36,7 +36,7 @@ pub fn get_account_alerts(
 }
 
 #[tauri::command]
-pub fn save_account_alerts(
+pub async fn save_account_alerts(
     #[cfg_attr(not(target_os = "ios"), allow(unused_variables))] app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     account_id: String,
@@ -65,10 +65,14 @@ pub fn save_account_alerts(
         request_notification_permission(app);
     }
 
-    let saved = state
-        .alerts
-        .save(&account_id, settings)
-        .map_err(crate::diagnostics::command_error)?;
-    usage::emit_alerts_for_account(state.inner().as_ref(), &account);
-    Ok(saved)
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        let saved = state
+            .alerts
+            .save(&account_id, settings)
+            .map_err(crate::diagnostics::command_error)?;
+        usage::emit_alerts_for_account(&state, &account);
+        Ok(saved)
+    })
+    .await
 }

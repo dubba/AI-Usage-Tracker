@@ -255,6 +255,14 @@ impl Default for PairingSessionManager {
     }
 }
 
+/// Withdraws a pairing advertisement after the session lock is released: sending the goodbye
+/// can wait up to 200 ms, which held the lock (and every pairing call) before.
+async fn withdraw(advertisement: Option<discovery::MdnsAdvertisement>) {
+    if let Some(advertisement) = advertisement {
+        let _ = tauri::async_runtime::spawn_blocking(move || advertisement.unregister()).await;
+    }
+}
+
 impl PairingSessionManager {
     pub fn new() -> Self {
         Self {
@@ -279,19 +287,20 @@ impl PairingSessionManager {
     }
 
     pub async fn cancel(&self) {
-        let mut active = self.active.write().await;
-        // Under the session lock, so a start that is still discovering hosts
-        // or binding its listener sees the cancel when it goes to install its
-        // session, and gives up instead of starting after it (L-105).
-        self.epoch.fetch_add(1, Ordering::SeqCst);
-        if let Some(session) = active.take() {
-            if let Some(cancel_tx) = session.cancel_tx {
-                let _ = cancel_tx.send(());
-            }
-            if let Some(advertisement) = session.advertisement {
-                advertisement.unregister();
-            }
-        }
+        let advertisement = {
+            let mut active = self.active.write().await;
+            // Under the session lock, so a start that is still discovering hosts
+            // or binding its listener sees the cancel when it goes to install its
+            // session, and gives up instead of starting after it (L-105).
+            self.epoch.fetch_add(1, Ordering::SeqCst);
+            active.take().and_then(|session| {
+                if let Some(cancel_tx) = session.cancel_tx {
+                    let _ = cancel_tx.send(());
+                }
+                session.advertisement
+            })
+        };
+        withdraw(advertisement).await;
         *self.status.write().await = PairingStatus::Idle;
     }
 
@@ -603,18 +612,21 @@ impl PairingSessionManager {
                     PairingStatus::Completed { .. }
                     | PairingStatus::Failed { .. }
                     | PairingStatus::Idle => {
-                        let mut act = active_lock.write().await;
-                        if act.as_ref().map(|s| &s.session_id) == Some(&session_id_str) {
-                            if let Some(session) = act.take() {
-                                if let Some(advertisement) = session.advertisement {
-                                    advertisement.unregister();
-                                }
+                        let advertisement = {
+                            let mut act = active_lock.write().await;
+                            let ended =
+                                if act.as_ref().map(|s| &s.session_id) == Some(&session_id_str) {
+                                    act.take().and_then(|session| session.advertisement)
+                                } else {
+                                    None
+                                };
+                            // A session that replaced this one keeps the network binding.
+                            if act.is_none() {
+                                crate::platform::lan_binding::configure_pairing_network(false);
                             }
-                        }
-                        // A session that replaced this one keeps the network binding.
-                        if act.is_none() {
-                            crate::platform::lan_binding::configure_pairing_network(false);
-                        }
+                            ended
+                        };
+                        withdraw(advertisement).await;
                         break;
                     }
                     _ => {}

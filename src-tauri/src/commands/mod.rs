@@ -13,6 +13,19 @@ pub mod settings;
 pub mod system;
 
 use crate::limits;
+use error::{CommandError, CommandResult, ErrorCode};
+
+/// Runs a command's file work on the blocking thread pool. A synchronous command runs on the
+/// thread that delivers the page's messages (the main thread on macOS), where a file write stalls
+/// the window; an async command's own code runs on the async workers, which file work should not
+/// hold either.
+pub(crate) async fn on_blocking_thread<T: Send + 'static>(
+    work: impl FnOnce() -> CommandResult<T> + Send + 'static,
+) -> CommandResult<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| CommandError::new(ErrorCode::Internal, "The request stopped unexpectedly."))?
+}
 
 pub(crate) fn validate_label(label: &str) -> Result<String, String> {
     let label = label.trim();

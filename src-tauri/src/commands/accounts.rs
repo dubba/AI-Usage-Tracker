@@ -108,33 +108,41 @@ pub async fn refresh_if_due(state: State<'_, Arc<AppState>>) -> CommandResult<bo
 }
 
 #[tauri::command]
-pub fn reorder_accounts(
+pub async fn reorder_accounts(
     state: State<'_, Arc<AppState>>,
     account_ids: Vec<String>,
 ) -> CommandResult<Vec<Account>> {
-    state
-        .account_order
-        .save(account_ids, state.store.list())
-        .map_err(crate::diagnostics::command_error)
-        .map_err(Into::into)
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .account_order
+            .save(account_ids, state.store.list())
+            .map_err(crate::diagnostics::command_error)
+            .map_err(Into::into)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn rename_account(
+pub async fn rename_account(
     state: State<'_, Arc<AppState>>,
     account_id: String,
     label: String,
 ) -> CommandResult<Account> {
     let label = validate_label(&label)?;
-    state
-        .store
-        // A legacy default name ("Codex/GPT") is stored as the current one, as every start would
-        // rewrite it anyway (`usage_core::legacy`).
-        .mutate(&account_id, |account| {
-            account.label = usage_core::legacy::current_label(&account.provider, &label)
-        })
-        .map_err(crate::diagnostics::command_error)
-        .map_err(Into::into)
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .store
+            // A legacy default name ("Codex/GPT") is stored as the current one, as every start
+            // would rewrite it anyway (`usage_core::legacy`).
+            .mutate(&account_id, |account| {
+                account.label = usage_core::legacy::current_label(&account.provider, &label)
+            })
+            .map_err(crate::diagnostics::command_error)
+            .map_err(Into::into)
+    })
+    .await
 }
 
 /// Removes the accounts whose saved sign-in is still unencrypted, after the

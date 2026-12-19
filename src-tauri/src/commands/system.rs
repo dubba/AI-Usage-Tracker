@@ -8,17 +8,21 @@ use tauri::{AppHandle, State};
 /// A redacted report for bug reports: versions, settings, per-account status,
 /// and the recent log. Works even when startup failed.
 #[tauri::command]
-pub fn get_diagnostics(app: AppHandle) -> String {
-    let state = app.try_state::<Arc<AppState>>();
-    let issue = app
-        .try_state::<startup::StartupStatus>()
-        .and_then(|status| status.get())
-        .map(|issue| issue.message);
-    diagnostics::build_report(
-        &app.package_info().version.to_string(),
-        state.as_deref().map(|state| state.as_ref()),
-        issue.as_deref(),
-    )
+pub async fn get_diagnostics(app: AppHandle) -> CommandResult<String> {
+    // Reads the log files.
+    super::on_blocking_thread(move || {
+        let state = app.try_state::<Arc<AppState>>();
+        let issue = app
+            .try_state::<startup::StartupStatus>()
+            .and_then(|status| status.get())
+            .map(|issue| issue.message);
+        Ok(diagnostics::build_report(
+            &app.package_info().version.to_string(),
+            state.as_deref().map(|state| state.as_ref()),
+            issue.as_deref(),
+        ))
+    })
+    .await
 }
 
 #[tauri::command]

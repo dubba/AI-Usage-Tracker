@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-pub fn save_account_bucket(
+pub async fn save_account_bucket(
     state: State<'_, Arc<AppState>>,
     id: Option<String>,
     name: String,
@@ -19,18 +19,29 @@ pub fn save_account_bucket(
         Some(p) if !p.trim().is_empty() => Some(Provider::from_str(&p)?),
         _ => None,
     };
-    state
-        .buckets
-        .save(id, name, provider, account_ids)
-        .map_err(crate::diagnostics::command_error)
-        .map_err(Into::into)
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .buckets
+            .save(id, name, provider, account_ids)
+            .map_err(crate::diagnostics::command_error)
+            .map_err(Into::into)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn delete_account_bucket(state: State<'_, Arc<AppState>>, id: String) -> CommandResult<()> {
-    state
-        .buckets
-        .delete(&id)
-        .map_err(crate::diagnostics::command_error)
-        .map_err(Into::into)
+pub async fn delete_account_bucket(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> CommandResult<()> {
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        state
+            .buckets
+            .delete(&id)
+            .map_err(crate::diagnostics::command_error)
+            .map_err(Into::into)
+    })
+    .await
 }
