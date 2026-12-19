@@ -306,62 +306,101 @@ fn reject_secret_echo(
     Ok(usage)
 }
 
+/// Which accounts a refresh pass takes. Neither takes an account the schedule leaves out
+/// (`health::refreshes_on_schedule`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RefreshScope {
+    /// Every account, failure backoff ignored: the person asked ("Refresh all").
+    Everything,
+    /// The accounts due at this time (`health::accounts_due_for_refresh`) that are not backing off
+    /// after repeated failures or a provider `Retry-After`: launch, resume, the timer, the phone's
+    /// background run.
+    DueAt(DateTime<Utc>),
+}
+
 /// Refreshes every eligible account now (the "Refresh all" button). Ignores
 /// failure backoff: the user asked for it.
 pub async fn refresh_all(app: Arc<AppState>) -> Vec<Account> {
-    refresh_accounts(app, false).await
+    refresh_accounts(app.clone(), RefreshScope::Everything).await;
+    app.store.list()
 }
 
-/// Refreshes every eligible account, as [`refresh_all`] does, when the scheduled refresh is due at
-/// `now` (some account it includes is at least one refresh interval old). Returns whether it
-/// refreshed.
-pub async fn refresh_all_if_due(app: Arc<AppState>, now: DateTime<Utc>) -> bool {
+/// Refreshes the accounts due at `at` that are not backing off. Returns how many it refreshed.
+pub async fn refresh_due(app: Arc<AppState>, at: DateTime<Utc>) -> usize {
+    refresh_accounts(app, RefreshScope::DueAt(at)).await
+}
+
+/// The ids of the accounts [`refresh_due`] would refresh at `at`.
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub(crate) fn accounts_due(app: &AppState, at: DateTime<Utc>) -> Vec<String> {
+    select_accounts(app, &app.store.list(), RefreshScope::DueAt(at))
+        .into_iter()
+        .map(|account| account.id.clone())
+        .collect()
+}
+
+/// The refresh interval in Settings.
+fn refresh_interval(app: &AppState) -> TimeDelta {
     let minutes = i64::try_from(app.settings.account_refresh_minutes()).unwrap_or(i64::MAX);
-    let interval = TimeDelta::try_minutes(minutes).unwrap_or(TimeDelta::MAX);
-    if !health::scheduled_refresh_is_due(&app.store.list(), interval, now) {
-        return false;
+    TimeDelta::try_minutes(minutes).unwrap_or(TimeDelta::MAX)
+}
+
+fn select_accounts<'a>(
+    app: &AppState,
+    accounts: &'a [Account],
+    scope: RefreshScope,
+) -> Vec<&'a Account> {
+    match scope {
+        RefreshScope::Everything => accounts
+            .iter()
+            .filter(|account| health::refreshes_on_schedule(account))
+            .collect(),
+        RefreshScope::DueAt(at) => {
+            let interval = refresh_interval(app);
+            let now = Instant::now();
+            let backoff = app.refresh_backoff.lock();
+            // A deferred account is left out before the wave is chosen, so it cannot pull
+            // nearly-due accounts forward with it.
+            let not_deferred = accounts
+                .iter()
+                .filter(|account| !backoff.is_deferred(&account.id, now));
+            health::accounts_due_for_refresh(not_deferred, interval, at, |id| {
+                backoff.last_failed_at(id)
+            })
+        }
     }
-    refresh_all(app).await;
-    true
 }
 
-/// Scheduled refresh. Skips accounts still backing off after repeated
-/// failures or a provider `Retry-After`.
-pub async fn refresh_all_auto(app: Arc<AppState>) -> Vec<Account> {
-    refresh_accounts(app, true).await
-}
-
-async fn refresh_accounts(app: Arc<AppState>, respect_backoff: bool) -> Vec<Account> {
-    refresh_accounts_with(app, respect_backoff, |app, account, secret| async move {
+async fn refresh_accounts(app: Arc<AppState>, scope: RefreshScope) -> usize {
+    refresh_accounts_with(app, scope, |app, account, secret| async move {
         providers::refresh(app, &account, secret).await
     })
     .await
 }
 
+/// Refreshes the accounts `scope` takes, each through [`refresh_account_with`], and returns how
+/// many it started.
 pub(crate) async fn refresh_accounts_with<Run, RunFuture>(
     app: Arc<AppState>,
-    respect_backoff: bool,
+    scope: RefreshScope,
     run: Run,
-) -> Vec<Account>
+) -> usize
 where
     Run: Fn(Arc<AppState>, Account, ProviderSecret) -> RunFuture + Send + Sync + Clone + 'static,
     RunFuture: Future<Output = RefreshOutcome> + Send + 'static,
 {
     let accounts = app.store.list();
+    let selected = select_accounts(&app, &accounts, scope);
+    if selected.is_empty() {
+        return 0;
+    }
+    let started_count = selected.len();
+    let skipped = accounts.len() - started_count;
     let now = Instant::now();
     let counters_before = crate::perf::Counters::now();
     let mut tasks = tokio::task::JoinSet::new();
-    let mut skipped = 0usize;
 
-    for account in &accounts {
-        if !health::refreshes_on_schedule(account) {
-            skipped += 1;
-            continue;
-        }
-        if respect_backoff && app.refresh_backoff.lock().is_deferred(&account.id, now) {
-            skipped += 1;
-            continue;
-        }
+    for account in selected {
         let refresh_app = app.clone();
         let refresh_id = account.id.clone();
         let provider = account.provider.id();
@@ -407,7 +446,7 @@ where
         ));
     }
 
-    app.store.list()
+    started_count
 }
 
 fn mark_account_refresh_suspended(
@@ -646,6 +685,7 @@ fn save_failure(app: &AppState, account_id: &str, error: ProviderError) -> Resul
                 account_id,
                 retry_after,
                 Instant::now(),
+                Utc::now(),
                 rand::random::<f64>(),
             );
         }

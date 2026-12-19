@@ -34,18 +34,68 @@ async fn refresh_if_due_waits_for_the_refresh_interval() {
     app.store.upsert(account).unwrap();
     let interval = chrono::TimeDelta::minutes(app.settings.account_refresh_minutes() as i64);
 
-    assert!(
-        !refresh_all_if_due(
+    assert_eq!(
+        refresh_due(
             app.clone(),
             fetched_at + interval - chrono::TimeDelta::seconds(1)
         )
-        .await
+        .await,
+        0
     );
     assert!(app.store.get("account").unwrap().last_error.is_none());
 
-    assert!(refresh_all_if_due(app.clone(), fetched_at + interval).await);
+    assert_eq!(refresh_due(app.clone(), fetched_at + interval).await, 1);
     // It has no saved sign-in, so the refresh that ran recorded a failure.
     assert!(app.store.get("account").unwrap().last_error.is_some());
+    // The failure counts as a try: the schedule waits a whole interval before the next.
+    assert_eq!(refresh_due(app.clone(), fetched_at + interval).await, 0);
+}
+
+/// Launch, resume and the timer refresh only the accounts that are due: one fetched a minute ago
+/// is left alone although another is an hour old.
+#[tokio::test]
+async fn a_due_refresh_leaves_fresh_accounts_alone() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let now = chrono::Utc::now();
+    for (id, age) in [("old", 60), ("fresh", 1)] {
+        let mut account = account(Provider::Openai, "wham", false);
+        account.id = id.into();
+        account.last_usage.as_mut().unwrap().fetched_at =
+            (now - chrono::TimeDelta::minutes(age)).to_rfc3339();
+        app.store.persist_account(account, &openai_secret()).unwrap();
+    }
+    let refreshed = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let seen = refreshed.clone();
+    let count = refresh_accounts_with(
+        app.clone(),
+        RefreshScope::DueAt(now),
+        move |_, account, _| {
+            seen.lock().push(account.id.clone());
+            async { Err(ProviderError::Transient("offline".into())) }
+        },
+    )
+    .await;
+    assert_eq!(count, 1);
+    assert_eq!(*refreshed.lock(), ["old"]);
+    assert_eq!(accounts_due(&app, now), Vec::<String>::new());
+}
+
+/// The phone's background run asks a little ahead (`BACKGROUND_DUE_SLACK`), so an account a few
+/// seconds short of due is not left for a whole extra period.
+#[tokio::test]
+async fn the_background_run_counts_an_account_just_short_of_due() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let interval = chrono::TimeDelta::minutes(app.settings.account_refresh_minutes() as i64);
+    let now = chrono::Utc::now();
+    let mut account = account(Provider::Openai, "wham", false);
+    account.last_usage.as_mut().unwrap().fetched_at =
+        (now - interval + chrono::TimeDelta::minutes(1)).to_rfc3339();
+    app.store.upsert(account).unwrap();
+    let slack = chrono::TimeDelta::from_std(crate::refresh_loop::BACKGROUND_DUE_SLACK).unwrap();
+    assert!(accounts_due(&app, now).is_empty());
+    assert_eq!(accounts_due(&app, now + slack), ["account"]);
 }
 
 #[test]
@@ -353,9 +403,10 @@ async fn rate_limit_hint_defers_only_automatic_refreshes() {
     .unwrap();
     assert!(app.refresh_backoff.lock().is_deferred(id, Instant::now()));
 
-    // The scheduled pass leaves the account alone (no network involved).
+    // The scheduled pass leaves the account alone however overdue it is (no network involved).
     let before = app.store.get(id).unwrap().updated_at;
-    refresh_all_auto(app.clone()).await;
+    let far_future = chrono::Utc::now() + chrono::TimeDelta::days(365);
+    assert_eq!(refresh_due(app.clone(), far_future).await, 0);
     assert_eq!(app.store.get(id).unwrap().updated_at, before);
 }
 
@@ -367,6 +418,7 @@ async fn success_and_auth_failure_clear_backoff() {
         id,
         Some(Duration::from_secs(1800)),
         Instant::now(),
+        chrono::Utc::now(),
         0.0,
     );
     let usage = usage_with_one_window();
@@ -384,6 +436,7 @@ async fn success_and_auth_failure_clear_backoff() {
         id,
         Some(Duration::from_secs(1800)),
         Instant::now(),
+        chrono::Utc::now(),
         0.0,
     );
     refresh_account_with(app.clone(), id, Duration::from_secs(5), |_, _, _| async {
@@ -446,8 +499,10 @@ async fn concurrent_refresh_all_awaits_in_flight_refreshes_without_duplicate_pro
 
     let app_auto = app.clone();
     let runner_auto = runner.clone();
-    let auto_task =
-        tokio::spawn(async move { refresh_accounts_with(app_auto, true, runner_auto).await });
+    let auto_task = tokio::spawn(async move {
+        let far_future = chrono::Utc::now() + chrono::TimeDelta::days(365);
+        refresh_accounts_with(app_auto, RefreshScope::DueAt(far_future), runner_auto).await
+    });
 
     let mut entered_waiter = entered_rx.clone();
     let _ = entered_waiter.wait_for(|count| *count == 2).await;
@@ -455,15 +510,16 @@ async fn concurrent_refresh_all_awaits_in_flight_refreshes_without_duplicate_pro
 
     let app_manual = app.clone();
     let runner_manual = runner.clone();
-    let manual_task =
-        tokio::spawn(async move { refresh_accounts_with(app_manual, false, runner_manual).await });
+    let manual_task = tokio::spawn(async move {
+        refresh_accounts_with(app_manual, RefreshScope::Everything, runner_manual).await
+    });
 
     tokio::time::sleep(Duration::from_millis(50)).await;
     let _ = release_tx.send(true);
 
     let (res_auto, res_manual) = tokio::join!(auto_task, manual_task);
-    assert_eq!(res_auto.unwrap().len(), 2);
-    assert_eq!(res_manual.unwrap().len(), 2);
+    assert_eq!(res_auto.unwrap(), 2);
+    assert_eq!(res_manual.unwrap(), 2);
 
     assert_eq!(provider_calls.load(Ordering::SeqCst), 2);
 }

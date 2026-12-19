@@ -244,7 +244,6 @@ pub struct AppState {
     pub refresh_permits: Arc<Semaphore>,
     /// Failure backoff for automatic refreshes (in memory only).
     pub refresh_backoff: Mutex<RefreshBackoff>,
-    refresh_wakeup: Notify,
     refresh_check: Notify,
     /// What the next pairing transfer carries beyond accounts; reset between transfers.
     pub pairing_options: RwLock<crate::pairing::PairingTransferOptions>,
@@ -298,7 +297,6 @@ impl AppState {
             in_flight_refreshes: Mutex::new(HashMap::new()),
             refresh_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_REFRESHES)),
             refresh_backoff: Mutex::new(RefreshBackoff::default()),
-            refresh_wakeup: Notify::new(),
             refresh_check: Notify::new(),
             pairing_options: RwLock::new(Default::default()),
         })
@@ -317,17 +315,9 @@ impl AppState {
         self.unprotected_account_ids.read().clone()
     }
 
-    pub fn wakeup_refresh(&self) {
-        self.refresh_wakeup.notify_waiters();
-    }
-
-    pub async fn wait_for_refresh_wakeup(&self) {
-        self.refresh_wakeup.notified().await;
-    }
-
-    /// Asks the refresh loop to re-check whether a refresh is due (app resumed
-    /// or regained focus). Unlike `wakeup_refresh` this does not force a
-    /// refresh, and the request is remembered if the loop is mid-refresh.
+    /// Asks the refresh loop to re-check which accounts are due (app resumed or
+    /// regained focus, accounts imported). The request is remembered if the loop
+    /// is mid-refresh.
     pub fn request_refresh_check(&self) {
         self.refresh_check.notify_one();
     }

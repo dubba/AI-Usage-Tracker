@@ -98,13 +98,13 @@ pub async fn refresh_all(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<A
     Ok(usage::refresh_all(state.inner().clone()).await)
 }
 
-/// Refreshes every account when the scheduled refresh is due at the interval in Settings (see
-/// `health::scheduled_refresh_is_due`). The frontend calls it when the window comes back into
-/// view, so usage that went out of date while it was hidden is fetched at once. Returns whether
-/// it refreshed.
+/// Refreshes the accounts that are due at the interval in Settings and not backing off (see
+/// `health::accounts_due_for_refresh`). The frontend calls it when the window comes back into
+/// view, so usage that went out of date while it was hidden is fetched at once; an account the
+/// refresh loop is already refreshing is joined, not asked twice. Returns whether it refreshed.
 #[tauri::command]
 pub async fn refresh_if_due(state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
-    Ok(usage::refresh_all_if_due(state.inner().clone(), Utc::now()).await)
+    Ok(usage::refresh_due(state.inner().clone(), Utc::now()).await > 0)
 }
 
 #[tauri::command]

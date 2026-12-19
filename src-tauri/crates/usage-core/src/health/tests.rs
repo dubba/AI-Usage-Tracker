@@ -93,32 +93,116 @@ fn minutes(minutes: i64) -> TimeDelta {
     TimeDelta::minutes(minutes)
 }
 
-#[test]
-fn scheduled_refresh_is_due_once_an_account_is_a_whole_interval_old() {
-    let accounts = [scheduled_account(|_| {})];
-    assert!(!scheduled_refresh_is_due(
-        &accounts,
-        minutes(15),
-        now() + minutes(14)
-    ));
-    assert!(scheduled_refresh_is_due(
-        &accounts,
-        minutes(15),
-        now() + minutes(15)
-    ));
-    assert!(!scheduled_refresh_is_due(
-        &[],
-        minutes(15),
-        now() + minutes(60)
-    ));
+/// Whether a scheduled refresh at `at` refreshes anything, with no failures recorded.
+fn any_due(accounts: &[Account], at: DateTime<Utc>) -> bool {
+    !accounts_due_for_refresh(accounts, minutes(15), at, |_| None).is_empty()
+}
+
+fn ids(accounts: Vec<&Account>) -> Vec<&str> {
+    accounts
+        .into_iter()
+        .map(|account| account.id.as_str())
+        .collect()
+}
+
+fn fetched_minutes_after_now(id: &str, offset: i64) -> Account {
+    let fetched = (now() + minutes(offset)).to_rfc3339();
+    scheduled_account(|account| {
+        account["id"] = id.into();
+        account["lastUsage"]["fetchedAt"] = fetched.into();
+    })
 }
 
 #[test]
-fn scheduled_refresh_is_due_for_an_account_never_fetched_or_with_an_unreadable_time() {
+fn an_account_is_due_once_it_is_a_whole_interval_old() {
+    let accounts = [scheduled_account(|_| {})];
+    assert!(!any_due(&accounts, now() + minutes(14)));
+    assert!(any_due(&accounts, now() + minutes(15)));
+    assert!(!any_due(&[], now() + minutes(60)));
+}
+
+#[test]
+fn an_account_never_fetched_or_with_an_unreadable_time_is_due_at_once() {
     let never = scheduled_account(|account| account["lastUsage"] = Value::Null);
     let unreadable = scheduled_account(|account| account["lastUsage"]["fetchedAt"] = "nope".into());
-    assert!(scheduled_refresh_is_due(&[never], minutes(15), now()));
-    assert!(scheduled_refresh_is_due(&[unreadable], minutes(15), now()));
+    assert!(any_due(&[never.clone()], now()));
+    assert!(any_due(&[unreadable.clone()], now()));
+    assert_eq!(refresh_due_at(&never, minutes(15), None), None);
+    // A failed try counts as the last refresh: it is due one interval after that.
+    let failed = Some(now());
+    assert_eq!(
+        refresh_due_at(&never, minutes(15), failed),
+        Some(now() + minutes(15))
+    );
+    assert_eq!(
+        refresh_due_at(&unreadable, minutes(15), failed),
+        Some(now() + minutes(15))
+    );
+}
+
+#[test]
+fn a_fresh_account_is_not_refreshed_because_another_is_due() {
+    // `old` is due; `fresh` was fetched ten minutes later and is five minutes from due.
+    let old = fetched_minutes_after_now("old", 0);
+    let fresh = fetched_minutes_after_now("fresh", 10);
+    let accounts = [old, fresh];
+    assert_eq!(
+        ids(accounts_due_for_refresh(
+            &accounts,
+            minutes(15),
+            now() + minutes(15),
+            |_| None
+        )),
+        ["old"]
+    );
+    // And a fresh account never wakes the schedule on its own.
+    assert!(!any_due(&accounts[1..], now() + minutes(15)));
+}
+
+#[test]
+fn accounts_nearly_due_join_the_wave_of_one_that_is_due() {
+    // Ninety seconds apart: inside the two-minute slack, so both refresh together.
+    let first = fetched_minutes_after_now("first", 0);
+    let second = scheduled_account(|account| {
+        account["id"] = "second".into();
+        account["lastUsage"]["fetchedAt"] = (now() + TimeDelta::seconds(90)).to_rfc3339().into();
+    });
+    let accounts = [first, second];
+    assert_eq!(
+        ids(accounts_due_for_refresh(
+            &accounts,
+            minutes(15),
+            now() + minutes(15),
+            |_| None
+        )),
+        ["first", "second"]
+    );
+    // Nothing is due a minute early, so the slack alone starts no wave.
+    assert!(!any_due(&accounts, now() + minutes(14)));
+    assert_eq!(refresh_wave_slack(minutes(15)), minutes(2));
+    assert_eq!(refresh_wave_slack(minutes(4)), minutes(1));
+}
+
+#[test]
+fn a_failed_refresh_waits_a_whole_interval_before_the_schedule_tries_again() {
+    // Last fetched long ago, so it is due; it just failed, so it is not due again until
+    // an interval after the failure.
+    let account = fetched_minutes_after_now("a", -60);
+    let failed_at = now();
+    let failed = |id: &str| (id == "a").then_some(failed_at);
+    let accounts = [account];
+    assert!(
+        accounts_due_for_refresh(&accounts, minutes(15), now() + minutes(1), failed).is_empty()
+    );
+    assert_eq!(
+        ids(accounts_due_for_refresh(
+            &accounts,
+            minutes(15),
+            now() + minutes(15),
+            failed
+        )),
+        ["a"]
+    );
 }
 
 #[test]
@@ -144,16 +228,11 @@ fn the_schedule_skips_accounts_that_must_sign_in_again_and_google_keys_without_c
     assert!(refreshes_on_schedule(&waiting));
     assert!(refreshes_on_schedule(&connected));
     let an_hour_later = now() + minutes(60);
-    assert!(!scheduled_refresh_is_due(
+    assert!(!any_due(
         &[signed_out.clone(), key_only.clone()],
-        minutes(15),
         an_hour_later
     ));
-    assert!(scheduled_refresh_is_due(
-        &[signed_out, key_only, connected],
-        minutes(15),
-        an_hour_later
-    ));
+    assert!(any_due(&[signed_out, key_only, connected], an_hour_later));
     // Only the stored sign-in flag counts: usage that says to sign in again is still retried.
     let stale_sign_in =
         scheduled_account(|account| account["lastUsage"]["freshness"] = "auth_required".into());

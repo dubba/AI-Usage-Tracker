@@ -107,23 +107,66 @@ pub fn refreshes_on_schedule(account: &Account) -> bool {
     !account.auth_required && GoogleSetup::of(account) != Some(GoogleSetup::KeyOnly)
 }
 
-/// Whether the app's scheduled refresh is due at `now`: some account it includes was last
-/// refreshed `interval` or longer ago, or never, or at a time that does not parse.
-pub fn scheduled_refresh_is_due(
-    accounts: &[Account],
+/// When this account's scheduled refresh falls due: one `interval` after it was last refreshed
+/// or last failed to refresh (`last_failed`, kept in memory by the refresh backoff), whichever is
+/// later. A failed refresh leaves the stored time alone, so without it a failing account would be
+/// due again at once. `None` means due now: never refreshed nor tried, or a stored time that does
+/// not parse.
+pub fn refresh_due_at(
+    account: &Account,
+    interval: TimeDelta,
+    last_failed: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    let fetched = account
+        .last_usage
+        .as_ref()
+        .and_then(|usage| DateTime::parse_from_rfc3339(&usage.fetched_at).ok())
+        .map(|fetched| fetched.with_timezone(&Utc));
+    let last = fetched.into_iter().chain(last_failed).max()?;
+    Some(
+        last.checked_add_signed(interval)
+            .unwrap_or(DateTime::<Utc>::MAX_UTC),
+    )
+}
+
+/// How far ahead a scheduled refresh also takes accounts that are nearly due: a quarter of the
+/// interval, at most two minutes. Accounts refreshed a few seconds apart then stay in one wave
+/// instead of each starting its own a tick later.
+pub fn refresh_wave_slack(interval: TimeDelta) -> TimeDelta {
+    (interval / 4)
+        .min(TimeDelta::minutes(2))
+        .max(TimeDelta::zero())
+}
+
+/// The accounts a scheduled refresh at `now` refreshes. None when no account the schedule
+/// includes is due at `now`; when one is, every included account due within
+/// [`refresh_wave_slack`] of `now` joins it. Failure backoff is applied by the caller.
+pub fn accounts_due_for_refresh<'a>(
+    accounts: impl IntoIterator<Item = &'a Account>,
     interval: TimeDelta,
     now: DateTime<Utc>,
-) -> bool {
-    accounts
-        .iter()
+    last_failed: impl Fn(&str) -> Option<DateTime<Utc>>,
+) -> Vec<&'a Account> {
+    let due: Vec<(&Account, Option<DateTime<Utc>>)> = accounts
+        .into_iter()
         .filter(|account| refreshes_on_schedule(account))
-        .any(|account| {
-            let fetched = account
-                .last_usage
-                .as_ref()
-                .and_then(|usage| DateTime::parse_from_rfc3339(&usage.fetched_at).ok());
-            fetched.is_none_or(|fetched| now.signed_duration_since(fetched) >= interval)
+        .map(|account| {
+            let due_at = refresh_due_at(account, interval, last_failed(&account.id));
+            (account, due_at)
         })
+        .collect();
+    let is_due_by =
+        |due_at: Option<DateTime<Utc>>, by: DateTime<Utc>| due_at.is_none_or(|at| at <= by);
+    if !due.iter().any(|(_, due_at)| is_due_by(*due_at, now)) {
+        return Vec::new();
+    }
+    let wave_end = now
+        .checked_add_signed(refresh_wave_slack(interval))
+        .unwrap_or(now);
+    due.into_iter()
+        .filter(|(_, due_at)| is_due_by(*due_at, wave_end))
+        .map(|(account, _)| account)
+        .collect()
 }
 
 /// The provider stopped accepting this account's saved sign-in.

@@ -8,13 +8,11 @@
 //! the same Rust code, and the page never sees more than it does today.
 
 use crate::{backend, diagnostics, refresh_loop, state::AppState, usage};
-use std::{
-    path::Path,
-    sync::Arc,
-    time::{Duration, SystemTime},
-};
+use chrono::{TimeDelta, Utc};
+use std::{path::Path, sync::Arc, time::Duration};
 
-/// Refreshes the accounts when a refresh interval has passed since the last one.
+/// Refreshes the accounts that are due (a refresh interval old, give or take
+/// `BACKGROUND_DUE_SLACK`) and not backing off.
 /// Returns false only when the run could not start (the saved data would not
 /// load); a run that had nothing to do, or ran out of time, still counts as done.
 /// `timeout` bounds the whole run, however many accounts there are.
@@ -37,19 +35,19 @@ pub(crate) fn refresh_in_background(data_dir: &Path, timeout: Duration) -> bool 
 }
 
 fn refresh_state(state: Arc<AppState>, timeout: Duration) {
-    let interval = Duration::from_secs(state.settings.account_refresh_minutes() * 60);
-    let accounts = state.store.list();
-    if !refresh_loop::background_refresh_is_due(&accounts, SystemTime::now(), interval) {
+    let slack = TimeDelta::from_std(refresh_loop::BACKGROUND_DUE_SLACK).unwrap_or_default();
+    let due_at = Utc::now() + slack;
+    let ids = usage::accounts_due(&state, due_at);
+    if ids.is_empty() {
         return;
     }
-    let ids: Vec<String> = accounts.into_iter().map(|account| account.id).collect();
     if !refresh_loop::credentials_look_readable(&ids, |id| {
         crate::store::load_provider_secret(id).is_ok()
     }) {
         diagnostics::warn("Background refresh skipped: saved sign-ins could not be read.");
         return;
     }
-    let refresh = usage::refresh_all_auto(state);
+    let refresh = usage::refresh_due(state, due_at);
     if !refresh_loop::block_on_with_timeout(timeout, refresh) {
         diagnostics::warn("Background refresh stopped after its time limit.");
     }

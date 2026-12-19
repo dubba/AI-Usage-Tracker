@@ -2,7 +2,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount, type Mounted } from "../../test-utils/react";
-import { useOnAppResume } from "./useOnAppResume";
+import { RESUME_COALESCE_MS, useOnAppResume } from "./useOnAppResume";
 
 function Probe({ onResume }: { onResume: () => void }) {
   useOnAppResume(onResume);
@@ -21,19 +21,40 @@ afterEach(() => {
   mounted?.unmount();
   mounted = null;
   setVisibility("visible");
+  vi.useRealTimers();
 });
+
+function focusWindow() {
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+}
 
 describe("useOnAppResume", () => {
   it("fires on window focus and when the page becomes visible, not when it hides", () => {
+    vi.useFakeTimers();
     const onResume = vi.fn();
     mounted = mount(<Probe onResume={onResume} />);
-    act(() => {
-      window.dispatchEvent(new Event("focus"));
-    });
+    focusWindow();
     expect(onResume).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(RESUME_COALESCE_MS);
     setVisibility("hidden");
     expect(onResume).toHaveBeenCalledTimes(1);
     setVisibility("visible");
+    expect(onResume).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts a focus and a visible page a moment apart as one resume", () => {
+    vi.useFakeTimers();
+    const onResume = vi.fn();
+    mounted = mount(<Probe onResume={onResume} />);
+    setVisibility("hidden");
+    setVisibility("visible");
+    vi.advanceTimersByTime(50);
+    focusWindow();
+    expect(onResume).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(RESUME_COALESCE_MS);
+    focusWindow();
     expect(onResume).toHaveBeenCalledTimes(2);
   });
 

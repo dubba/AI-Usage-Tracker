@@ -148,7 +148,8 @@ async fn apply_import(
         emit_ui_state(state, ui_state, &id_map, &bucket_id_map);
     }
 
-    state.wakeup_refresh();
+    // Imported accounts carry no usage, so they are due at once.
+    state.request_refresh_check();
 
     Ok(summary)
 }

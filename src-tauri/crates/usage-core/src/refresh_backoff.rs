@@ -5,6 +5,7 @@
 //! consecutive failures in memory and defers the next automatic attempt.
 //! Manual refreshes ignore it, and any success clears it.
 
+use chrono::{DateTime, Utc};
 use std::{collections::HashMap, time::Duration, time::Instant};
 
 /// Delay after the second consecutive failure; doubles for each further one.
@@ -18,6 +19,9 @@ const JITTER_FRACTION: f64 = 0.2;
 struct Entry {
     failures: u32,
     retry_at: Instant,
+    /// Wall-clock time of the last failure: the schedule waits a whole interval after it
+    /// (`health::refresh_due_at`).
+    failed_at: DateTime<Utc>,
 }
 
 #[derive(Default)]
@@ -26,13 +30,14 @@ pub struct RefreshBackoff {
 }
 
 impl RefreshBackoff {
-    /// Records a failed attempt. `retry_after` is the provider's own hint and
-    /// is honored even on the first failure. `jitter` is a value in `0..1`.
+    /// Records a failed attempt at `now` (`failed_at` on the wall clock). `retry_after` is the
+    /// provider's own hint and is honored even on the first failure. `jitter` is a value in `0..1`.
     pub fn record_failure(
         &mut self,
         account_id: &str,
         retry_after: Option<Duration>,
         now: Instant,
+        failed_at: DateTime<Utc>,
         jitter: f64,
     ) {
         let failures = self
@@ -46,6 +51,7 @@ impl RefreshBackoff {
             Entry {
                 failures,
                 retry_at: now + delay,
+                failed_at,
             },
         );
     }
@@ -57,6 +63,11 @@ impl RefreshBackoff {
     /// Drops all state for an account (success, removal, or suspension).
     pub fn forget(&mut self, account_id: &str) {
         self.entries.remove(account_id);
+    }
+
+    /// When the account's last refresh failed, if it has failed since its last success.
+    pub fn last_failed_at(&self, account_id: &str) -> Option<DateTime<Utc>> {
+        self.entries.get(account_id).map(|entry| entry.failed_at)
     }
 
     pub fn is_deferred(&self, account_id: &str, now: Instant) -> bool {
@@ -92,7 +103,7 @@ mod tests {
     fn first_failure_keeps_the_normal_schedule() {
         let mut backoff = RefreshBackoff::default();
         let now = Instant::now();
-        backoff.record_failure("a", None, now, 0.5);
+        backoff.record_failure("a", None, now, Utc::now(), 0.5);
         assert!(!backoff.is_deferred("a", now));
     }
 
@@ -133,16 +144,34 @@ mod tests {
     fn deferral_expires_and_success_clears_it() {
         let mut backoff = RefreshBackoff::default();
         let now = Instant::now();
-        backoff.record_failure("a", Some(minutes(10)), now, 0.0);
+        backoff.record_failure("a", Some(minutes(10)), now, Utc::now(), 0.0);
         assert!(backoff.is_deferred("a", now + minutes(9)));
         assert!(!backoff.is_deferred("a", now + minutes(11)));
         assert!(!backoff.is_deferred("other", now));
 
-        backoff.record_failure("a", Some(minutes(10)), now, 0.0);
+        backoff.record_failure("a", Some(minutes(10)), now, Utc::now(), 0.0);
         backoff.record_success("a");
         assert!(!backoff.is_deferred("a", now));
         // A success also resets the escalation: the next failure is "first".
-        backoff.record_failure("a", None, now, 0.0);
+        backoff.record_failure("a", None, now, Utc::now(), 0.0);
         assert!(!backoff.is_deferred("a", now));
+    }
+
+    #[test]
+    fn the_last_failure_time_is_kept_until_a_success_or_removal() {
+        let mut backoff = RefreshBackoff::default();
+        let now = Instant::now();
+        let first = Utc::now();
+        let second = first + chrono::TimeDelta::minutes(15);
+        assert_eq!(backoff.last_failed_at("a"), None);
+        backoff.record_failure("a", None, now, first, 0.0);
+        assert_eq!(backoff.last_failed_at("a"), Some(first));
+        backoff.record_failure("a", None, now, second, 0.0);
+        assert_eq!(backoff.last_failed_at("a"), Some(second));
+        backoff.record_success("a");
+        assert_eq!(backoff.last_failed_at("a"), None);
+        backoff.record_failure("a", None, now, first, 0.0);
+        backoff.forget("a");
+        assert_eq!(backoff.last_failed_at("a"), None);
     }
 }
