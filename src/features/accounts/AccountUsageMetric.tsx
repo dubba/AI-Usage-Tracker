@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useClock } from "../../shared/hooks/useClock";
 import { atTime, nextCountdownChange, nextLocalMidnight, timeOf } from "../../shared/lib/clock-boundaries";
 import { useUsageDisplayMode } from "../../shared/hooks/usePreferences";
@@ -24,14 +25,14 @@ function noResetNote(remaining: number | null | undefined, provider: Provider | 
  * reported no windows at all) it shows an empty bar and says to refresh instead, or, while the account
  * is signed out, that usage comes after signing in (a refresh can't fetch it then).
  */
-export function AccountUsageMetric(
+export const AccountUsageMetric = memo(function AccountUsageMetric(
   props: WindowMetricProps | { unavailable: true; signedOut?: boolean; creditLabel?: string | null },
 ) {
   if ("unavailable" in props) {
     return <UnavailableMetric signedOut={props.signedOut ?? false} creditLabel={props.creditLabel ?? null} />;
   }
   return <WindowMetric {...props} />;
-}
+});
 
 function UnavailableMetric({ signedOut, creditLabel }: { signedOut: boolean; creditLabel: string | null }) {
   return (

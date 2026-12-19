@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type BusyKeys } from "../../shared/lib/busy";
 import { useReorderHint } from "./useReorderHint";
 import { MobileSidebarToggle } from "../../shared/ui/MobileSidebarToggle";
@@ -35,7 +35,8 @@ import type {
 } from "../../types";
 import { persistVisibleAccountOrder } from "../reorder";
 import { moveAnnouncement, moveById } from "../reorder/reorder-utils";
-import { AccountDashboardCard, REORDER_HINT_ID } from "./AccountDashboardCard";
+import { REORDER_HINT_ID } from "./AccountDashboardCard";
+import { cardBusyKeys, MemoAccountCard, type AccountCardActions } from "./MemoAccountCard";
 import { ACCOUNT_FORMS, formatCount } from "../../shared/lib/format";
 import { useClock } from "../../shared/hooks/useClock";
 import { nextResetModelLabel } from "../../shared/lib/display";
@@ -196,6 +197,26 @@ export function AccountsView(props: {
     void persistVisibleAccountOrder(move.ids, props.selectedGroup.id);
     setAnnouncement(moveAnnouncement(account.label, move.to, move.ids.length));
   };
+
+  // One actions object for every card, for the life of the page: it calls the newest props, so the
+  // memoized cards are not re-rendered just because this page rendered.
+  const latest = useRef({ props, moveAccount });
+  useLayoutEffect(() => {
+    latest.current = { props, moveAccount };
+  });
+  const cardActions = useMemo<AccountCardActions>(
+    () => ({
+      onRefresh: (account) => latest.current.props.onRefresh(account),
+      onReconnect: (account) => latest.current.props.onReconnect(account),
+      onConnectGoogleUsage: (account) => latest.current.props.onConnectGoogleUsage(account),
+      onRename: (account, label) => latest.current.props.onRename(account, label),
+      onRemove: (account) => latest.current.props.onRemove(account),
+      onNotifications: (account) => latest.current.props.onNotifications(account),
+      onUseLimitReset: (account, grantId) => latest.current.props.onUseLimitReset?.(account, grantId),
+      onMove: (account, delta) => latest.current.moveAccount(account, delta),
+    }),
+    [],
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -428,28 +449,19 @@ export function AccountsView(props: {
 
         <section className={`provider-account-cards${compact ? " is-compact" : ""}`} data-group-id={props.selectedGroup?.id || undefined}>
         {displayedAccounts.length ? displayedAccounts.map((account, index) => (
-          <AccountDashboardCard
+          <MemoAccountCard
             // The layout is part of the key: switching Compact view remounts the cards, so each one
             // reads its own toggle again after the button reset it.
             key={`${props.selectedGroup.id}:${account.id}:${compact ? "compact" : "full"}`}
             pageId={props.selectedGroup.id}
             account={account}
             compact={compact}
-            busy={props.busy}
-            onRefresh={() => props.onRefresh(account)}
-            onReconnect={() => props.onReconnect(account)}
-            onConnectGoogleUsage={() => props.onConnectGoogleUsage(account)}
-            onRename={(label) => props.onRename(account, label)}
-            onRemove={() => props.onRemove(account)}
-            onNotifications={() => props.onNotifications(account)}
-            onUseLimitReset={
-              props.onUseLimitReset
-                ? (grantId) => props.onUseLimitReset?.(account, grantId)
-                : undefined
-            }
+            busyKeys={cardBusyKeys(props.busy, account.id)}
+            actions={cardActions}
+            canUseLimitReset={Boolean(props.onUseLimitReset)}
             canMoveUp={canReorder && index > 0}
             canMoveDown={canReorder && index < displayedAccounts.length - 1}
-            onMove={canReorder ? (delta) => moveAccount(account, delta) : undefined}
+            canMove={canReorder}
             signInUnprotected={props.unprotectedAccountIds?.includes(account.id) ?? false}
             highlighted={props.highlightedAccount?.accountId === account.id}
           />

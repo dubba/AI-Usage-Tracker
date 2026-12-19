@@ -10,6 +10,7 @@ import {
 import { isReordering, subscribeReordering } from "../../shared/lib/reorder-activity";
 import { onDashboardResync } from "../../shared/lib/events";
 import { publishSnapshot } from "./snapshot-store";
+import { shareStructure } from "../../shared/lib/share-structure";
 import { clearPendingAllOrder } from "../layout/dashboard-page-state";
 import { useTauriEvent } from "../../shared/hooks/useTauriEvent";
 import { useVisibleInterval } from "../../shared/hooks/useVisibleInterval";
@@ -27,6 +28,8 @@ export function useDashboardData({
   clearError: (source: string) => void;
 }) {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  // The snapshot on screen, for structural sharing with the next one (see `shareStructure`).
+  const shownRef = useRef<DashboardSnapshot | null>(null);
   const refreshDueInFlightRef = useRef(false);
   const wasHiddenRef = useRef(false);
   const unprotectedCredentialsRef = useRef(0);
@@ -49,13 +52,16 @@ export function useDashboardData({
     loadSkippedRef.current = false;
     const requestId = ++lastRequestRef.current;
     try {
-      const next = await withTimeout(
+      const loaded = await withTimeout(
         bridgeApi.snapshot(),
         LOAD_TIMEOUT_MS,
         "Timed out loading accounts from the app backend.",
       );
-      if (requestId < lastShownRequestRef.current) return next;
+      if (requestId < lastShownRequestRef.current) return loaded;
       lastShownRequestRef.current = requestId;
+      // Unchanged accounts keep their objects, so their cards do not render again.
+      const next = shareStructure(shownRef.current, loaded);
+      shownRef.current = next;
       clearPendingAllOrder();
       setSnapshot(next);
       publishSnapshot(next);
@@ -134,7 +140,9 @@ export function useDashboardData({
     (action: React.SetStateAction<DashboardSnapshot | null>) => {
       lastShownRequestRef.current = ++lastRequestRef.current;
       setSnapshot((current) => {
-        const next = typeof action === "function" ? action(current) : action;
+        const proposed = typeof action === "function" ? action(current) : action;
+        const next = proposed ? shareStructure(current, proposed) : proposed;
+        shownRef.current = next;
         if (next) publishSnapshot(next);
         return next;
       });

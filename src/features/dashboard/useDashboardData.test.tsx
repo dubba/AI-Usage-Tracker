@@ -308,7 +308,36 @@ describe("useDashboardData", () => {
       expect(latest.snapshot).toBe(first);
       newer.resolve(second);
       await settle();
-      expect(latest.snapshot).toBe(second);
+      // The parts that did not change (the empty lists) are kept from the first answer.
+      expect(latest.snapshot).toEqual(second);
+      expect(latest.snapshot?.accounts[0]).toBe(second.accounts[0]);
+    });
+
+    it("keeps unchanged accounts' objects from one load to the next", async () => {
+      const same = makeAccount("same", NOW.toISOString());
+      const changing = makeAccount("changing", NOW.toISOString());
+      api.snapshot.mockResolvedValueOnce(makeSnapshot("one", [same, changing]));
+      mounted = mount(<Harness />);
+      await settle();
+      const shown = latest.snapshot!;
+
+      // Same data in new objects, with one account's label changed.
+      const reloaded = makeSnapshot("two", [{ ...same }, { ...changing, label: "Renamed" }]);
+      api.snapshot.mockResolvedValueOnce(reloaded);
+      await act(async () => {
+        await latest.load();
+      });
+      expect(latest.snapshot!.accounts[0]).toBe(shown.accounts[0]);
+      expect(latest.snapshot!.accounts[1]).not.toBe(shown.accounts[1]);
+      expect(latest.snapshot!.accounts[1].label).toBe("Renamed");
+
+      // Nothing changed at all: the very same snapshot stays on screen.
+      const current = latest.snapshot;
+      api.snapshot.mockResolvedValueOnce(structuredClone(current!));
+      await act(async () => {
+        await latest.load();
+      });
+      expect(latest.snapshot).toBe(current);
     });
 
     it("drops an in-flight snapshot that started before a manual snapshot update", async () => {
