@@ -1,4 +1,4 @@
-import { formatClockTime, formatMonthDay, formatRemainingDuration } from "../../shared/lib/format";
+import { dateFormatter, formatClockTime, formatMonthDay, formatRemainingDuration } from "../../shared/lib/format";
 
 /**
  * The widest a usage row's reset line can be ("Resets in 23h 59m · Wed, Nov 25 @ 12:59p"), so the
@@ -33,14 +33,13 @@ function fontOf(element: Element): string {
   return `${styles.fontStyle} ${styles.fontWeight} ${styles.fontSize} ${styles.fontFamily}`;
 }
 
-/** The few widest strings, by a canvas measure; all of them when there is no canvas. */
+/** The few widest strings, by a canvas measure; by length when there is no canvas. */
 function widest(samples: Iterable<string>, font: string): string[] {
   const unique = [...new Set(samples)];
   const ctx = canvasContext();
-  if (!ctx) return unique;
-  ctx.font = font;
+  if (ctx) ctx.font = font;
   return unique
-    .map((text) => ({ text, width: ctx.measureText(text).width }))
+    .map((text) => ({ text, width: ctx ? ctx.measureText(text).width : text.length }))
     .sort((a, b) => b.width - a.width)
     .slice(0, FINALISTS)
     .map((sample) => sample.text);
@@ -59,7 +58,8 @@ function countdownSamples(): string[] {
 
 function weekdaySamples(): string[] {
   // 2024-01-01 was a Monday; seven days in a row give every weekday.
-  return Array.from({ length: 7 }, (_, day) => new Date(2024, 0, 1 + day).toLocaleString(undefined, { weekday: "short" }));
+  const weekday = dateFormatter(undefined, { weekday: "short" });
+  return Array.from({ length: 7 }, (_, day) => weekday.format(new Date(2024, 0, 1 + day)));
 }
 
 function monthDaySamples(): string[] {
@@ -99,20 +99,21 @@ export function worstResetLineWidth(foot: HTMLElement): number {
     const regular = fontOf(probe);
     const bold = fontOf(countdown);
 
+    // The countdown and the date are independent, so the widest line is the widest of each. Whole
+    // date strings are ranked on a canvas first, so only a handful of lines are laid out for real.
     const countdowns = widest(countdownSamples(), bold);
     const weekdays = widest(weekdaySamples(), regular);
     const monthDays = widest(monthDaySamples(), regular);
     const times = widest(clockSamples(), regular);
-    const days = ["Today", ...weekdays.flatMap((weekday) => monthDays.map((monthDay) => `${weekday}, ${monthDay}`))];
+    const dayNames = ["Today", ...weekdays.flatMap((weekday) => monthDays.map((monthDay) => `${weekday}, ${monthDay}`))];
+    const dates = widest(dayNames.flatMap((day) => times.map((time) => `${day} @ ${time}`)), regular);
 
     let width = 0;
     for (const text of countdowns) {
       countdown.textContent = text;
-      for (const day of days) {
-        for (const time of times) {
-          date.textContent = `${day} @ ${time}`;
-          width = Math.max(width, probe.getBoundingClientRect().width);
-        }
+      for (const line of dates) {
+        date.textContent = line;
+        width = Math.max(width, probe.getBoundingClientRect().width);
       }
     }
     cached = { key, width };
