@@ -1,5 +1,5 @@
 use crate::{
-    health,
+    health, limits,
     model::{now_rfc3339, Account, Provider, ProviderSecret, UsageFreshness, UsageSnapshot},
     providers::{self, ProviderError, ProviderUsage},
     secret_echo::{SecretEcho, USAGE_ECHO_MESSAGE},
@@ -33,7 +33,7 @@ pub(crate) const STILL_REFRESHING: &str =
 /// windows for each of 200 selected models. A longer list is not stored: the
 /// refresh fails and the previous snapshot stays. Pairing import still keeps
 /// only `MAX_USAGE_WINDOWS` (32).
-const MAX_REFRESH_USAGE_WINDOWS: usize = 1024;
+pub(crate) const MAX_REFRESH_USAGE_WINDOWS: usize = 1024;
 
 /// A full Google model selection, at one window per quota kind, fits in one refresh.
 const _: () = assert!(
@@ -474,7 +474,11 @@ fn save_credential_failure(
     mark_account_refresh_suspended(app, account_id, message)
 }
 
-fn save_success(app: &AppState, account_id: &str, usage: ProviderUsage) -> Result<Account, String> {
+fn save_success(
+    app: &AppState,
+    account_id: &str,
+    mut usage: ProviderUsage,
+) -> Result<Account, String> {
     if usage.windows.len() > MAX_REFRESH_USAGE_WINDOWS {
         return save_failure(
             app,
@@ -492,6 +496,15 @@ fn save_success(app: &AppState, account_id: &str, usage: ProviderUsage) -> Resul
             ProviderError::Transient("The provider returned no usable usage windows.".into()),
         );
     }
+    // What a provider sent is bounded like what a pairing peer sends before it is stored.
+    usage.plan = limits::bounded_text(usage.plan, limits::MAX_IDENTITY_CHARS);
+    usage.email = limits::bounded_text(usage.email, limits::MAX_EMAIL_CHARS);
+    usage.provider_account_id =
+        limits::bounded_text(usage.provider_account_id, limits::MAX_IDENTITY_CHARS);
+    usage.source =
+        limits::bounded_text(Some(usage.source), limits::MAX_IDENTITY_CHARS).unwrap_or_default();
+    usage.credits_usd = usage.credits_usd.filter(|credits| credits.is_finite());
+    limits::sanitize_live_windows(&mut usage.windows);
     let fetched_at = now_rfc3339();
     let account = app
         .store

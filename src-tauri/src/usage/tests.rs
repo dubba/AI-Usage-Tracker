@@ -1040,3 +1040,41 @@ async fn a_refresh_that_finds_its_account_removed_drops_the_lock_entry() {
     assert_eq!(refresh.await.unwrap().unwrap_err(), "Account not found.");
     assert_eq!(app.account_lock_count(), 0);
 }
+
+/// A provider reply is bounded before it is stored, like a pairing peer's (SEC-10): long or
+/// control-laden text is cut and cleaned, and a number that is not finite is dropped.
+#[tokio::test]
+async fn a_refresh_result_is_bounded_before_it_is_stored() {
+    let id = "usage-bounded-result";
+    let app = test_app_with_account(id);
+    let mut usage = usage_with_one_window();
+    usage.plan = Some(format!("Pro\n\u{1b}[2J{}", "p".repeat(5000)));
+    usage.email = Some(format!("{}@example.com", "e".repeat(5000)));
+    usage.provider_account_id = Some(" \u{0} ".into());
+    usage.source = "s".repeat(5000);
+    usage.credits_usd = Some(f64::NAN);
+    usage.windows[0].label = format!("Session\r\n{}", "l".repeat(5000));
+    let saved = refresh_account_with(
+        app.clone(),
+        id,
+        Duration::from_secs(5),
+        move |_, _, secret| async move { Ok((usage, secret)) },
+    )
+    .await
+    .unwrap();
+    let stored = app.store.get(id).unwrap();
+    for account in [&saved, &stored] {
+        let plan = account.plan.as_deref().unwrap();
+        assert!(!plan.chars().any(char::is_control));
+        assert!(plan.chars().count() <= limits::MAX_IDENTITY_CHARS);
+        assert!(account.email.as_deref().unwrap().chars().count() <= limits::MAX_EMAIL_CHARS);
+        let usage = account.last_usage.as_ref().unwrap();
+        assert!(usage.source.chars().count() <= limits::MAX_IDENTITY_CHARS);
+        assert_eq!(usage.credits_usd, None);
+        let label = &usage.windows[0].label;
+        assert!(!label.chars().any(char::is_control));
+        assert!(label.chars().count() <= limits::MAX_WINDOW_TEXT_CHARS);
+    }
+    // An id left empty by the cleaning does not replace the stored one.
+    assert_eq!(stored.provider_account_id, saved.provider_account_id);
+}

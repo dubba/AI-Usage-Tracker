@@ -63,6 +63,39 @@ fn sanitize_usage(usage: &mut UsageSnapshot) {
     crate::providers::limit_resets::sanitize_stored(&mut usage.limit_resets);
 }
 
+/// Provider text kept from a live refresh (plan, email, an id, a source name): control
+/// characters taken out, surrounding space trimmed, cut to `max` characters; `None` when nothing
+/// is left. A provider reply is checked like a pairing peer's before it is stored (SEC-10).
+pub fn bounded_text(value: Option<String>, max: usize) -> Option<String> {
+    let value = value?;
+    let mut text: String = value
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string();
+    clamp_chars(&mut text, max);
+    (!text.is_empty()).then_some(text)
+}
+
+/// Brings the windows of a live refresh within the bounds stored windows keep, as
+/// [`sanitize_imported_account`] does for a peer's: ids, labels and reset times cut to length
+/// with control characters taken out, and percentages that are not finite dropped. How many
+/// windows a refresh may store is the caller's check (it allows far more than an import's 32).
+pub fn sanitize_live_windows(windows: &mut [UsageWindow]) {
+    for window in windows {
+        for text in [&mut window.id, &mut window.label] {
+            if text.chars().any(char::is_control) {
+                text.retain(|character| !character.is_control());
+            }
+        }
+        if let Some(resets_at) = window.resets_at.as_mut() {
+            resets_at.retain(|character| !character.is_control());
+        }
+        sanitize_window(window);
+    }
+}
+
 /// Rejects UI state (handed over by the frontend for pairing) that is larger
 /// than any real dashboard layout.
 pub fn check_ui_state_size(value: &serde_json::Value) -> Result<(), String> {
@@ -119,6 +152,41 @@ pub fn sanitize_imported_account(account: &mut Account) {
 mod tests {
     use super::*;
     use crate::model::{now_rfc3339, Provider};
+
+    #[test]
+    fn live_provider_text_is_bounded_and_stripped_of_control_characters() {
+        assert_eq!(
+            bounded_text(Some(" Pro\u{0}\n plan\u{1b}[31m ".into()), 80).as_deref(),
+            Some("Pro plan[31m")
+        );
+        assert_eq!(bounded_text(Some("\n\t ".into()), 80), None);
+        assert_eq!(bounded_text(None, 80), None);
+        assert_eq!(
+            bounded_text(Some("x".repeat(1000)), MAX_IDENTITY_CHARS)
+                .unwrap()
+                .chars()
+                .count(),
+            MAX_IDENTITY_CHARS
+        );
+
+        let mut windows = vec![UsageWindow {
+            id: "weekly\r\n".repeat(100),
+            label: "Weekly\u{7}".repeat(100),
+            used_percent: Some(f64::NAN),
+            remaining_percent: Some(f64::INFINITY),
+            resets_at: Some("2026\n".repeat(100)),
+            window_seconds: Some(1),
+            kind: None,
+        }];
+        sanitize_live_windows(&mut windows);
+        let window = &windows[0];
+        assert!(!window.id.chars().any(char::is_control));
+        assert!(!window.label.chars().any(char::is_control));
+        assert_eq!(window.id.chars().count(), MAX_WINDOW_TEXT_CHARS);
+        assert!(window.resets_at.as_ref().unwrap().chars().count() <= MAX_TIMESTAMP_CHARS);
+        assert_eq!(window.used_percent, None);
+        assert_eq!(window.remaining_percent, None);
+    }
 
     #[test]
     fn clamp_chars_counts_characters_not_bytes() {

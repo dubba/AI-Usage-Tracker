@@ -14,7 +14,7 @@ use crate::{
 use parking_lot::RwLock;
 use reqwest::StatusCode;
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -448,37 +448,25 @@ fn parse_quota_value(value: &Value) -> Vec<UsageWindow> {
     windows
 }
 
+/// Groups in the order they first appear, and within a group the shortest window first. Each
+/// group's place is looked up in a map, not searched for, so a long reply sorts in O(n log n).
 fn sort_quota_windows(windows: &mut [UsageWindow]) {
-    let mut group_order = Vec::new();
-    for window in windows.iter() {
-        let group = window
-            .label
-            .split(" · ")
-            .next()
-            .unwrap_or(&window.label)
-            .to_string();
-        if !group_order.contains(&group) {
-            group_order.push(group);
-        }
+    fn group(window: &UsageWindow) -> &str {
+        window.label.split(" · ").next().unwrap_or(&window.label)
     }
-    windows.sort_by(|a, b| {
-        let group_a = a.label.split(" · ").next().unwrap_or(&a.label);
-        let group_b = b.label.split(" · ").next().unwrap_or(&b.label);
-        let idx_a = group_order
-            .iter()
-            .position(|g| g == group_a)
-            .unwrap_or(usize::MAX);
-        let idx_b = group_order
-            .iter()
-            .position(|g| g == group_b)
-            .unwrap_or(usize::MAX);
-        let group_cmp = idx_a.cmp(&idx_b);
-        if group_cmp != std::cmp::Ordering::Equal {
-            return group_cmp;
-        }
-        let sec_a = a.window_seconds.unwrap_or(u64::MAX);
-        let sec_b = b.window_seconds.unwrap_or(u64::MAX);
-        sec_a.cmp(&sec_b)
+    let mut group_order: HashMap<String, usize> = HashMap::new();
+    for window in windows.iter() {
+        let next = group_order.len();
+        group_order.entry(group(window).to_string()).or_insert(next);
+    }
+    windows.sort_by_key(|window| {
+        (
+            group_order
+                .get(group(window))
+                .copied()
+                .unwrap_or(usize::MAX),
+            window.window_seconds.unwrap_or(u64::MAX),
+        )
     });
 }
 
@@ -488,6 +476,11 @@ fn walk_quota(
     windows: &mut Vec<UsageWindow>,
     ids: &mut HashSet<String>,
 ) {
+    // One window past what a refresh may store is enough for the refresh to refuse the reply
+    // (`usage::save_success`); walking the rest would only build windows to throw away.
+    if windows.len() > crate::usage::MAX_REFRESH_USAGE_WINDOWS {
+        return;
+    }
     match value {
         Value::Object(object) => {
             let own_label = object
@@ -768,6 +761,45 @@ mod tests {
         let with_project = metadata(Some("my-project"), "2.25.0");
         assert_eq!(with_project["duetProject"], "my-project");
         assert_eq!(with_project["ideVersion"], "2.25.0");
+    }
+
+    #[test]
+    fn a_reply_with_too_many_windows_stops_being_read_one_past_the_limit() {
+        let buckets: Vec<Value> = (0..3000)
+            .map(|index| {
+                serde_json::json!({
+                    "displayName": format!("Model {index}"),
+                    "remainingFraction": 0.5,
+                })
+            })
+            .collect();
+        let windows = parse_quota_value(&serde_json::json!({ "buckets": buckets }));
+        assert_eq!(windows.len(), crate::usage::MAX_REFRESH_USAGE_WINDOWS + 1);
+    }
+
+    #[test]
+    fn windows_sort_by_first_appearance_of_their_group_then_shortest_first() {
+        let window = |label: &str, seconds: u64| UsageWindow {
+            id: label.into(),
+            label: label.into(),
+            used_percent: Some(1.0),
+            remaining_percent: Some(99.0),
+            resets_at: None,
+            window_seconds: Some(seconds),
+            kind: None,
+        };
+        let mut windows = vec![
+            window("B · Weekly", 604_800),
+            window("A · Daily", 86_400),
+            window("B · Hourly", 3_600),
+            window("A · Hourly", 3_600),
+        ];
+        sort_quota_windows(&mut windows);
+        let labels: Vec<&str> = windows.iter().map(|w| w.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["B · Hourly", "B · Weekly", "A · Hourly", "A · Daily"]
+        );
     }
 
     #[test]
