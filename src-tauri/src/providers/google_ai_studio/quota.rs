@@ -74,11 +74,12 @@ pub(super) fn normalize_quota_windows(
     now: DateTime<Utc>,
 ) -> Vec<UsageWindow> {
     let mut buckets: BTreeMap<(String, String, String), QuotaBucket> = BTreeMap::new();
+    let mut matcher = ModelMatcher::new(selected_models);
     for item in series {
         let Some(base) = metric_base(&item.metric_type) else {
             continue;
         };
-        let Some(selected) = match_selected_model(&item.model, selected_models) else {
+        let Some(selected) = matcher.find(&item.model) else {
             continue;
         };
         let key = (
@@ -227,15 +228,50 @@ pub(super) fn supported_metric_type(metric_type: &str) -> bool {
     KNOWN_QUOTA_FAMILIES.contains(&base)
 }
 
+#[cfg(test)]
 pub(super) fn match_selected_model<'a>(
     candidate: &str,
     selected: &'a [TrackableModel],
 ) -> Option<&'a TrackableModel> {
-    let candidate = canonical_model(candidate);
-    selected.iter().find(|model| {
-        let selected = canonical_model(&model.name);
-        candidate == selected || candidate.ends_with(&selected) || selected.ends_with(&candidate)
-    })
+    ModelMatcher::new(selected).find(candidate)
+}
+
+/// Matches the model a quota series names to a selected model. The selected names are made
+/// canonical once, and each series' model name once per distinct name: a refresh can carry
+/// thousands of series over a handful of models.
+pub(super) struct ModelMatcher<'a> {
+    selected: Vec<(String, &'a TrackableModel)>,
+    pub(super) found: HashMap<String, Option<&'a TrackableModel>>,
+}
+
+impl<'a> ModelMatcher<'a> {
+    pub(super) fn new(selected: &'a [TrackableModel]) -> Self {
+        Self {
+            selected: selected
+                .iter()
+                .map(|model| (canonical_model(&model.name), model))
+                .collect(),
+            found: HashMap::new(),
+        }
+    }
+
+    pub(super) fn find(&mut self, candidate: &str) -> Option<&'a TrackableModel> {
+        if let Some(found) = self.found.get(candidate) {
+            return *found;
+        }
+        let canonical = canonical_model(candidate);
+        let found = self
+            .selected
+            .iter()
+            .find(|(selected, _)| {
+                canonical == *selected
+                    || canonical.ends_with(selected.as_str())
+                    || selected.ends_with(canonical.as_str())
+            })
+            .map(|(_, model)| *model);
+        self.found.insert(candidate.to_string(), found);
+        found
+    }
 }
 
 pub(super) fn canonical_model(value: &str) -> String {

@@ -158,3 +158,98 @@ fn google_status_error_mapping() {
     ));
     assert!(google_status_error(StatusCode::OK, None, "Monitoring").is_none());
 }
+
+fn series_named(metric_type: &str) -> QuotaSeries {
+    QuotaSeries {
+        metric_type: metric_type.into(),
+        model: String::new(),
+        limit_name: String::new(),
+        points: Vec::new(),
+    }
+}
+
+/// The answers come back out of order (a later type answers first), but the series are joined
+/// in the order of the types, and no more than four queries run at once.
+#[tokio::test]
+async fn metric_types_are_queried_four_at_a_time_and_joined_in_order() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let types: Vec<String> = (0..10).map(|index| format!("type-{index}")).collect();
+    let running = AtomicUsize::new(0);
+    let most = AtomicUsize::new(0);
+    let series = query_metric_types(&types, |metric_type| {
+        let (running, most) = (&running, &most);
+        async move {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(now, Ordering::SeqCst);
+            let index: u64 = metric_type.trim_start_matches("type-").parse().unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(40 - index * 3)).await;
+            running.fetch_sub(1, Ordering::SeqCst);
+            Ok(vec![series_named(&metric_type)])
+        }
+    })
+    .await
+    .unwrap();
+    let order: Vec<&str> = series
+        .iter()
+        .map(|item| item.metric_type.as_str())
+        .collect();
+    assert_eq!(order, types.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(most.load(Ordering::SeqCst), METRIC_QUERY_CONCURRENCY);
+}
+
+#[tokio::test]
+async fn a_failed_metric_query_fails_the_refresh_and_starts_no_more() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let types: Vec<String> = (0..20).map(|index| format!("type-{index}")).collect();
+    let started = AtomicUsize::new(0);
+    let result = query_metric_types(&types, |metric_type| {
+        let started = &started;
+        async move {
+            started.fetch_add(1, Ordering::SeqCst);
+            if metric_type == "type-0" {
+                return Err(ProviderError::Transient("quota listing failed".into()));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            Ok(Vec::new())
+        }
+    })
+    .await;
+    assert!(result.is_err());
+    assert!(started.load(Ordering::SeqCst) <= METRIC_QUERY_CONCURRENCY);
+}
+
+#[test]
+fn a_projects_metric_types_are_reused_until_forgotten() {
+    let project = "metric-types-cache-test";
+    forget_metric_types(project);
+    assert_eq!(cached_metric_types(project), None);
+    remember_metric_types(project, &["a".to_string()]);
+    assert_eq!(cached_metric_types(project), Some(vec!["a".to_string()]));
+    forget_metric_types(project);
+    assert_eq!(cached_metric_types(project), None);
+}
+
+#[test]
+fn the_model_matcher_matches_like_before_and_remembers_each_name() {
+    let models = vec![
+        TrackableModel {
+            name: "models/gemini-3.1-flash-lite".into(),
+            label: "Gemini 3.1 Flash Lite".into(),
+        },
+        TrackableModel {
+            name: "models/gemini-3-pro".into(),
+            label: "Gemini 3 Pro".into(),
+        },
+    ];
+    let mut matcher = ModelMatcher::new(&models);
+    for _ in 0..2 {
+        assert_eq!(
+            matcher
+                .find("publishers/google/models/Gemini-3-Pro")
+                .map(|m| m.name.as_str()),
+            Some("models/gemini-3-pro")
+        );
+        assert!(matcher.find("other-model").is_none());
+    }
+    assert_eq!(matcher.found.len(), 2);
+}

@@ -384,41 +384,107 @@ async fn list_models(app: &AppState, api_key: &str) -> Result<Vec<TrackableModel
     Ok(models)
 }
 
+/// Quota metric types queried at once. Each is its own listing; a few dozen are usual.
+const METRIC_QUERY_CONCURRENCY: usize = 4;
+/// How long a project's list of quota metric types is reused before it is listed again. The
+/// list changes only when Google adds a quota family.
+const METRIC_TYPES_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// When a project's metric types were listed, and what they were.
+type ListedMetricTypes = (std::time::Instant, Vec<String>);
+
+/// The supported quota metric types of each project, as last listed.
+static METRIC_TYPES_CACHE: std::sync::LazyLock<
+    parking_lot::Mutex<HashMap<String, ListedMetricTypes>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn cached_metric_types(project_id: &str) -> Option<Vec<String>> {
+    let mut cache = METRIC_TYPES_CACHE.lock();
+    cache.retain(|_, (listed, _)| listed.elapsed() < METRIC_TYPES_CACHE_TTL);
+    cache.get(project_id).map(|(_, types)| types.clone())
+}
+
+fn remember_metric_types(project_id: &str, types: &[String]) {
+    METRIC_TYPES_CACHE.lock().insert(
+        project_id.to_string(),
+        (std::time::Instant::now(), types.to_vec()),
+    );
+}
+
+fn forget_metric_types(project_id: &str) {
+    METRIC_TYPES_CACHE.lock().remove(project_id);
+}
+
 async fn fetch_cloud_usage(
     app: &AppState,
     project_id: &str,
     access_token: &str,
     selected_models: &[TrackableModel],
 ) -> Result<Vec<UsageWindow>, ProviderError> {
-    let descriptors = list_metric_descriptors(app, project_id, access_token).await?;
-    // Each type is one more listing, so the same type is queried once.
+    let metric_types = match cached_metric_types(project_id) {
+        Some(types) => types,
+        None => {
+            let types = supported_metric_types(
+                list_metric_descriptors(app, project_id, access_token).await?,
+            )?;
+            remember_metric_types(project_id, &types);
+            types
+        }
+    };
+    if metric_types.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let end = Utc::now();
+    let start = end - Duration::hours(26);
+    let queried = query_metric_types(&metric_types, |metric_type| async move {
+        // Each type is another request: none is started once the refresh is out of time.
+        crate::usage::check_refresh_deadline("Google Cloud Monitoring")?;
+        query_time_series(app, project_id, access_token, &metric_type, start, end).await
+    })
+    .await;
+    // A failed query may mean the list is out of date (a type that no longer exists): list it
+    // again next time.
+    let series = queried.inspect_err(|_| forget_metric_types(project_id))?;
+    Ok(normalize_quota_windows(series, selected_models, end))
+}
+
+/// The quota metric types worth querying among `descriptors`, each once (each is one more listing).
+fn supported_metric_types(
+    descriptors: Vec<MetricDescriptor>,
+) -> Result<Vec<String>, ProviderError> {
     let metric_types = descriptors
         .into_iter()
         .map(|descriptor| descriptor.metric_type)
         .filter(|metric_type| supported_metric_type(metric_type))
         .collect::<std::collections::BTreeSet<_>>();
-    if metric_types.is_empty() {
-        return Ok(Vec::new());
-    }
     if metric_types.len() > paging::MAX_METRIC_TYPES {
         return Err(ProviderError::Transient(
             "Google Cloud Monitoring returned more quota metrics than expected. Cached usage is being kept."
                 .into(),
         ));
     }
+    Ok(metric_types.into_iter().collect())
+}
 
-    let end = Utc::now();
-    let start = end - Duration::hours(26);
-    let mut series = Vec::new();
-    for metric_type in metric_types {
-        // Each type is another request: none is started once the refresh is out of time.
-        crate::usage::check_refresh_deadline("Google Cloud Monitoring")?;
-        series.extend(
-            query_time_series(app, project_id, access_token, &metric_type, start, end).await?,
-        );
-    }
-
-    Ok(normalize_quota_windows(series, selected_models, end))
+/// Runs `query` for each metric type, [`METRIC_QUERY_CONCURRENCY`] at a time, and joins the
+/// series in the order of `metric_types` whatever order the answers come in, so the result does
+/// not depend on timing. The first failure ends it; queries not yet started are not started.
+async fn query_metric_types<Query, QueryFuture>(
+    metric_types: &[String],
+    query: Query,
+) -> Result<Vec<QuotaSeries>, ProviderError>
+where
+    Query: Fn(String) -> QueryFuture,
+    QueryFuture: std::future::Future<Output = Result<Vec<QuotaSeries>, ProviderError>>,
+{
+    use futures_util::{stream, StreamExt, TryStreamExt};
+    let per_type: Vec<Vec<QuotaSeries>> = stream::iter(metric_types.iter().cloned())
+        .map(query)
+        .buffered(METRIC_QUERY_CONCURRENCY)
+        .try_collect()
+        .await?;
+    Ok(per_type.into_iter().flatten().collect())
 }
 
 async fn list_metric_descriptors(
