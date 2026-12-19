@@ -729,14 +729,15 @@ fn the_secret_cache_outlasts_the_refresh_interval_and_slides_with_use() {
     let id = "secret-cache-sliding";
     forget_secret(id);
     remember_secret(id, sample_openai_secret("token"));
-    // Used just before it would expire: the use keeps it for another TTL.
-    let almost = secret_cache_ttl() - Duration::from_secs(5);
+    // The times below hold for any of those TTLs.
+    // Used just before the shortest TTL would expire: the use keeps it for another TTL.
+    let almost = ttl_for(5) - Duration::from_secs(5);
     SECRET_CACHE.lock().get_mut(id).unwrap().cached_at = Instant::now() - almost;
     assert!(cached_secret(id).is_some());
     assert!(SECRET_CACHE.lock()[id].cached_at.elapsed() < Duration::from_secs(5));
-    // Unused for longer than the TTL, a clean secret is dropped.
+    // Unused for longer than the longest TTL, a clean secret is dropped.
     SECRET_CACHE.lock().get_mut(id).unwrap().cached_at =
-        Instant::now() - secret_cache_ttl() - Duration::from_secs(3600);
+        Instant::now() - ttl_for(60) - Duration::from_secs(1);
     assert!(cached_secret(id).is_none());
 }
 

@@ -136,8 +136,8 @@ fn an_account_is_due_once_it_is_a_whole_interval_old() {
 fn an_account_never_fetched_or_with_an_unreadable_time_is_due_at_once() {
     let never = scheduled_account(|account| account["lastUsage"] = Value::Null);
     let unreadable = scheduled_account(|account| account["lastUsage"]["fetchedAt"] = "nope".into());
-    assert!(any_due(&[never.clone()], now()));
-    assert!(any_due(&[unreadable.clone()], now()));
+    assert!(any_due(std::slice::from_ref(&never), now()));
+    assert!(any_due(std::slice::from_ref(&unreadable), now()));
     assert_eq!(refresh_due_at(&never, minutes(15), None), None);
     // A failed try counts as the last refresh: it is due one interval after that.
     let failed = Some(now());

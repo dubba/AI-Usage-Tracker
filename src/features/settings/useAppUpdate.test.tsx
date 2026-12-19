@@ -26,6 +26,7 @@ import { mount, settle, type Mounted } from "../../test-utils/react";
 import { FALLBACK_APP_VERSION } from "../../shared/lib/constants";
 import type { AppUpdateStatus } from "../../types";
 import { useAppUpdate } from "./useAppUpdate";
+import { RESUME_COALESCE_MS } from "../../shared/hooks/useOnAppResume";
 
 const MIN_CHECK_MS = 500;
 const CHECK_INTERVAL_MS = 8 * 60 * 60 * 1000;
@@ -451,6 +452,8 @@ describe("useAppUpdate", () => {
 
     it("looks again when the window regains focus or becomes visible", async () => {
       await mountSettled();
+      // A focus right after another resume counts as the same one (`useOnAppResume`).
+      await advance(RESUME_COALESCE_MS);
       api.getPendingUpdateNotice.mockClear();
 
       api.getPendingUpdateNotice.mockResolvedValue("2.0.0");
@@ -461,7 +464,7 @@ describe("useAppUpdate", () => {
       expect(api.getPendingUpdateNotice).toHaveBeenCalledTimes(1);
       expect(latest.pendingUpdateVersion).toBe("2.0.0");
       expect(latest.updateNotesOpen).toBe(true);
-      await advance(MIN_CHECK_MS);
+      await advance(Math.max(MIN_CHECK_MS, RESUME_COALESCE_MS));
 
       api.getPendingUpdateNotice.mockClear();
       await act(async () => {

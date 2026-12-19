@@ -17,6 +17,7 @@ import { getActivityPeriod, refreshActivityPeriod, setActivityPeriod } from "./a
 import { ActivityView } from "./ActivityView";
 import { hintStorageKeys, storageGet, storageSet } from "../../shared/lib/storage";
 import { MAX_HINT_SESSIONS } from "../../shared/hooks/useSessionHint";
+import { RESUME_COALESCE_MS } from "../../shared/hooks/useOnAppResume";
 
 const api = vi.hoisted(() => ({ getWeeklyActivity: vi.fn() }));
 vi.mock("../../shared/lib/api", () => ({ bridgeApi: api }));
@@ -418,9 +419,13 @@ describe("ActivityView", () => {
     act(() => void window.dispatchEvent(new Event("focus")));
     await settle();
     expect(callsFor(7)).toBe(2);
+    // A second return to the app, not the visibility event of the same one (`useOnAppResume`).
+    const later = Date.now() + RESUME_COALESCE_MS;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
     await settle();
+    clock.mockRestore();
     expect(callsFor(7)).toBe(3);
   });
 
