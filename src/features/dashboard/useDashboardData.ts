@@ -12,6 +12,7 @@ import { onDashboardResync } from "../../shared/lib/events";
 import { publishSnapshot } from "./snapshot-store";
 import { clearPendingAllOrder } from "../layout/dashboard-page-state";
 import { useTauriEvent } from "../../shared/hooks/useTauriEvent";
+import { useVisibleInterval } from "../../shared/hooks/useVisibleInterval";
 import type { DashboardSnapshot } from "../../types";
 
 const DASHBOARD_SYNC_INTERVAL_MS = 30 * 1000;
@@ -77,11 +78,10 @@ export function useDashboardData({
 
   useEffect(() => {
     void load();
-    const syncInterval = window.setInterval(() => void load(), DASHBOARD_SYNC_INTERVAL_MS);
-    return () => {
-      window.clearInterval(syncInterval);
-    };
   }, [load]);
+  // Polls only while the window is visible; on return the visibility handler below reloads and
+  // refreshes whatever is due.
+  useVisibleInterval(() => void load(), DASHBOARD_SYNC_INTERVAL_MS);
 
   // When the backend's automatic refresh loop finishes an account refresh wave, reload the snapshot.
   useTauriEvent("dashboard-refresh-finished", () => void load());

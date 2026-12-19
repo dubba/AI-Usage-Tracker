@@ -8,6 +8,7 @@ import { logIgnored } from "../../shared/lib/log";
 import type { AppUpdateProgress, AppUpdateStatus, UpdateBusy } from "../../types";
 import { useOnAppResume } from "../../shared/hooks/useOnAppResume";
 import { useTauriEvent } from "../../shared/hooks/useTauriEvent";
+import { useVisibleInterval } from "../../shared/hooks/useVisibleInterval";
 
 const UPDATE_CHECK_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8 hours
 
@@ -142,11 +143,11 @@ export function useAppUpdate({ automaticUpdatesEnabled }: { automaticUpdatesEnab
     void checkForUpdate(false);
   }, [checkForUpdate]);
 
-  useEffect(() => {
-    if (!automaticUpdatesEnabled) return;
-    const updateInterval = window.setInterval(() => void checkForUpdate(false), UPDATE_CHECK_INTERVAL_MS);
-    return () => window.clearInterval(updateInterval);
-  }, [automaticUpdatesEnabled, checkForUpdate]);
+  // Not while the window is hidden; coming back after the interval has passed checks at once.
+  useVisibleInterval(() => void checkForUpdate(false), UPDATE_CHECK_INTERVAL_MS, {
+    enabled: automaticUpdatesEnabled,
+    catchUp: true,
+  });
 
   useTauriEvent<AppUpdateProgress>("app-update-progress", (payload) => {
     if (!payload?.phase || !installInFlightRef.current) return;
