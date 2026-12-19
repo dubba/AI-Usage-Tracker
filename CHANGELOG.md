@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (17 changes)
+## Unreleased (20 changes)
 
 ### Security (4)
 
@@ -9,12 +9,14 @@
 - The app's window no longer has permission to change Launch at Startup, send notifications or save the window layout by itself; the app does those from its own code, as it already did.
 - **Copy Diagnostics** now also removes keys and tokens that sit inside web addresses, more kinds of sign-in values in addresses, and Windows user names written in lowercase.
 
-### Improved (2)
+### Improved (4)
 
 - **Copy Diagnostics** now shows how long the app took to start and how long each refresh took, per provider, which helps when reporting a slow app. The Claude limit-resets line now appears only when it changes instead of after every refresh, so the log keeps more history.
 - The app now checks for updates once when it starts instead of two or three times, and with beta updates on, or on phones, each check downloads GitHub's release list once instead of up to three times.
+- The app uses much less processor time while it is open. Countdowns and "Updated … ago" labels now change only when their text does instead of being redrawn every second, a refresh that brings no new numbers no longer redraws the account cards, and the window does no work at all while it is minimized or hidden (background refreshes carry on).
+- The app opens faster, most of all with many accounts: the Usage page is built, and its history read, only when you first open it, and Settings only when you first open it.
 
-### Fixed (11)
+### Fixed (12)
 
 - Editing a group no longer loses your unsaved changes every 30 seconds when the dashboard refreshes.
 - Settings > Updates no longer shows a green "Up to date" when the update check failed or has not run yet. It now says "Couldn't check for updates" or "Not checked yet", and a failed check no longer hides an update found earlier.
@@ -27,6 +29,7 @@
 - Changing two settings quickly no longer shows one of them going back to its old value or stops showing that it is still saving, and pressing Launch at Startup twice quickly no longer sends the same change twice.
 - If choosing a Google Cloud project for Google AI Studio usage fails, the project list comes back so you can choose again. Before, every later attempt said another sign-in was in progress until the app restarted.
 - On an iPad or a touchscreen computer with a keyboard, the focus outline now shows once you press Tab or an arrow key, so you can see where you are. Phones still show none.
+- With a mouse or trackpad on an iPad or a touchscreen computer, holding a button down no longer shows its tooltip and swallows the click as if it were a long press on the screen.
 
 ## v0.7.8 - 2026-12-17 (6 changes)
 

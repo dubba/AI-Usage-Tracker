@@ -11,7 +11,7 @@ its assertions would plausibly fail if the guard were removed.
 
 | Suite | Command | Scope |
 | --- | --- | --- |
-| Frontend unit tests | `npm test` (`vitest run`) | 127 `*.test.ts(x)` files under `src/` |
+| Frontend unit tests | `npm test` (`vitest run`) | 135 `*.test.ts(x)` files under `src/` |
 | Rust tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace` (the app crate and `crates/usage-core`) | 777 `#[test]`/`#[tokio::test]` in 82 files, some platform-only (all lib unit tests; no `src-tauri/tests/` integration dir, no doc tests) |
 | Release-script tests | `npm run test:resolve-version`, `test:release-notes`, `test:sidestore-source`, `test:updater-manifest`, `test:macos-uninstall`, `test:workflows`, `test:tauri-dev`, `test:bench` | 8 `node --test` suites in `scripts/` |
 | Renderer benchmark (manual) | `npm run bench` (`scripts/bench/README.md`) | startup, idle and reload cost in headless Chrome with a fake IPC bridge; `--check` fails when DOM nodes, IPC calls or bundle bytes grow past `scripts/bench/baseline.json` |
