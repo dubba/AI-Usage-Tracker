@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeSyncStatus, splitSyncLabel } from "./sync-status";
+import { computeSyncStatus, nextSyncStatusChange, splitSyncLabel } from "./sync-status";
 import type { Account, UsageSnapshot } from "../../types";
 import { makeAccount } from "../../test-utils/accounts";
 
@@ -85,5 +85,23 @@ describe("splitSyncLabel", () => {
   it("leaves labels without an elapsed time whole", () => {
     expect(splitSyncLabel("Not synced yet")).toEqual({ title: "Not synced yet", elapsed: null });
     expect(splitSyncLabel("All accounts last updated:")).toEqual({ title: "All accounts last updated:", elapsed: null });
+  });
+});
+
+describe("nextSyncStatusChange", () => {
+  it("wakes when the elapsed time moves on or an account turns out of date, never in between", () => {
+    const accounts = [account("a", 3), account("b", 1), account("c", 2, { autoRefresh: false })];
+    let changes = 0;
+    for (let at = NOW; at < NOW + 3 * 60 * MIN; at = nextSyncStatusChange(accounts, at, 15)) {
+      const change = nextSyncStatusChange(accounts, at, 15);
+      expect(computeSyncStatus(accounts, change - 1, 15)).toEqual(computeSyncStatus(accounts, at, 15));
+      changes += 1;
+    }
+    // "3m ago" to "59m ago" each minute, then "1h ago" and "2h ago": about one wake-up per label.
+    expect(changes).toBeLessThan(62);
+  });
+
+  it("never changes without synced accounts", () => {
+    expect(nextSyncStatusChange([account("a", null)], NOW, 15)).toBe(Infinity);
   });
 });

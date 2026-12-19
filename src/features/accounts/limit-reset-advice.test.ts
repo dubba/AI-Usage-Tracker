@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LimitReset, ResetTarget, UsageWindow } from "../../types";
-import { limitResetAdvice } from "./limit-reset-advice";
+import { limitResetAdvice, nextLimitResetAdviceChange } from "./limit-reset-advice";
 
 const NOW = Date.parse("2026-11-17T10:00:00Z");
 const HOUR = 3_600_000;
@@ -98,5 +98,19 @@ describe("limitResetAdvice", () => {
 
   it("gives no advice for a limit from a newer version it cannot match", () => {
     expect(limitResetAdvice(grant(["five_hour", "other"]), [window("five_hour", 10), window("weekly", 10)], NOW)).toBeNull();
+  });
+});
+
+describe("nextLimitResetAdviceChange", () => {
+  it("wakes when a reset or the expiry comes into view and as either counts down", () => {
+    const windows = [window("five_hour", 40, { resetsAt: new Date(NOW + 30 * HOUR).toISOString() }), window("weekly", 100)];
+    const offer = grant(["five_hour"], new Date(NOW + 80 * HOUR).toISOString());
+    let wakes = 0;
+    for (let at = NOW; at < NOW + 31 * HOUR; at = nextLimitResetAdviceChange(offer, windows, at)) {
+      const change = nextLimitResetAdviceChange(offer, windows, at);
+      expect(limitResetAdvice(offer, windows, change - 1)).toBe(limitResetAdvice(offer, windows, at));
+      wakes += 1;
+    }
+    expect(wakes).toBeGreaterThan(0);
   });
 });

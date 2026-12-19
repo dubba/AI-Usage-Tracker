@@ -1,3 +1,4 @@
+import { nextCountdownChange, timeOf } from "./clock-boundaries";
 import { formatRemainingDuration } from "./format";
 import { GROK_BOT_WINDOW_ID } from "./usage-sources";
 import type { Account, AccountHealth, Provider, UsageWindow, WindowKind } from "../../types";
@@ -166,43 +167,50 @@ export function groupSecondMeterLabel(accounts: Account[]): string {
   if (long.length > 0 && long.every((window) => window === "monthly_by_plan")) return "30d";
   return "7d";
 }
-export function nextResetSummary(accounts: Account[], now: number = Date.now()): NextResetSummary {
-  const currentNow = Math.max(now, Date.now());
-  const candidates = accounts.flatMap((account) =>
-    (account.lastUsage?.windows ?? []).flatMap((window) => {
-      if (!window.resetsAt) return [];
-      const resetAt = new Date(window.resetsAt).getTime();
-      if (!Number.isFinite(resetAt) || resetAt <= currentNow) return [];
-      return [{
-        resetAt,
-        account: account.label,
-        provider: account.provider,
-        window,
-        limit: windowLimitName(window),
-        resetsAt: window.resetsAt,
-        windowSeconds: window.windowSeconds,
-      }];
-    }),
-  );
+type SoonestReset = { account: Account; window: UsageWindow; resetAt: number };
 
-  if (!candidates.length) {
+/** The window that resets first after `now` across `accounts`, or null. */
+function soonestReset(accounts: Account[], now: number): SoonestReset | null {
+  let best: SoonestReset | null = null;
+  for (const account of accounts) {
+    for (const window of account.lastUsage?.windows ?? []) {
+      const resetAt = timeOf(window.resetsAt);
+      if (!Number.isFinite(resetAt) || resetAt <= now) continue;
+      if (!best || resetAt < best.resetAt) best = { account, window, resetAt };
+    }
+  }
+  return best;
+}
+
+export function nextResetSummary(accounts: Account[], now: number): NextResetSummary {
+  const next = soonestReset(accounts, now);
+  if (!next) {
     return { account: null, limit: null, value: "—", resetsAt: null, provider: null, window: null };
   }
-
-  candidates.sort((left, right) => left.resetAt - right.resetAt);
-  const next = candidates[0];
-  let remainingMs = next.resetAt - currentNow;
-  if (next.windowSeconds && remainingMs >= next.windowSeconds * 1000) {
-    remainingMs = next.windowSeconds * 1000 - 1;
+  const { account, window, resetAt } = next;
+  let remainingMs = resetAt - now;
+  if (window.windowSeconds && remainingMs >= window.windowSeconds * 1000) {
+    remainingMs = window.windowSeconds * 1000 - 1;
   }
   return {
-    account: next.account,
-    limit: next.limit,
+    account: account.label,
+    limit: windowLimitName(window),
     value: formatRemainingDuration(remainingMs) ?? "—",
-    resetsAt: next.resetsAt,
-    provider: next.provider,
-    window: next.window,
+    resetsAt: window.resetsAt ?? null,
+    provider: account.provider,
+    window,
   };
+}
+
+/** When `nextResetSummary(accounts, …)` can next change: its countdown ticks, or that window resets. */
+export function nextResetSummaryChange(accounts: Account[], now: number): number {
+  const next = soonestReset(accounts, now);
+  return next ? nextCountdownChange(next.resetAt, now, next.window.windowSeconds) : Infinity;
+}
+
+/** The next time one of the accounts' windows resets, when anything that skips reset windows changes. */
+export function nextWindowExpiry(accounts: Account[], now: number): number {
+  return soonestReset(accounts, now)?.resetAt ?? Infinity;
 }
 export function usageTone(remaining: number | null): string {
   if (remaining == null) return "neutral";

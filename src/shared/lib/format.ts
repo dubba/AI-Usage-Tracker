@@ -1,5 +1,59 @@
 /** Locale-aware formatting helpers. `locale` defaults to the user's locale; tests pass one explicitly. */
 
+// Building an `Intl` formatter costs far more than using one, and the dashboard formats on every
+// clock change, so each locale and option set is built once. The cache is cleared when the system
+// language changes, since "no locale" then means a different one.
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+const pluralRules = new Map<string, Intl.PluralRules>();
+const clockStyles = new Map<string, ClockStyle>();
+
+type ClockStyle = { compactEnglish: boolean; is24Hour: boolean };
+
+if (typeof window !== "undefined") {
+  window.addEventListener("languagechange", clearFormatterCache);
+}
+
+/** Forgets every cached formatter. Runs when the system language changes; tests call it too. */
+export function clearFormatterCache(): void {
+  dateFormatters.clear();
+  pluralRules.clear();
+  clockStyles.clear();
+}
+
+function localeKey(locale: string | string[] | undefined): string {
+  return Array.isArray(locale) ? locale.join(",") : (locale ?? "");
+}
+
+/** A cached `Intl.DateTimeFormat`; the same as `date.toLocaleString(locale, options)`. */
+export function dateFormatter(
+  locale: string | string[] | undefined,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${localeKey(locale)}|${JSON.stringify(options)}`;
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    dateFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+function clockStyle(locale: string | undefined): ClockStyle {
+  const key = localeKey(locale);
+  let style = clockStyles.get(key);
+  if (!style) {
+    const resolved = dateFormatter(locale, { hour: "numeric" }).resolvedOptions();
+    const hourCycle = resolved.hourCycle;
+    const twelveHour = hourCycle === "h12" || hourCycle === "h11";
+    style = {
+      compactEnglish: twelveHour && new Intl.Locale(resolved.locale).language === "en",
+      is24Hour: hourCycle === "h23" || hourCycle === "h24",
+    };
+    clockStyles.set(key, style);
+  }
+  return style;
+}
+
 /** Plural forms for `formatCount` when counting accounts. */
 export const ACCOUNT_FORMS = { one: "account", other: "accounts" };
 
@@ -9,12 +63,18 @@ export function formatCount(
   forms: { one: string; other: string },
   locale?: string,
 ): string {
-  const category = new Intl.PluralRules(locale).select(count);
+  const key = localeKey(locale);
+  let rules = pluralRules.get(key);
+  if (!rules) {
+    rules = new Intl.PluralRules(locale);
+    pluralRules.set(key, rules);
+  }
+  const category = rules.select(count);
   return `${count} ${category === "one" ? forms.one : forms.other}`;
 }
 
 export function formatMonthDay(date: Date, locale?: string): string {
-  return date.toLocaleString(locale, { month: "short", day: "numeric" });
+  return dateFormatter(locale, { month: "short", day: "numeric" }).format(date);
 }
 
 /**
@@ -23,16 +83,13 @@ export function formatMonthDay(date: Date, locale?: string): string {
  * standard time format, which also honors 24-hour locales ("14:34").
  */
 export function formatClockTime(date: Date, locale?: string): string {
-  const resolved = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions();
-  const hourCycle = resolved.hourCycle;
-  const isEnglish = new Intl.Locale(resolved.locale).language === "en";
-  if (isEnglish && (hourCycle === "h12" || hourCycle === "h11")) {
+  const style = clockStyle(locale);
+  if (style.compactEnglish) {
     const hour12 = date.getHours() % 12 || 12;
     const minutes = String(date.getMinutes()).padStart(2, "0");
     return `${hour12}:${minutes}${date.getHours() < 12 ? "a" : "p"}`;
   }
-  const is24Hour = hourCycle === "h23" || hourCycle === "h24";
-  return date.toLocaleTimeString(locale, { hour: is24Hour ? "2-digit" : "numeric", minute: "2-digit" });
+  return dateFormatter(locale, { hour: style.is24Hour ? "2-digit" : "numeric", minute: "2-digit" }).format(date);
 }
 
 /**
@@ -50,7 +107,7 @@ export function formatResetAtDay(
   if (Number.isNaN(date.getTime())) return null;
   const day = date.toDateString() === new Date(now).toDateString()
     ? "Today"
-    : `${date.toLocaleString(locale, { weekday: "short" })}, ${formatMonthDay(date, locale)}`;
+    : `${dateFormatter(locale, { weekday: "short" }).format(date)}, ${formatMonthDay(date, locale)}`;
   return `${day} @ ${formatClockTime(date, locale)}`;
 }
 
@@ -103,8 +160,7 @@ export function resetCountdown(
   if (!value) return null;
   const resetAt = new Date(value).getTime();
   if (!Number.isFinite(resetAt)) return null;
-  const currentNow = Math.max(now, Date.now());
-  let remainingMs = resetAt - currentNow;
+  let remainingMs = resetAt - now;
   if (windowSeconds && remainingMs >= windowSeconds * 1000) {
     remainingMs = windowSeconds * 1000 - 1;
   }
@@ -113,5 +169,5 @@ export function resetCountdown(
 
 export function formatAlertTime(timestamp: number): string {
   const date = new Date(timestamp);
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return dateFormatter([], { hour: "numeric", minute: "2-digit" }).format(date);
 }

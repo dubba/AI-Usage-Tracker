@@ -10,6 +10,8 @@ import {
   lowLimitEntries,
   lowLimitSummary,
   nextResetSummary,
+  nextResetSummaryChange,
+  nextWindowExpiry,
   windowLimitName,
   orderedWindows,
   usageTone,
@@ -114,6 +116,31 @@ describe("nextResetSummary", () => {
       }),
     ];
     expect(nextResetSummary(accounts, NOW).account).toBeNull();
+  });
+});
+
+describe("nextResetSummaryChange / nextWindowExpiry", () => {
+  const soon = NOW + 2 * HOUR + 20_000;
+  const later = NOW + 5 * HOUR;
+  const accounts = () => [
+    account({ id: "a", label: "Later", lastUsage: usage({ windows: [win({ resetsAt: new Date(later).toISOString() })] }) }),
+    account({ id: "b", label: "Sooner", lastUsage: usage({ windows: [win({ id: "weekly", resetsAt: new Date(soon).toISOString() })] }) }),
+  ];
+
+  it("wakes when the summary's countdown moves on and when its window resets", () => {
+    const list = accounts();
+    for (let at = NOW; at < later; at += 17 * 60_000 + 3_000) {
+      const change = nextResetSummaryChange(list, at);
+      expect(nextResetSummary(list, change - 1)).toEqual(nextResetSummary(list, at));
+      expect(nextResetSummary(list, change)).not.toEqual(nextResetSummary(list, at));
+    }
+    expect(nextResetSummaryChange(list, later)).toBe(Infinity);
+  });
+
+  it("gives the next reset of any window", () => {
+    expect(nextWindowExpiry(accounts(), NOW)).toBe(soon);
+    expect(nextWindowExpiry(accounts(), soon)).toBe(later);
+    expect(nextWindowExpiry(accounts(), later)).toBe(Infinity);
   });
 });
 

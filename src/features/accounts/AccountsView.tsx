@@ -18,7 +18,14 @@ import {
   UsersIcon,
 } from "../../shared/ui/icons";
 import { DASHBOARD_EMPTY_ACCOUNT_DESCRIPTION, EmptyAccountPanel } from "./EmptyAccountPanel";
-import { accountNeedsAttention, lowLimitEntries, lowLimitSummary, nextResetSummary } from "../../shared/lib/usage-logic";
+import {
+  accountNeedsAttention,
+  lowLimitEntries,
+  nextResetSummary,
+  nextResetSummaryChange,
+  nextWindowExpiry,
+  type LowLimitLevel,
+} from "../../shared/lib/usage-logic";
 import { groupFilterLabel, type SidebarGroup } from "../sidebar/sidebar-groups";
 import type {
   Account,
@@ -65,16 +72,25 @@ function formatLimitBadge(
   return [shortLimit, model].filter(Boolean).join(" ");
 }
 
+const SUMMARY_SEPARATOR = "\u0000";
+
+type LowLimitRow = { accountId: string; badge: string; account: string; level: LowLimitLevel };
+
 /** Time until the soonest reset. Updates itself with the shared clock, so the dashboard does not re-render for it. */
 function NextResetInline({ accounts }: { accounts: Account[] }) {
-  const account = useClock((now) => nextResetSummary(accounts, now).account);
   // Which limit resets, not only whose: "7D Grok", "5H Claude", the limit styled like a card's "5-HOUR". Antigravity
-  // and the Grok Bot limit add their model after it: "5H Gemini Antigravity", "7D Bot Grok".
-  const badge = useClock((now) => {
-    const next = nextResetSummary(accounts, now);
-    return formatLimitBadge(next.limit, next.provider, next.window);
-  });
-  const value = useClock((now) => nextResetSummary(accounts, now).value);
+  // and the Grok Bot limit add their model after it: "5H Gemini Antigravity", "7D Bot Grok". Worked out once per change
+  // and passed as one string, since all three parts come from the same summary.
+  const summary = useClock(
+    (now) => {
+      const next = nextResetSummary(accounts, now);
+      return next.account == null
+        ? ""
+        : [next.account, formatLimitBadge(next.limit, next.provider, next.window), next.value].join(SUMMARY_SEPARATOR);
+    },
+    (now) => nextResetSummaryChange(accounts, now),
+  );
+  const [account, badge, value] = summary ? summary.split(SUMMARY_SEPARATOR) : [null, "", ""];
   if (!account) {
     return (
       <div className="next-reset-inline">
@@ -132,24 +148,31 @@ export function AccountsView(props: {
   }, [props.selectedGroup.id]);
 
   const needsAttention = useMemo(() => props.accounts.filter(accountNeedsAttention).length, [props.accounts]);
-  const lowLimitCount = useClock((now) => (needsAttention > 0 ? 0 : lowLimitSummary(props.accounts, now).count));
-  const lowLimitLevel = useClock((now) => (needsAttention > 0 ? null : lowLimitSummary(props.accounts, now).level));
-  const lowLimitKey = useClock((now) => {
-    if (needsAttention > 0) return "";
-    const entries = lowLimitEntries(props.accounts, now);
-    if (entries.length === 0) return "";
-    return JSON.stringify(
-      entries.map((entry) => ({
-        accountId: entry.accountId,
-        badge: formatLimitBadge(entry.limit, entry.provider, entry.window),
-        account: entry.account,
-      })),
-    );
-  });
+  // A low limit stops counting once its window resets, so this changes only at those moments.
+  const lowLimitKey = useClock(
+    (now) => {
+      if (needsAttention > 0) return "";
+      const entries = lowLimitEntries(props.accounts, now);
+      if (entries.length === 0) return "";
+      return JSON.stringify(
+        entries.map((entry) => ({
+          accountId: entry.accountId,
+          badge: formatLimitBadge(entry.limit, entry.provider, entry.window),
+          account: entry.account,
+          level: entry.level,
+        })),
+      );
+    },
+    (now) => nextWindowExpiry(props.accounts, now),
+  );
   const lowLimits = useMemo(
-    () => (lowLimitKey ? (JSON.parse(lowLimitKey) as Array<{ accountId: string; badge: string; account: string }>) : []),
+    () => (lowLimitKey ? (JSON.parse(lowLimitKey) as LowLimitRow[]) : []),
     [lowLimitKey],
   );
+  const lowLimitCount = lowLimits.length;
+  const lowLimitLevel: LowLimitLevel | null = lowLimitCount === 0
+    ? null
+    : lowLimits.some((row) => row.level === "critical") ? "critical" : "warning";
 
   useEffect(() => {
     if (showAttentionOnly && needsAttention === 0) {

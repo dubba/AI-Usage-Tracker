@@ -20,6 +20,7 @@ import {
   usageTone,
   cardWindows,
   nextResetSummary,
+  nextResetSummaryChange,
   windowLength,
 } from "../../shared/lib/usage-logic";
 import { formatElapsed, formatUpdatedAt } from "../../shared/lib/format";
@@ -30,6 +31,7 @@ import type {
   UsageWindow,
 } from "../../types";
 import { useClock } from "../../shared/hooks/useClock";
+import { atTime, nextElapsedChange, soonest, timeOf } from "../../shared/lib/clock-boundaries";
 import { useUsageDisplayMode } from "../../shared/hooks/usePreferences";
 import { displayPercent, usageDisplaySuffix } from "../../shared/lib/usage-display";
 import { reorderKeyDelta } from "../reorder/reorder-utils";
@@ -142,23 +144,31 @@ export function AccountDashboardCard({
   const modelsOnly = account.googleSetup === "key_only";
   const waitingForMetrics = account.googleSetup === "waiting";
   const googleUnavailableLabel = modelsOnly ? "Key only" : waitingForMetrics ? "Setup in progress" : "Unavailable";
-  const updatedAtLabel = useClock((now) => formatUpdatedAt(account.lastUsage?.fetchedAt, now) ?? "Not updated yet");
+  const fetchedAt = timeOf(account.lastUsage?.fetchedAt);
+  const nextFetchedAgoChange = (now: number) => nextElapsedChange(fetchedAt, now);
+  const updatedAtLabel = useClock(
+    (now) => formatUpdatedAt(account.lastUsage?.fetchedAt, now) ?? "Not updated yet",
+    nextFetchedAgoChange,
+  );
   // The desktop Refresh button carries the time itself: "⟳ 8m ago".
-  const updatedAgo = useClock((now) => {
-    const fetchedAt = account.lastUsage?.fetchedAt ? new Date(account.lastUsage.fetchedAt).getTime() : Number.NaN;
-    return Number.isFinite(fetchedAt) ? formatElapsed(now - fetchedAt) : "Not updated yet";
-  });
+  const updatedAgo = useClock(
+    (now) => (Number.isFinite(fetchedAt) ? formatElapsed(now - fetchedAt) : "Not updated yet"),
+    nextFetchedAgoChange,
+  );
   const updatedAgoId = useId();
   // Ids of the windows whose reset time has passed; their old percentages are no longer current.
-  const expiredWindowIds = useClock((now) => {
-    const currentNow = Math.max(now, Date.now());
-    return windows.filter((window) => isWindowExpired(window.resetsAt, currentNow)).map((window) => window.id).join("\n");
-  });
+  const expiredWindowIds = useClock(
+    (now) => windows.filter((window) => isWindowExpired(window.resetsAt, now)).map((window) => window.id).join("\n"),
+    (now) => soonest(windows.map((window) => atTime(timeOf(window.resetsAt), now))),
+  );
   const expiredWindows = new Set(expiredWindowIds ? expiredWindowIds.split("\n") : []);
-  const soonestReset = useClock((now) => {
-    const next = nextResetSummary([account], now);
-    return next.account ? next.value : null;
-  });
+  const soonestReset = useClock(
+    (now) => {
+      const next = nextResetSummary([account], now);
+      return next.account ? next.value : null;
+    },
+    (now) => nextResetSummaryChange([account], now),
+  );
   const creditLabel = account.provider !== "openai"
     ? null
     : account.lastUsage?.unlimitedCredits

@@ -1,4 +1,5 @@
 import { useClock } from "../../shared/hooks/useClock";
+import { atTime, nextCountdownChange, nextLocalMidnight, timeOf } from "../../shared/lib/clock-boundaries";
 import { useUsageDisplayMode } from "../../shared/hooks/usePreferences";
 import { displayPercent, usageDisplaySuffix } from "../../shared/lib/usage-display";
 import { formatMonthDay, formatResetAtDay, resetCountdown } from "../../shared/lib/format";
@@ -75,9 +76,13 @@ function WindowMetric({
   stale = false,
 }: WindowMetricProps) {
   const remaining = window.remainingPercent;
-  const countdown = useClock((now) => resetCountdown(window.resetsAt, now, window.windowSeconds));
-  const expired = useClock((now) => isWindowExpired(window.resetsAt, Math.max(now, Date.now())));
-  const when = useClock((now) => formatResetAtDay(window.resetsAt, now));
+  const resetAt = timeOf(window.resetsAt);
+  const countdown = useClock(
+    (now) => resetCountdown(window.resetsAt, now, window.windowSeconds),
+    (now) => nextCountdownChange(resetAt, now, window.windowSeconds),
+  );
+  const expired = useClock((now) => isWindowExpired(window.resetsAt, now), (now) => atTime(resetAt, now));
+  const when = useClock((now) => formatResetAtDay(window.resetsAt, now), nextLocalMidnight);
   const resetDay = expired && window.resetsAt ? formatMonthDay(new Date(window.resetsAt)) : null;
   const [displayMode] = useUsageDisplayMode();
   const shown = remaining == null ? null : displayPercent(remaining, displayMode);

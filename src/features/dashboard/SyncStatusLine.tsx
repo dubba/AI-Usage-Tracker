@@ -1,6 +1,6 @@
 import { isRefreshKey, type BusyKeys } from "../../shared/lib/busy";
 import { useClock } from "../../shared/hooks/useClock";
-import { computeSyncStatus, splitSyncLabel } from "./sync-status";
+import { computeSyncStatus, nextSyncStatusChange, splitSyncLabel, type SyncTone } from "./sync-status";
 import { RefreshIcon } from "../../shared/ui/icons";
 import type { Account } from "../../types";
 
@@ -21,8 +21,17 @@ export function SyncStatusLine({
   onRefreshAll?: () => void;
 }) {
   const syncing = [...busy].some(isRefreshKey);
-  const tone = useClock((now) => computeSyncStatus(accounts, now, refreshMinutes).tone);
-  const label = useClock((now) => computeSyncStatus(accounts, now, refreshMinutes).label);
+  // One reading for both parts; "tone" never contains the separator.
+  const status = useClock(
+    (now) => {
+      const { tone, label } = computeSyncStatus(accounts, now, refreshMinutes);
+      return `${tone}|${label}`;
+    },
+    (now) => nextSyncStatusChange(accounts, now, refreshMinutes),
+  );
+  const separator = status.indexOf("|");
+  const tone = status.slice(0, separator) as SyncTone;
+  const label = status.slice(separator + 1);
   const { title, elapsed } = splitSyncLabel(label);
   return (
     <div className={`sidebar-sync-status is-${syncing ? "syncing" : tone}`}>

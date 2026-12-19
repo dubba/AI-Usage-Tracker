@@ -5,7 +5,7 @@ import { formatMonthDay } from "../../shared/lib/format";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { HistoryResetIcon } from "../../shared/ui/icons";
 import type { LimitReset, UsageWindow } from "../../types";
-import { limitResetAdvice } from "./limit-reset-advice";
+import { limitResetAdvice, nextLimitResetAdviceChange } from "./limit-reset-advice";
 
 /** Ends the detail the backend writes for a reset that is paused or cooling down. */
 const NOT_USABLE_NOW = "Not usable right now.";
@@ -91,7 +91,10 @@ export function LimitResetsSection({
   const allReadOnly = rows.every((row) => row.grant.usable === false);
   const usableCount = rows.filter((row) => row.grant.usable !== false).length;
   // Follows the usage and the clock while the dialog is open, so a refresh then updates it.
-  const advice = useClock((now) => (pending ? limitResetAdvice(pending, windows, now) : null));
+  const advice = useClock(
+    (now) => (pending ? limitResetAdvice(pending, windows, now) : null),
+    (now) => (pending ? nextLimitResetAdviceChange(pending, windows, now) : Infinity),
+  );
 
   return (
     <section className="limit-resets-section" aria-label="Limit resets">

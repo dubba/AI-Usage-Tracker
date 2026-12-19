@@ -1,3 +1,4 @@
+import { atTime, nextElapsedChange, soonest, timeOf } from "../../shared/lib/clock-boundaries";
 import { formatElapsed } from "../../shared/lib/format";
 import { groupAlert } from "../../shared/lib/usage-logic";
 import type { Account } from "../../types";
@@ -46,6 +47,24 @@ export function computeSyncStatus(accounts: Account[], now: number, refreshMinut
   const alert = groupAlert(accounts);
   if (alert?.level === "sign-in") return { tone: "sign-in", label };
   return { tone: alert || stale > 0 ? "stale" : "fresh", label };
+}
+
+/**
+ * When `computeSyncStatus` can next change: its "4m ago" moves on, or an account crosses the age at
+ * which it counts as out of date.
+ */
+export function nextSyncStatusChange(accounts: Account[], now: number, refreshMinutes: number): number {
+  const staleAfterMs = Math.max(MIN_STALE_MINUTES, refreshMinutes * 2) * 60_000;
+  let oldest = Infinity;
+  const crossings: number[] = [];
+  for (const account of accounts) {
+    const time = timeOf(account.lastUsage?.fetchedAt);
+    if (!Number.isFinite(time)) continue;
+    oldest = Math.min(oldest, time);
+    if (account.autoRefresh) crossings.push(atTime(time + staleAfterMs, now));
+  }
+  if (!Number.isFinite(oldest)) return Infinity;
+  return Math.min(nextElapsedChange(oldest, now), soonest(crossings));
 }
 
 /**

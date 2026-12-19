@@ -10,6 +10,7 @@ import {
   groupAverage,
   groupSecondMeterLabel,
   isGrokOnlyGroup,
+  nextWindowExpiry,
   usageTone,
   type GroupAlert,
 } from "../../shared/lib/usage-logic";
@@ -105,13 +106,12 @@ export function SidebarGroupRow({
   const firstMeterLabel = grokOnly ? "7D Bot" : "5h";
   const secondMeterLabel = groupSecondMeterLabel(group.accounts);
   // Each meter shows the average of the row's accounts, leaving out windows whose reset time has passed.
-  const five = useClock((now) => {
-    const currentNow = Math.max(now, Date.now());
-    return grokOnly
-      ? grokBotAverage(group.accounts, currentNow)
-      : groupAverage(group.accounts, "five_hour", currentNow);
-  });
-  const weekly = useClock((now) => groupAverage(group.accounts, "weekly", Math.max(now, Date.now())));
+  const nextExpiry = (now: number) => nextWindowExpiry(group.accounts, now);
+  const five = useClock(
+    (now) => (grokOnly ? grokBotAverage(group.accounts, now) : groupAverage(group.accounts, "five_hour", now)),
+    nextExpiry,
+  );
+  const weekly = useClock((now) => groupAverage(group.accounts, "weekly", now), nextExpiry);
   const alert = groupAlert(group.accounts);
   const meterText = (value: number | null) =>
     value == null ? "—" : `${Math.round(displayPercent(value, displayMode))}%`;

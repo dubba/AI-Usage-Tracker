@@ -1,3 +1,4 @@
+import { atTime, nextCountdownChange, timeOf } from "../../shared/lib/clock-boundaries";
 import { formatRemainingDuration } from "../../shared/lib/format";
 import { GROK_BOT_WINDOW_ID } from "../../shared/lib/usage-sources";
 import type { LimitReset, ResetTarget, UsageWindow } from "../../types";
@@ -42,6 +43,20 @@ function untilLabel(value: string | null | undefined, now: number, within: numbe
   const left = new Date(value).getTime() - now;
   if (!Number.isFinite(left) || left <= 0 || left > within) return null;
   return formatRemainingDuration(left);
+}
+
+/** When `untilLabel(value, …, within)` can next change: it appears once `within` is left, then counts down. */
+function nextUntilLabelChange(value: string | null | undefined, now: number, within: number): number {
+  const at = timeOf(value);
+  if (!Number.isFinite(at)) return Infinity;
+  return at - now > within ? atTime(at - within, now) : nextCountdownChange(at, now);
+}
+
+/** When `limitResetAdvice(grant, windows, …)` can next change, from the times it can mention. */
+export function nextLimitResetAdviceChange(grant: LimitReset, windows: UsageWindow[], now: number): number {
+  let next = nextUntilLabelChange(grant.expiresAt, now, EXPIRES_SOON_MS);
+  for (const window of windows) next = Math.min(next, nextUntilLabelChange(window.resetsAt, now, RESETS_SOON_MS));
+  return next;
 }
 
 /**

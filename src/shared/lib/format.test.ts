@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clearFormatterCache,
+  dateFormatter,
   formatClockTime,
   formatCount,
   formatElapsed,
@@ -157,5 +159,16 @@ describe("formatElapsed", () => {
 
   it("treats a negative duration as just now", () => {
     expect(formatElapsed(-5_000)).toBe("just now");
+  });
+});
+
+describe("dateFormatter", () => {
+  it("builds each formatter once until the language changes", () => {
+    const first = dateFormatter("en-US", { weekday: "short" });
+    expect(dateFormatter("en-US", { weekday: "short" })).toBe(first);
+    expect(dateFormatter("de-DE", { weekday: "short" })).not.toBe(first);
+    expect(first.format(new Date(2026, 11, 18))).toBe(new Date(2026, 11, 18).toLocaleString("en-US", { weekday: "short" }));
+    clearFormatterCache();
+    expect(dateFormatter("en-US", { weekday: "short" })).not.toBe(first);
   });
 });

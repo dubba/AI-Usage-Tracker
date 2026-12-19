@@ -1,5 +1,5 @@
 import type { ActivityDay, OtherLimit } from "../../types";
-import { formatClockTime, formatMonthDay } from "../../shared/lib/format";
+import { dateFormatter, formatClockTime, formatMonthDay } from "../../shared/lib/format";
 import type { ActivityPeriod } from "./activity-period";
 
 /** The axis goes up to at least this many percent, even when every day in view is lower. */
@@ -38,7 +38,7 @@ export function barHeightPercent(value: number, top: number): number {
 }
 
 export function weekdayShort(date: Date, locale?: string): string {
-  return date.toLocaleDateString(locale, { weekday: "short" });
+  return dateFormatter(locale, { weekday: "short" }).format(date);
 }
 
 /** "Mon" for 7 days and "Oct 12" for 30, or "Today" for the last day. */
