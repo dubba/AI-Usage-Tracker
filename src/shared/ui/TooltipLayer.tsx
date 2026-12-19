@@ -45,7 +45,10 @@ function isMobileOrTouchViewport(): boolean {
 }
 
 function isTouchLike(event: Event): boolean {
-  if ("pointerType" in event && (event as PointerEvent).pointerType === "touch") return true;
+  // A pointer event says what it came from; only events without that fall back to guessing from
+  // the device, so a mouse or trackpad on an iPad or a touch laptop still counts as a mouse.
+  const pointerType = "pointerType" in event ? (event as PointerEvent).pointerType : "";
+  if (pointerType) return pointerType === "touch";
   if (event.type.startsWith("touch")) return true;
   if (typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
   if (typeof window !== "undefined" && window.matchMedia) {
@@ -328,6 +331,8 @@ export function TooltipLayer() {
     };
 
     const onPointerMove = (event: PointerEvent) => {
+      // Runs for every mouse move: nothing to do unless a long press is being timed.
+      if (!pendingTouchRef.current) return;
       if (isTouchLike(event)) {
         moveTouchHold(event, event.pointerId ?? null);
       }

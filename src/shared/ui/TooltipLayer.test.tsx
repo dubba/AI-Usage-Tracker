@@ -163,6 +163,7 @@ describe("TooltipLayer", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     app?.unmount();
     app = null;
   });
@@ -332,6 +333,30 @@ describe("TooltipLayer", () => {
       expect(button.getAttribute("data-tooltip-active")).toBeNull();
       expect(document.body.querySelector(".app-tooltip")).toBeNull();
     }
+  });
+
+  it("treats a mouse on an iPad as a mouse: pressing it starts no long-press tooltip", () => {
+    vi.useFakeTimers();
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)");
+    app = mount(<TestHarness />);
+    const btn = document.querySelector<HTMLButtonElement>(".generic-btn")!;
+    const pointer = (type: string, pointerType: string) => {
+      const event = new MouseEvent(type, { bubbles: true });
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      return event;
+    };
+    act(() => {
+      btn.dispatchEvent(pointer("pointerdown", "mouse"));
+      vi.advanceTimersByTime(600);
+    });
+    expect(btn.getAttribute("data-tooltip-active")).toBeNull();
+    expect(document.body.querySelector(".app-tooltip")).toBeNull();
+
+    act(() => {
+      btn.dispatchEvent(pointer("pointerdown", "touch"));
+      vi.advanceTimersByTime(600);
+    });
+    expect(document.body.querySelector(".app-tooltip")?.textContent).toBe("Generic tooltip");
   });
 
   it("dismisses an active tooltip when Escape is pressed", () => {
