@@ -49,8 +49,10 @@ async fn refresh_if_due_waits_for_the_refresh_interval() {
 }
 
 #[test]
-fn account_refresh_timeout_is_bounded() {
-    assert_eq!(ACCOUNT_REFRESH_TIMEOUT, Duration::from_secs(45));
+fn account_refresh_deadline_and_wait_are_bounded() {
+    assert_eq!(ACCOUNT_REFRESH_DEADLINE, Duration::from_secs(45));
+    assert!(ACCOUNT_REFRESH_WAIT > ACCOUNT_REFRESH_DEADLINE);
+    assert!(ACCOUNT_REFRESH_WAIT <= Duration::from_secs(120));
 }
 
 #[tokio::test]
@@ -129,41 +131,71 @@ fn test_app_with_account(id: &str) -> Arc<AppState> {
     app
 }
 
+async fn wait_for_lock(app: &AppState, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+    tokio::time::timeout(Duration::from_secs(2), app.account_lock(id).lock_owned())
+        .await
+        .expect("lock is released once the task finishes")
+}
+
 #[tokio::test]
-async fn timed_out_refresh_keeps_the_account_locked_until_the_task_finishes() {
+async fn a_refresh_the_caller_stops_waiting_for_keeps_its_slot_and_lock_and_saves_once() {
     let id = "usage-timeout-lock";
     let app = test_app_with_account(id);
     let (release, wait) = tokio::sync::oneshot::channel::<()>();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = calls.clone();
 
     let result = refresh_account_with(
         app.clone(),
         id,
         Duration::from_millis(50),
         move |_, _, _| async move {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let _ = wait.await;
             Err(ProviderError::Transient("late".into()))
         },
     )
-    .await
-    .unwrap();
+    .await;
+    assert_eq!(result.unwrap_err(), STILL_REFRESHING);
+    // Nothing was saved yet: the outcome belongs to the task.
+    assert!(app.store.get(id).unwrap().last_error.is_none());
+
+    // The provider task still runs with the account lock and its refresh slot.
+    assert!(app.account_lock(id).try_lock().is_err());
     assert_eq!(
-        result.last_error.as_deref(),
-        Some("Account refresh timed out.")
+        app.refresh_permits.available_permits(),
+        crate::state::MAX_CONCURRENT_REFRESHES - 1
     );
 
-    // We stopped waiting, but the provider task is still running with the
-    // account lock: nothing else may touch this account yet.
-    let lock = app.account_lock(id);
-    assert!(lock.try_lock().is_err());
+    // A second caller joins the running refresh instead of starting another.
+    let joiner = tokio::spawn({
+        let app = app.clone();
+        async move {
+            refresh_account_with(app, id, Duration::from_secs(5), |_, _, _| async {
+                panic!("a joined caller must not call the provider")
+            })
+            .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
 
     release.send(()).unwrap();
-    let _guard = tokio::time::timeout(Duration::from_secs(2), lock.lock())
-        .await
-        .expect("lock is released once the task finishes");
+    let joined = joiner.await.unwrap().unwrap();
+    assert_eq!(joined.last_error.as_deref(), Some("late"));
+    let _guard = wait_for_lock(&app, id).await;
+    assert_eq!(
+        app.refresh_permits.available_permits(),
+        crate::state::MAX_CONCURRENT_REFRESHES
+    );
+    assert_eq!(
+        app.store.get(id).unwrap().last_error.as_deref(),
+        Some("late")
+    );
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn timed_out_refresh_still_saves_the_rotated_secret() {
+async fn a_late_answer_saves_both_the_rotated_secret_and_the_usage() {
     let id = "usage-timeout-rotation";
     let app = test_app_with_account(id);
     let (release, wait) = tokio::sync::oneshot::channel::<()>();
@@ -177,24 +209,85 @@ async fn timed_out_refresh_still_saves_the_rotated_secret() {
             Ok((usage_with_one_window(), rotated_openai_secret()))
         },
     )
-    .await
-    .unwrap();
-    assert_eq!(
-        result.last_error.as_deref(),
-        Some("Account refresh timed out.")
-    );
+    .await;
+    assert_eq!(result.unwrap_err(), STILL_REFRESHING);
 
     // The provider answers after we stopped waiting, having already
-    // revoked the old refresh token. Its replacement must still be kept.
+    // revoked the old refresh token. Its replacement must still be kept,
+    // and so must the usage it returned.
     release.send(()).unwrap();
-    let lock = app.account_lock(id);
-    let _guard = tokio::time::timeout(Duration::from_secs(2), lock.lock())
-        .await
-        .expect("lock is released once the task finishes");
+    let _guard = wait_for_lock(&app, id).await;
     match load_provider_secret(id).unwrap() {
         ProviderSecret::Openai(secret) => assert_eq!(secret.refresh_token, "refresh-2"),
         _ => panic!("unexpected provider secret"),
     }
+    let account = app.store.get(id).unwrap();
+    assert!(account.last_error.is_none());
+    assert_eq!(account.last_usage.unwrap().freshness, UsageFreshness::Live);
+}
+
+#[tokio::test]
+async fn a_refresh_waiting_for_a_locked_account_holds_no_slot() {
+    let busy = "usage-locked-elsewhere";
+    let app = test_app_with_account(busy);
+    let mut other = account(Provider::Openai, "wham", false);
+    other.id = "usage-free".into();
+    app.store.persist_account(other, &openai_secret()).unwrap();
+
+    // Something else (a sign-in, say) holds the first account's lock.
+    let held = app.account_lock(busy).lock_owned().await;
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move {
+            refresh_account_with(
+                app,
+                busy,
+                Duration::from_secs(5),
+                |_, _, secret| async move { Ok((usage_with_one_window(), secret)) },
+            )
+            .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(
+        app.refresh_permits.available_permits(),
+        crate::state::MAX_CONCURRENT_REFRESHES,
+        "no slot is tied up behind the locked account"
+    );
+
+    // Every slot is free for the other accounts meanwhile.
+    let free = refresh_account_with(
+        app.clone(),
+        "usage-free",
+        Duration::from_secs(5),
+        |_, _, secret| async move { Ok((usage_with_one_window(), secret)) },
+    )
+    .await
+    .unwrap();
+    assert!(free.last_error.is_none());
+
+    drop(held);
+    let refreshed = waiting.await.unwrap().unwrap();
+    assert!(refreshed.last_error.is_none());
+}
+
+#[tokio::test]
+async fn the_provider_runs_inside_the_refresh_deadline() {
+    let id = "usage-deadline";
+    let app = test_app_with_account(id);
+    refresh_account_with(
+        app.clone(),
+        id,
+        Duration::from_secs(5),
+        |_, _, secret| async move {
+            let deadline = crate::usage::refresh_deadline().expect("a deadline is set");
+            assert!(deadline > Instant::now());
+            assert!(deadline <= Instant::now() + ACCOUNT_REFRESH_DEADLINE);
+            Ok((usage_with_one_window(), secret))
+        },
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

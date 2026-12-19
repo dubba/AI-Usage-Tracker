@@ -411,6 +411,8 @@ async fn fetch_cloud_usage(
     let start = end - Duration::hours(26);
     let mut series = Vec::new();
     for metric_type in metric_types {
+        // Each type is another request: none is started once the refresh is out of time.
+        crate::usage::check_refresh_deadline("Google Cloud Monitoring")?;
         series.extend(
             query_time_series(app, project_id, access_token, &metric_type, start, end).await?,
         );

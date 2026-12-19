@@ -16,7 +16,18 @@ use tauri::Emitter;
 use tauri_plugin_notification::NotificationExt;
 use zeroize::Zeroizing;
 
-const ACCOUNT_REFRESH_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long a refresh may keep starting new requests (see `deadline`).
+const ACCOUNT_REFRESH_DEADLINE: Duration = Duration::from_secs(45);
+
+/// How long a caller waits for a refresh once it has started (taken its account lock and a
+/// refresh slot). A refresh still running then keeps its slot and lock, saves its result when it
+/// finishes and tells the page to reload; the caller gets a "still refreshing" error. Longer than
+/// the deadline, so only a refresh stuck inside a single request gets here.
+const ACCOUNT_REFRESH_WAIT: Duration = Duration::from_secs(90);
+
+/// What the caller hears when it stops waiting for a refresh that is still running.
+pub(crate) const STILL_REFRESHING: &str =
+    "This account is taking longer than usual to refresh. Its usage will appear when it finishes.";
 
 /// Most windows one refresh may store. Google AI Studio can return four quota
 /// windows for each of 200 selected models. A longer list is not stored: the
@@ -35,7 +46,7 @@ pub async fn refresh_account(app: Arc<AppState>, account_id: &str) -> Result<Acc
     refresh_account_with(
         app,
         account_id,
-        ACCOUNT_REFRESH_TIMEOUT,
+        ACCOUNT_REFRESH_WAIT,
         |app, account, secret| async move { providers::refresh(app, &account, secret).await },
     )
     .await
@@ -61,11 +72,22 @@ async fn wait_for_in_flight(
     }
 }
 
-/// `refresh_account` with the provider call and timeout injectable for tests.
+/// `refresh_account` with the provider call and the caller's wait injectable for tests.
+///
+/// The whole refresh runs on its own task, which owns everything it needs until the provider
+/// has really finished: the account lock, one of the refresh slots, the in-flight entry other
+/// callers join, and saving the outcome. The caller only waits for it, up to `wait` once it has
+/// started. A caller that stops waiting leaves nothing half done: the task keeps its slot (so
+/// at most `MAX_CONCURRENT_REFRESHES` refreshes really run) and its lock (so a removal, re-login
+/// or second refresh cannot interleave), saves the late result exactly once, and tells the page.
+///
+/// The task is never aborted: dropping the provider call mid-request could lose a refresh token
+/// the provider has just rotated. It is bounded by a deadline the providers check between
+/// requests (`deadline`) and by each request's own timeout.
 async fn refresh_account_with<Run, RunFuture>(
     app: Arc<AppState>,
     account_id: &str,
-    timeout: Duration,
+    wait: Duration,
     run: Run,
 ) -> Result<Account, String>
 where
@@ -84,18 +106,123 @@ where
         crate::state::InFlightRefresh::Leader(guard) => guard,
     };
 
-    let _permit = match app.refresh_permits.clone().acquire_owned().await {
-        Ok(permit) => permit,
-        Err(_) => return Err("Refresh permit queue closed.".into()),
-    };
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let task = tokio::spawn(run_refresh(
+        app.clone(),
+        account_id.to_string(),
+        in_flight_guard,
+        started_tx,
+        abandoned.clone(),
+        run,
+    ));
+    // Waiting for the lock and a slot is not part of `wait`: a wave of many accounts queues for
+    // the slots. (A task that ends before starting drops the sender, which also ends this.)
+    let _ = started_rx.await;
 
-    let guard = app.account_lock(account_id).lock_owned().await;
+    match tokio::time::timeout(wait, task).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_join_error)) => {
+            // The task panicked; its in-flight entry already told any joined caller, and its
+            // lock was released as it unwound.
+            if app.store.get(account_id).is_none() {
+                return Err("Account removed during refresh.".into());
+            }
+            save_failure(
+                &app,
+                account_id,
+                ProviderError::Transient("Account refresh stopped unexpectedly.".into()),
+            )
+        }
+        Err(_elapsed) => {
+            abandoned.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err(STILL_REFRESHING.into())
+        }
+    }
+}
 
-    let Some(mut account) = app.store.get(account_id) else {
-        // Removed while this refresh waited. The removal could not drop the
-        // lock entry while this refresh held it, so drop it here.
+/// Takes the account lock and a refresh slot without holding either while waiting for the other:
+/// a slot is never tied up behind an account that something else has locked (a sign-in, another
+/// refresh), and a queued wave does not lock every account while it waits for a slot.
+async fn lock_and_slot(
+    app: &AppState,
+    account_id: &str,
+) -> Result<
+    (
+        tokio::sync::OwnedMutexGuard<()>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    String,
+> {
+    let lock = app.account_lock(account_id);
+    loop {
+        let permit = app
+            .refresh_permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| "Refresh permit queue closed.".to_string())?;
+        if let Ok(guard) = lock.clone().try_lock_owned() {
+            return Ok((guard, permit));
+        }
+        drop(permit);
+        let guard = lock.clone().lock_owned().await;
+        if let Ok(permit) = app.refresh_permits.clone().try_acquire_owned() {
+            return Ok((guard, permit));
+        }
         drop(guard);
-        app.forget_account_lock(account_id);
+    }
+}
+
+async fn run_refresh<Run, RunFuture>(
+    app: Arc<AppState>,
+    account_id: String,
+    in_flight_guard: crate::state::InFlightRefreshGuard,
+    started: tokio::sync::oneshot::Sender<()>,
+    abandoned: Arc<std::sync::atomic::AtomicBool>,
+    run: Run,
+) -> Result<Account, String>
+where
+    Run: FnOnce(Arc<AppState>, Account, ProviderSecret) -> RunFuture + Send + 'static,
+    RunFuture: Future<Output = RefreshOutcome> + Send + 'static,
+{
+    let (guard, _permit) = match lock_and_slot(&app, &account_id).await {
+        Ok(held) => held,
+        Err(error) => {
+            in_flight_guard.finish(Err(error.clone()));
+            return Err(error);
+        }
+    };
+    let _ = started.send(());
+    let outcome = refresh_holding_lock(&app, &account_id, run).await;
+    if outcome.is_err() && app.store.get(&account_id).is_none() {
+        // Removed while this refresh waited or ran. The removal could not drop the lock entry
+        // while this refresh held it, so drop it here.
+        drop(guard);
+        app.forget_account_lock(&account_id);
+    } else {
+        drop(guard);
+    }
+    in_flight_guard.finish(outcome.clone());
+    if abandoned.load(std::sync::atomic::Ordering::SeqCst) {
+        // Nobody is waiting for this answer any more: the page reloads to show it.
+        app.emit_to_page("dashboard-refresh-finished", ());
+    }
+    outcome
+}
+
+/// Loads the account and its secret, runs the provider under the refresh deadline, and saves
+/// the outcome. Runs with the account lock and a refresh slot held.
+async fn refresh_holding_lock<Run, RunFuture>(
+    app: &Arc<AppState>,
+    account_id: &str,
+    run: Run,
+) -> Result<Account, String>
+where
+    Run: FnOnce(Arc<AppState>, Account, ProviderSecret) -> RunFuture + Send + 'static,
+    RunFuture: Future<Output = RefreshOutcome> + Send + 'static,
+{
+    let Some(mut account) = app.store.get(account_id) else {
         return Err("Account not found.".into());
     };
     let secret = match load_provider_secret(account_id) {
@@ -117,83 +244,49 @@ where
                 .map_err(|error| error.to_string())?;
             secret
         }
-        Ok(_) => return save_failure(&app, account_id, ProviderError::Auth),
+        Ok(_) => return save_failure(app, account_id, ProviderError::Auth),
         Err(_) => {
             return save_credential_failure(
-                &app,
+                app,
                 account_id,
                 "Unable to load provider credentials.".into(),
             )
         }
     };
 
-    // Run the provider refresh on its own task. The timeout below only stops
-    // *waiting*: dropping the future mid-flight could discard a rotated
-    // refresh token after the provider already revoked the old one. The
-    // task is still bounded by the HTTP client's per-request timeouts.
+    // A rotated secret is saved as soon as the provider hands it back, before anything else:
+    // the next refresh must present the token the provider now expects.
     //
-    // The task also owns the account lock and hands it back with the result.
-    // If we stop waiting, the lock stays held until the task really finishes,
-    // so a removal, re-login, or second refresh cannot interleave with it and
-    // leave an orphaned or stale credential behind.
-    //
-    // A rotated secret is saved inside the task for the same reason: if it
-    // were left for the caller, a timeout would drop it on the floor and the
-    // next refresh would present a refresh token the provider already revoked.
-    //
-    // Before anything the provider said is kept, its free text is compared
-    // with the credentials sent and received (L-78). An echo is refused as a
-    // transient failure, so the last good snapshot stays, marked stale; the
-    // rotated secret is still saved, since the provider already issued it.
-    let refresh_app = app.clone();
-    let task_account_id = account_id.to_string();
+    // Before anything the provider said is kept, its free text is compared with the
+    // credentials sent and received (L-78). An echo is refused as a transient failure, so the
+    // last good snapshot stays, marked stale; the rotated secret is still saved, since the
+    // provider already issued it.
     let sent_secret = Zeroizing::new(secret.clone());
-    let refresh_task = tokio::spawn(async move {
-        let outcome = match run(refresh_app.clone(), account, secret).await {
-            Ok((usage, refreshed_secret)) => {
-                let usage = reject_secret_echo(usage, &sent_secret, &refreshed_secret);
-                // A removed account must not get its credential written back.
-                if refresh_app.store.get(&task_account_id).is_some() {
-                    save_provider_secret(&task_account_id, &refreshed_secret)
-                        .map(|()| usage)
-                        .map_err(|_| "Unable to save refreshed credentials.".to_string())
-                } else {
-                    Ok(usage)
-                }
+    let deadline = Instant::now() + ACCOUNT_REFRESH_DEADLINE;
+    let result = deadline::with_refresh_deadline(deadline, run(app.clone(), account, secret)).await;
+    let result = match result {
+        Ok((usage, refreshed_secret)) => {
+            let usage = reject_secret_echo(usage, &sent_secret, &refreshed_secret);
+            // A removed account must not get its credential written back.
+            if app.store.get(account_id).is_some() {
+                save_provider_secret(account_id, &refreshed_secret)
+                    .map(|()| usage)
+                    .map_err(|_| "Unable to save refreshed credentials.".to_string())
+            } else {
+                Ok(usage)
             }
-            Err(error) => Ok(Err(error)),
-        };
-        (outcome, guard)
-    });
-    let (refresh_result, _guard) = match tokio::time::timeout(timeout, refresh_task).await {
-        Ok(Ok((outcome, guard))) => (Ok(outcome), Some(guard)),
-        Ok(Err(_join_error)) => (
-            Ok(Ok(Err(ProviderError::Transient(
-                "Account refresh stopped unexpectedly.".into(),
-            )))),
-            None,
-        ),
-        Err(elapsed) => (Err(elapsed), None),
+        }
+        Err(error) => Ok(Err(error)),
     };
 
     if app.store.get(account_id).is_none() {
-        let err = Err("Account removed during refresh.".into());
-        in_flight_guard.finish(err.clone());
-        return err;
+        return Err("Account removed during refresh.".into());
     }
-
-    let outcome = match refresh_result {
-        Ok(Ok(Ok(usage))) => save_success(&app, account_id, usage),
-        Ok(Ok(Err(error))) => save_failure(&app, account_id, error),
-        Ok(Err(save_error)) => Err(save_error),
-        Err(_) => save_failure(
-            &app,
-            account_id,
-            ProviderError::Transient("Account refresh timed out.".into()),
-        ),
-    };
-    in_flight_guard.finish(outcome.clone());
-    outcome
+    match result {
+        Ok(Ok(usage)) => save_success(app, account_id, usage),
+        Ok(Err(error)) => save_failure(app, account_id, error),
+        Err(save_error) => Err(save_error),
+    }
 }
 
 /// The provider's answer, or a transient failure when any of its free text
@@ -276,8 +369,7 @@ where
         tasks.spawn(async move {
             let started = Instant::now();
             let result =
-                refresh_account_with(refresh_app, &refresh_id, ACCOUNT_REFRESH_TIMEOUT, run_fn)
-                    .await;
+                refresh_account_with(refresh_app, &refresh_id, ACCOUNT_REFRESH_WAIT, run_fn).await;
             (provider, started.elapsed(), result)
         });
     }
@@ -658,6 +750,9 @@ pub async fn use_limit_reset(
         }
     }
 }
+
+mod deadline;
+pub(crate) use deadline::{check_refresh_deadline, refresh_deadline};
 
 #[cfg(test)]
 mod tests;

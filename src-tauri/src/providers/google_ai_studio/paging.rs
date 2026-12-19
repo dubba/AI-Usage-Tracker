@@ -30,8 +30,12 @@ pub(crate) struct Pager {
 }
 
 impl Pager {
+    /// A listing gets `MAX_LISTING_TIME`, or less when the refresh it is part of has to end
+    /// sooner (`usage::refresh_deadline`).
     pub(crate) fn new(what: &'static str) -> Self {
-        Self::with_deadline(what, Instant::now() + MAX_LISTING_TIME)
+        let own = Instant::now() + MAX_LISTING_TIME;
+        let deadline = crate::usage::refresh_deadline().map_or(own, |refresh| refresh.min(own));
+        Self::with_deadline(what, deadline)
     }
 
     pub(super) fn with_deadline(what: &'static str, deadline: Instant) -> Self {
