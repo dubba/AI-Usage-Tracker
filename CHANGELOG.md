@@ -1,22 +1,28 @@
 # Changelog
 
-## Unreleased (20 changes)
+## Unreleased (31 changes)
 
-### Security (4)
+### Security (5)
 
 - On Mac and Windows, the sign-in window now opens only its own sign-in's return address on this computer, so another program listening on a local port can no longer receive the sign-in code. The app's sign-in listener also refuses requests from web pages that disguise themselves as this computer.
 - Update checks now refuse to be redirected to an unencrypted address.
 - The app's window no longer has permission to change Launch at Startup, send notifications or save the window layout by itself; the app does those from its own code, as it already did.
 - **Copy Diagnostics** now also removes keys and tokens that sit inside web addresses, more kinds of sign-in values in addresses, and Windows user names written in lowercase.
+- What a provider sends back is now checked before it is saved, the way accounts from another device already were: very long names and labels are cut short and hidden control characters are removed.
 
-### Improved (4)
+### Improved (9)
 
 - **Copy Diagnostics** now shows how long the app took to start and how long each refresh took, per provider, which helps when reporting a slow app. The Claude limit-resets line now appears only when it changes instead of after every refresh, so the log keeps more history.
 - The app now checks for updates once when it starts instead of two or three times, and with beta updates on, or on phones, each check downloads GitHub's release list once instead of up to three times.
 - The app uses much less processor time while it is open. Countdowns and "Updated … ago" labels now change only when their text does instead of being redrawn every second, a refresh that brings no new numbers no longer redraws the account cards, and the window does no work at all while it is minimized or hidden (background refreshes carry on).
 - The app opens faster, most of all with many accounts: the Usage page is built, and its history read, only when you first open it, and Settings only when you first open it.
+- Opening the app, coming back to it and the refresh timer now refresh only the accounts that are due, instead of every account whenever one was due. An account that keeps failing is no longer retried sooner than it should be, and an account whose refresh just failed waits a full refresh interval before the next automatic try. **Refresh All** still refreshes every account.
+- Refreshing no longer holds up the dashboard while usage is saved, accounts that finish refreshing together are saved at once, and the usage history is written less often.
+- Scheduled refreshes now read each account's sign-in from memory instead of from the Keychain or the phone's secure storage every time; a sign-in not used for a refresh interval plus five minutes is dropped from memory.
+- Google AI Studio accounts with Cloud usage refresh faster, asking for four quota figures at a time instead of one after another, and Claude accounts make one request fewer per refresh.
+- Renaming an account, reordering, changing a setting, saving a group or notification settings and copying diagnostics no longer briefly freeze the window while the change is saved.
 
-### Fixed (12)
+### Fixed (17)
 
 - Editing a group no longer loses your unsaved changes every 30 seconds when the dashboard refreshes.
 - Settings > Updates no longer shows a green "Up to date" when the update check failed or has not run yet. It now says "Couldn't check for updates" or "Not checked yet", and a failed check no longer hides an update found earlier.
@@ -30,6 +36,11 @@
 - If choosing a Google Cloud project for Google AI Studio usage fails, the project list comes back so you can choose again. Before, every later attempt said another sign-in was in progress until the app restarted.
 - On an iPad or a touchscreen computer with a keyboard, the focus outline now shows once you press Tab or an arrow key, so you can see where you are. Phones still show none.
 - With a mouse or trackpad on an iPad or a touchscreen computer, holding a button down no longer shows its tooltip and swallows the click as if it were a long press on the screen.
+- An account that takes longer than usual to refresh now shows its usage once the answer arrives, instead of a timeout error, and a slow account no longer keeps other accounts from refreshing.
+- If saving the account order, a group or notification settings fails, the app no longer shows the change as if it had been saved, and two quick changes can no longer be saved in the wrong order.
+- A usage alert is now shown even when the app cannot save that it was sent.
+- Removing an account no longer reports a failure when the account was removed but cleaning up its groups or notification settings failed; that cleanup is tried again later.
+- A ChatGPT account's usage history no longer saves a new reading on every refresh when only its reset time moved by a few seconds.
 
 ## v0.7.8 - 2026-12-17 (6 changes)
 
