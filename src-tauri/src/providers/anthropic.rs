@@ -93,12 +93,22 @@ pub async fn refresh(
     account: &Account,
     secret: OAuthSecret,
 ) -> Result<(ProviderUsage, OAuthSecret), ProviderError> {
-    let (raw, secret) = with_fresh_secret(
+    // The profile is fetched beside the usage, with the same token, instead of after it: one
+    // round trip less per refresh. A profile failure falls back to the stored values below.
+    let ((raw, profile), secret) = with_fresh_secret(
         account,
         secret,
         ProviderSecret::Anthropic,
         |secret| Box::pin(async move { refresh_secret(app, &secret).await }),
-        |secret| Box::pin(async move { call_usage(app, &secret).await }),
+        |secret| {
+            Box::pin(async move {
+                let (usage, profile) = tokio::join!(
+                    call_usage(app, &secret),
+                    fetch_profile(app, &secret.access_token)
+                );
+                usage.map(|usage| (usage, profile.ok()))
+            })
+        },
     )
     .await?;
 
@@ -115,7 +125,6 @@ pub async fn refresh(
 
     // Fetched every refresh so plan changes (upgrade, downgrade, lapse) are
     // picked up; failures fall back to the stored values below.
-    let profile = fetch_profile(app, &secret.access_token).await.ok();
     let email = profile
         .as_ref()
         .and_then(email_from_profile)
@@ -935,6 +944,23 @@ mod tests {
         let body = &refresh[start..start + refresh[start..].find("\nasync fn ").unwrap()];
         assert!(!body.contains("User-Agent"));
         assert!(!body.contains("CLAUDE_CLI_USER_AGENT"));
+    }
+
+    /// The profile rides along with the usage request, inside the call `with_fresh_secret` makes
+    /// with the fresh token, so it is never asked for with a token about to be replaced and adds no
+    /// round trip after the usage.
+    #[test]
+    fn the_profile_is_fetched_beside_the_usage_with_the_same_token() {
+        let source = include_str!("anthropic.rs");
+        let start = source.find("pub async fn refresh(").unwrap();
+        let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
+        let fresh = body.find("with_fresh_secret(").unwrap();
+        let fresh_end = fresh + body[fresh..].find(".await?;").unwrap();
+        let call = &body[fresh..fresh_end];
+        assert!(call.contains("tokio::join!("));
+        assert!(call.contains("call_usage(app, &secret)"));
+        assert!(call.contains("fetch_profile(app, &secret.access_token)"));
+        assert_eq!(body.matches("fetch_profile(").count(), 1, "fetched once");
     }
 
     #[test]

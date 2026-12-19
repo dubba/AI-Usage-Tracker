@@ -72,6 +72,13 @@ async fn resolve_ide_version(app: &AppState) -> String {
     if let Some(version) = cached_ide_version() {
         return version;
     }
+    // Accounts refreshed together at launch all miss the cache at once: one reads the feed and
+    // the others wait for its answer instead of each fetching it.
+    static FETCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _fetching = FETCHING.lock().await;
+    if let Some(version) = cached_ide_version() {
+        return version;
+    }
     let fetched = fetch_latest_hub_version(app).await;
     let (version, parsed) = match fetched.as_deref() {
         Some(version) if version_at_least(version, MIN_IDE_VERSION) => (version.to_string(), true),
