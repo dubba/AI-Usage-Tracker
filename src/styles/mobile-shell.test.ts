@@ -88,7 +88,7 @@ describe("mobile shell clears the bottom bar", () => {
     expect(activityCss).toMatch(/@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.activity-period-label\s*\{[^}]*display:\s*none;/);
   });
 
-  it("styles the mobile Settings header borderless on the canvas with a framed gear badge, natural white title, and visible subtitle while keeping desktop unchanged", () => {
+  it("styles the mobile Settings header borderless on the canvas with a bare title-sized gear, natural white title, and visible subtitle while keeping desktop unchanged", () => {
     const settingsLayout = readFileSync(join(__dirname, "..", "features", "settings", "settings-layout.css"), "utf8");
     const mobileIndex = SIDEBAR_LIST.indexOf("@media (max-width: 860px)");
     expect(mobileIndex).toBeGreaterThan(-1);
@@ -119,7 +119,17 @@ describe("mobile shell clears the bottom bar", () => {
       /\.settings-style-content\s+\.dashboard-header\s+h1\.eyebrow\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*10px;[^}]*font-size:\s*21px;[^}]*font-weight:\s*700;[^}]*text-transform:\s*none;[^}]*color:\s*var\(--c-ffffff\);/,
     );
     expect(mobileCss).toMatch(
-      /\.settings-style-content\s+\.dashboard-header\s+\.settings-title-icon-badge\s*\{[^}]*display:\s*inline-grid;[^}]*width:\s*28px;[^}]*height:\s*28px;[^}]*border-radius:\s*8px;[^}]*background:\s*var\(--settings-pill-bg\);[^}]*border:\s*1px solid var\(--settings-pill-border\);/,
+      /\.settings-style-content\s+\.dashboard-header\s+\.settings-title-icon-badge\s*\{[^}]*display:\s*inline-flex;[^}]*flex-shrink:\s*0;/,
+    );
+    // The gear sits bare beside the title: no pill background or frame, sized like the title text.
+    expect(mobileCss).not.toMatch(
+      /\.settings-title-icon-badge\s*\{[^}]*background:/,
+    );
+    expect(mobileCss).not.toMatch(
+      /\.settings-title-icon-badge\s*\{[^}]*border:/,
+    );
+    expect(mobileCss).toMatch(
+      /\.settings-style-content\s+\.dashboard-header\s+\.settings-title-icon\s*\{[^}]*width:\s*21px;[^}]*height:\s*21px;/,
     );
     expect(mobileCss).toMatch(
       /\.settings-style-content\s+\.dashboard-header\s+\.dashboard-description\s*\{[^}]*display:\s*block;/,

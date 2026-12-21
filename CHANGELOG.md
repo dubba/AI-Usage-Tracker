@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0 changes)
+## Unreleased (1 change)
+
+### Improved (1)
+
+- On phones, the gear next to the Settings title no longer sits inside a box, and it is now the same size as the title text.
 
 ## v0.7.9 - 2026-12-20 (31 changes)
 

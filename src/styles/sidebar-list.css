@@ -289,8 +289,8 @@
     overflow: visible;
   }
 
-  /* Mobile Settings header: seamless canvas background without a bottom border, framed gear badge,
-     natural white title, and visible subtitle underneath. */
+  /* Mobile Settings header: seamless canvas background without a bottom border, a bare gear that
+     matches the title text, natural white title, and visible subtitle underneath. */
   .settings-style-content .dashboard-header {
     background: var(--obsidian-canvas);
     border-bottom: 0;
@@ -322,21 +322,16 @@
   }
 
   .settings-style-content .dashboard-header .settings-title-icon-badge {
-    display: inline-grid;
+    display: inline-flex;
     place-items: center;
-    width: 28px;
-    height: 28px;
     flex-shrink: 0;
-    border-radius: 8px;
-    background: var(--settings-pill-bg);
-    border: 1px solid var(--settings-pill-border);
     color: var(--c-ffffff);
   }
 
   .settings-style-content .dashboard-header .settings-title-icon {
     display: block;
-    width: 16px;
-    height: 16px;
+    width: 21px;
+    height: 21px;
     flex-shrink: 0;
   }
 
