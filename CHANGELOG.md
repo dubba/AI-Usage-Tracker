@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (31 changes)
+## Unreleased (0 changes)
+
+## v0.7.9 - 2026-12-20 (31 changes)
 
 ### Security (5)
 
