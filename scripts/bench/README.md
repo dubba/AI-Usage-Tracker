@@ -37,7 +37,7 @@ npm run bench -- --runs 5 --idle 20 --json /tmp/bench.json
 | `heap MB` | JS heap after startup | timing |
 | `idle JS ms/s` | Script time per second while nothing happens (clocks, polls) | timing |
 | `timers/s` | Timer callbacks per second while idle: how often the page wakes up | timing |
-| `reload JS ms` | Script time for one finished-refresh event (snapshot reload and re-render) | timing |
+| `reload JS ms` | Script time for one account's new usage (change event, snapshot reload, that card's render) | timing |
 
 Counted metrics are the same on every machine, so `--check` fails when one grows (DOM nodes by more
 than 2%, IPC calls at all, bundle gzip by more than 1%). Timings vary with the machine and its
@@ -50,6 +50,10 @@ alongside (`pgrep -fl 'cargo|rustc'`).
 `baseline.json` holds the numbers the comparison uses, with the commit, machine and Chrome version
 they came from. Save a new one with `--save-baseline` after a change that is meant to move the
 numbers, and commit it with that change.
+
+The baseline's `reload JS ms` (0.1) is from before 2026-12-22, when the reload brought back the same
+data and rendered nothing. It now brings one changed account, so 1–5 ms is normal until a new
+baseline is saved on an idle machine.
 
 ## Native startup
 

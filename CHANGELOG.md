@@ -1,10 +1,18 @@
 # Changelog
 
-## Unreleased (1 change)
+## Unreleased (6 changes)
 
-### Improved (1)
+### Improved (4)
 
+- Account cards now update within a moment of new usage arriving, instead of up to 30 seconds later, and during a long refresh they fill in as each account finishes.
+- The app does much less while it is open and nothing is happening: it no longer asks itself for the latest accounts every 30 seconds.
+- Signing in and Sync Devices show each step as soon as it happens, and no longer check for it about once a second.
 - On phones, the gear next to the Settings title no longer sits inside a box, and it is now the same size as the title text.
+
+### Fixed (2)
+
+- Closing Sync Devices right after opening it no longer leaves part of it running in the background.
+- Leaving a Sync Devices code screen and starting again at once can no longer cancel the new code.
 
 ## v0.7.9 - 2026-12-20 (31 changes)
 

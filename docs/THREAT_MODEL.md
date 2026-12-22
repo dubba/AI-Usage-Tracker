@@ -75,19 +75,22 @@ startup screen, not swallowed (`startup.rs`, `src/features/startup/StartupGate.t
 ### Frontend
 
 React 19 with no state library: a single `DashboardSnapshot` fetched only by
-`useDashboardData` (`src/features/dashboard/useDashboardData.ts:34-73`), 30 s poll +
-focus/visibility refresh. All backend calls go through the `bridgeApi` and `pairingApi`
+`useDashboardData` (`src/features/dashboard/useDashboardData.ts`) when the backend says it
+changed (`snapshot-changed`), on focus or return, and every 5 minutes while visible as a check. All backend calls go through the `bridgeApi` and `pairingApi`
 wrappers in `src/shared/lib/api.ts` — exactly the registered commands.
-Backend events (`usage-alert`, `pairing-status`, `pairing-uri-received`,
-`pairing-ui-state`, `open-update-notes`, `app-update-progress`) are consumed via `useTauriEvent`. The main window is the
-only window that runs the app's page.
+Backend events (`snapshot-changed`, `login-status-changed`, `usage-alert`, `pairing-status`,
+`pairing-ui-state`, `open-update-notes`, `app-update-progress`) are consumed via `useTauriEvent`
+or `subscribeTauriEvent`. The main window is the only window that runs the app's page. On a phone
+that window can be on a provider's sign-in page when an event is sent, so `snapshot-changed`
+carries only a version number and `login-status-changed` nothing: the page asks for the news with
+its usual commands (`page_events.rs`).
 
 ### Backend module map
 
 | Area | Modules |
 | --- | --- |
 | App shell / IPC | `lib.rs` (61 commands, `lib.rs` `generate_handler!`), `commands/*` (per-domain commands), `state.rs` (shared `AppState`: locks, refresh semaphore), `backend.rs`, `startup.rs` |
-| Usage engine | `usage.rs` (refresh orchestration, per-account locks), `refresh_loop.rs` (wall-clock ticker; launch, resume, timer and import only ask it to check, and it refreshes just the due accounts that are not backing off), `usage-core/src/refresh_backoff.rs`, `usage-core/src/limits.rs`, `store/buckets.rs`, `store/account_order.rs`, `store/alerts.rs`, `store/settings.rs` |
+| Usage engine | `usage.rs` (refresh orchestration, per-account locks), `refresh_loop.rs` (wall-clock ticker; launch, resume, timer and import only ask it to check, and it refreshes just the due accounts that are not backing off; it also retries sealing sign-ins still stored unencrypted), `page_events.rs` (tells the page what changed), `usage-core/src/refresh_backoff.rs`, `usage-core/src/limits.rs`, `store/buckets.rs`, `store/account_order.rs`, `store/alerts.rs`, `store/settings.rs` |
 | Usage history | `history/{mod,store,activity,report}.rs` (weekly readings, the month files, the calculation, the `get_weekly_activity` answer), `commands/history.rs` |
 | Providers | `providers/{mod,openai,anthropic,antigravity,google_ai_studio,grok,opencode_go,oauth_refresh}.rs`, `usage-core/src/providers/limit_resets.rs` — each normalizes a provider's quota response into `UsageWindow`s. `limit_resets.rs` turns a Claude, ChatGPT, or Grok grant list into display text and decides whether a confirmed spend succeeded. `providers/grok/resets.rs` reads Grok's remaining-reset list and spends a token (`RedeemReset`) with the same cookie as billing, keeping each token's id only when it is a plain id |
 | Login flows | `auth/oauth/`, `auth/oauth_common.rs` (loopback OAuth), `auth/google_ai_studio_oauth/` (Cloud connection), `auth/grok_login.rs`, `auth/opencode_login.rs` (WebView cookie capture), `auth/mobile_auth/` (mobile in-app sign-in) |

@@ -191,10 +191,10 @@ async function measure(port, origin, scenario) {
   const idleEnd = await metrics();
   const timersAfter = await evaluate("window.__BENCH.timerCallbacks");
 
-  // A finished refresh wave makes the page reload the snapshot and re-render.
+  // One account's new usage makes the page reload the snapshot and render that card.
   const reloadStart = await metrics();
   for (let k = 0; k < 5; k++) {
-    await evaluate("window.__BENCH.emit('dashboard-refresh-finished', null)");
+    await evaluate("window.__BENCH.changeOneAccount()");
     await sleep(400);
   }
   const reloadEnd = await metrics();

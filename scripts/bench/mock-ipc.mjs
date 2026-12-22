@@ -65,8 +65,15 @@ function installMock() {
     };
   };
 
+  // Rises with each `bench.changeOneAccount`, as the backend's does with each change.
+  let version = 1;
   const snapshot = () => ({
-    accounts: Array.from({ length: count }, (_, i) => account(i)),
+    version,
+    accounts: Array.from({ length: count }, (_, i) => {
+      const item = account(i);
+      if (i === 0) item.lastUsage.windows[0].usedPercent = version % 100;
+      return item;
+    }),
     buckets: [],
     unprotectedCredentials: 0,
     unprotectedAccountIds: [],
@@ -119,6 +126,12 @@ function installMock() {
     for (const [eventId, entry] of bench.listeners) {
       if (entry.event === event) callbacks.get(entry.handler)?.({ event, id: eventId, payload });
     }
+  };
+
+  /** One account got new usage: the page is told, loads the snapshot and renders that card. */
+  bench.changeOneAccount = () => {
+    version += 1;
+    bench.emit("snapshot-changed", { version });
   };
 
   const handle = (command, args) => {
