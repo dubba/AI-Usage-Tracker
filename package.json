@@ -24,6 +24,8 @@
     "uninstall:macos": "bash scripts/uninstall-macos.sh",
     "test:workflows": "node --test scripts/workflow-guards.test.mjs",
     "test:tauri-dev": "node --test scripts/tauri-dev.test.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "test:check-bundle": "node --test scripts/check-bundle.test.mjs",
     "test:bench": "node --test scripts/bench/compare.test.mjs",
     "bench": "node scripts/bench/run.mjs",
     "test": "vitest run",

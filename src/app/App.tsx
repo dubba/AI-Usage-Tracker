@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { modalReducer } from "./modal-state";
 import { openSafeUrl } from "../shared/lib/safeUrl";
 import { useBusyKeys } from "../shared/lib/busy";
 import { useAppErrors } from "../shared/lib/errors";
 import { resumeLoginAttemptWatch, subscribeLoginStatus } from "../shared/lib/login-status";
 import { AccountsView } from "../features/accounts/AccountsView";
-import { ActivityView } from "../features/activity/ActivityView";
+import "../features/activity/activity.css";
 import { ErrorBanner } from "../shared/ui/ErrorBanner";
-import { SettingsView } from "../features/settings/SettingsView";
+import "../features/settings/settings-layout.css";
 import { useLayout } from "../features/layout/layout-store";
 import { AppSettingsContext, AppUpdateContext } from "../features/settings/settings-context";
 import { GROUP_REORDER_HINT_ID } from "../features/sidebar/SidebarGroupRow";
-import { UsageAlertToasts } from "../features/alerts/UsageAlertToasts";
 import "../features/pairing/pairing.css";
 import { persistGroupOrder } from "../features/reorder";
 import { storeSidebarGroupOrder } from "../features/sidebar/sidebar-order";
@@ -26,7 +25,7 @@ import { useDashboardData } from "../features/dashboard/useDashboardData";
 import { useDragReorder } from "../features/reorder/useDragReorder";
 import { usePairingEvents } from "../features/pairing/hooks/usePairingEvents";
 import { useSidebarOverlay } from "../features/sidebar/useSidebarOverlay";
-import { TooltipLayer } from "../shared/ui/TooltipLayer";
+import "../shared/ui/tooltip-layer.css";
 import { useUsageAlerts } from "../features/alerts/useUsageAlerts";
 import type { UsageAlertToast } from "../features/alerts/usage-alerts";
 import {
@@ -46,6 +45,7 @@ import { bridgeApi } from "../shared/lib/api";
 import { clearAppStorage } from "../shared/lib/storage";
 import type { Account, AccountBucket, Provider } from "../types";
 import { AppModals } from "./AppModals";
+import { ActivityView, SettingsView, TooltipLayer, UsageAlertToasts, preloadScreensWhenIdle, preloadSection } from "./lazy-screens";
 import { BottomNav } from "./BottomNav";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { TopBar } from "./TopBar";
@@ -135,6 +135,10 @@ export default function App() {
   } = useAccountActions({ load, busy: busyKeys, reportError, clearError });
   const unprotectedSignIns = useUnprotectedSignIns({ snapshot, load, modal, dispatchModal, reportError, clearError });
   useAppMigrations(snapshot);
+  const [launchSection] = useState(section);
+  useEffect(() => preloadSection(launchSection), [launchSection]);
+  const accountsLoaded = snapshot !== null;
+  useEffect(() => (accountsLoaded ? preloadScreensWhenIdle() : undefined), [accountsLoaded]);
 
   const openAdd = useCallback((account?: Account, provider?: Provider) => {
     dispatchModal({ type: "open", modal: { kind: "add", label: account?.label ?? "", provider: account?.provider ?? provider, reconnectAccountId: account?.id } });
@@ -381,7 +385,7 @@ export default function App() {
     <>
       <div className="kept-page" data-page="activity" hidden={section !== "activity"} inert={section !== "activity"}>
         <ClockPausedContext.Provider value={section !== "activity"}>
-        {visitedSections.has("activity") ? <ActivityView
+        {visitedSections.has("activity") ? <Suspense fallback={null}><ActivityView
           key={historyGeneration}
           active={section === "activity"}
           accounts={activityAccounts}
@@ -395,7 +399,7 @@ export default function App() {
           onOpenPairing={() => setPairingOpen(true)}
           onReconnect={reconnect}
           onRefresh={activityAccounts.length === 0 ? undefined : handleRefreshUsage}
-        /> : null}
+        /></Suspense> : null}
         </ClockPausedContext.Provider>
       </div>
       <div className="kept-page" data-page="accounts" hidden={section !== "accounts"} inert={section !== "accounts"}>
@@ -429,7 +433,7 @@ export default function App() {
       <div className="kept-page" data-page="settings" hidden={section !== "settings"} inert={section !== "settings"}>
         {visitedSections.has("settings") ? <AppSettingsContext.Provider value={settings}>
           <AppUpdateContext.Provider value={update}>
-            <SettingsView
+            <Suspense fallback={null}><SettingsView
               onOpenPairing={() => setPairingOpen(true)}
               onOpenLink={openLink}
               onOpenUpdateNotes={() => update.setUpdateNotesOpen(true)}
@@ -437,7 +441,7 @@ export default function App() {
               onHistoryCleared={handleHistoryCleared}
               jumpTarget={settingsJumpTarget}
               onActiveSectionChange={setActiveSettingsSection}
-            />
+            /></Suspense>
           </AppUpdateContext.Provider>
         </AppSettingsContext.Provider> : null}
       </div>
@@ -542,17 +546,17 @@ export default function App() {
         onDismiss={clearError}
       />
       {inAppAlertsEnabled ? (
-        <UsageAlertToasts
+        <Suspense fallback={null}><UsageAlertToasts
           alerts={inAppAlerts}
           onDismiss={dismissAlert}
           onDismissAll={dismissAllAlerts}
           onSelectAlert={handleSelectAlert}
           onPauseChange={setAlertsPaused}
-        />
+        /></Suspense>
       ) : null}
       <p id={GROUP_REORDER_HINT_ID} className="sr-only">Press Alt with the up or down arrow key to move this group.</p>
       <div className="sr-only" role="status" aria-live="polite">{groupAnnouncement}</div>
-      <TooltipLayer />
+      <Suspense fallback={null}><TooltipLayer /></Suspense>
     </div>
   );
 }

@@ -1,16 +1,26 @@
-import { useUnprotectedSignIns } from "./useUnprotectedSignIns";
-import { AccountAlertModal } from "../features/accounts/AccountAlertModal";
-import { GoogleAiStudioUsageModal } from "../features/accounts/GoogleAiStudioUsageModal";
-import { RemoveAccountModal } from "../features/accounts/RemoveAccountModal";
-import { UnprotectedSignInsModal } from "../features/accounts/UnprotectedSignInsModal";
-import { AddAccountModal } from "../features/add-account/AddAccountModal";
-import { BucketModal } from "../features/buckets/BucketModal";
-import { PairingModal } from "../features/pairing/PairingModal";
+import { Suspense, useState } from "react";
+import type { useUnprotectedSignIns } from "./useUnprotectedSignIns";
 import type { AppUpdateState } from "../features/settings/settings-context";
-import { UpdateNotesModal } from "../features/settings/UpdateNotesModal";
 import { busyKey, type BusyKeys } from "../shared/lib/busy";
 import type { Account, AccountBucket } from "../types";
+import {
+  AccountAlertModal,
+  AddAccountModal,
+  BucketModal,
+  GoogleAiStudioUsageModal,
+  PairingModal,
+  RemoveAccountModal,
+  UnprotectedSignInsModal,
+  UpdateNotesModal,
+} from "./lazy-screens";
 import type { ModalAction, ModalState } from "./modal-state";
+
+/** Whether `value` is or ever was true. */
+function useOnceTrue(value: boolean): boolean {
+  const [was, setWas] = useState(value);
+  if (value && !was) setWas(true);
+  return was || value;
+}
 
 /**
  * Every dialog the app can show over the dashboard. Which one is open comes from `modal`
@@ -18,8 +28,11 @@ import type { ModalAction, ModalState } from "./modal-state";
  * parts of the app open them. Each dialog's "done" callback is made by `App`.
  *
  * A dialog that keeps nothing between openings is only mounted while it is open, so a closed one
- * costs nothing on each render. Add account and Sync devices stay mounted: closing them also ends a
- * sign-in or pairing session they are running.
+ * costs nothing on each render. Add account and Sync devices stay mounted from the first time they
+ * are opened: closing them also ends a sign-in or pairing session they are running.
+ *
+ * Their code is loaded separately (`lazy-screens.ts`), so each has a `Suspense` of its own: one that
+ * is still loading never hides another.
  */
 export function AppModals({
   modal,
@@ -65,17 +78,20 @@ export function AppModals({
   const accountToRemove = modal?.kind === "remove" ? modal.account : null;
   const close = (kind: NonNullable<ModalState>["kind"]) => () => dispatchModal({ type: "close", kind });
 
+  const addOpened = useOnceTrue(addModal != null);
+  const pairingOpened = useOnceTrue(pairing.open);
+
   return (
     <>
-      <AddAccountModal
+      {addOpened ? <Suspense fallback={null}><AddAccountModal
         open={addModal != null}
         initialLabel={addModal?.label ?? ""}
         initialProvider={addModal?.provider}
         reconnectAccountId={addModal?.reconnectAccountId}
         onClose={close("add")}
         onAdded={onAccountAdded}
-      />
-      {bucketModal ? <BucketModal
+      /></Suspense> : null}
+      {bucketModal ? <Suspense fallback={null}><BucketModal
         open
         bucket={bucketModal.bucket ?? null}
         initialProvider={bucketModal.provider ?? null}
@@ -84,35 +100,35 @@ export function AppModals({
         onClose={close("bucket")}
         onSaved={onBucketSaved}
         onDeleted={onBucketDeleted}
-      /> : null}
-      {googleUsageAccount ? <GoogleAiStudioUsageModal
+      /></Suspense> : null}
+      {googleUsageAccount ? <Suspense fallback={null}><GoogleAiStudioUsageModal
         account={googleUsageAccount}
         onClose={onGoogleUsageClose}
         onConnected={onGoogleUsageConnected}
-      /> : null}
-      {alertAccount ? <AccountAlertModal account={alertAccount} onClose={close("alert")} onSaved={onAlertSaved} /> : null}
-      {accountToRemove ? <RemoveAccountModal
+      /></Suspense> : null}
+      {alertAccount ? <Suspense fallback={null}><AccountAlertModal account={alertAccount} onClose={close("alert")} onSaved={onAlertSaved} /></Suspense> : null}
+      {accountToRemove ? <Suspense fallback={null}><RemoveAccountModal
         account={accountToRemove}
         busy={Boolean(accountToRemove && busy.has(busyKey("remove", accountToRemove.id)))}
         onClose={close("remove")}
         onConfirm={() => {
           onRemoveAccount(accountToRemove, close("remove"));
         }}
-      /> : null}
-      {unprotectedSignIns.accounts?.length ? <UnprotectedSignInsModal
+      /></Suspense> : null}
+      {unprotectedSignIns.accounts?.length ? <Suspense fallback={null}><UnprotectedSignInsModal
         accounts={unprotectedSignIns.accounts}
         busy={unprotectedSignIns.busy}
         retryFailed={unprotectedSignIns.retryFailed}
         onRetry={() => void unprotectedSignIns.retry()}
         onRemove={() => void unprotectedSignIns.remove()}
         onClose={unprotectedSignIns.dismiss}
-      /> : null}
-      <PairingModal
+      /></Suspense> : null}
+      {pairingOpened ? <Suspense fallback={null}><PairingModal
         open={pairing.open}
         onClose={pairing.onClose}
         onCompleted={pairing.onCompleted}
-      />
-      {update.updateNotesOpen ? <UpdateNotesModal
+      /></Suspense> : null}
+      {update.updateNotesOpen ? <Suspense fallback={null}><UpdateNotesModal
         open
         version={update.appUpdate?.availableVersion ?? update.pendingUpdateVersion ?? null}
         currentVersion={update.appUpdate?.currentVersion ?? null}
@@ -124,7 +140,7 @@ export function AppModals({
         updateBusy={update.updateBusy}
         updatePercent={update.updateProgress?.percent ?? null}
         updateError={update.updateError}
-      /> : null}
+      /></Suspense> : null}
     </>
   );
 }

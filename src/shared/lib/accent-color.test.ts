@@ -2,21 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeWindow } from "../../test-utils/fakeWindow";
 import {
   ACCENT_CSS_TOKENS,
-  ACCENT_PRESETS,
   DEFAULT_ACCENT_COLOR,
-  MODAL_ACCENT_PRESETS,
   contrastRatio,
   deriveAccentTokens,
   getAccentColor,
-  getAccentColorName,
-  hexToHsv,
-  hsvToHex,
   initAccentColor,
   isAccentColor,
   normalizeAccentColor,
   readAccentColor,
   setAccentColor,
 } from "./accent-color";
+import { ACCENT_PRESETS, MODAL_ACCENT_PRESETS, getAccentColorName, hexToHsv, hsvToHex } from "./accent-picker";
 import { STORAGE_KEYS } from "./storage";
 
 let env: ReturnType<typeof installFakeWindow>;

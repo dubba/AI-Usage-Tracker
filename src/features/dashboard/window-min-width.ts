@@ -1,5 +1,5 @@
-import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { isMobileDevice } from "../../shared/lib/platform";
+import { hasTauriBridge } from "../../shared/lib/tauri-env";
 
 /** The window's own minimum size in `tauri.conf.json` (`minWidth`, `minHeight`); keep them in step. */
 export const CONFIG_MIN_WINDOW_WIDTH = 960;
@@ -27,18 +27,18 @@ const MIN_WIDTH_JITTER_PX = 2;
  * header. Phones and tablets have no window to resize.
  */
 export function keepWindowWideEnough(sidebarWidth: number, mainMin: number | null) {
-  if (isMobileDevice()) return;
+  // Without the bridge this is not the app window (tests, a browser preview).
+  if (isMobileDevice() || !hasTauriBridge()) return;
   const width = windowMinWidth(sidebarWidth, mainMin);
   if (applied !== null && Math.abs(width - applied) <= MIN_WIDTH_JITTER_PX) return;
   applied = width;
-  try {
-    void getCurrentWindow()
-      .setMinSize(new LogicalSize(width, CONFIG_MIN_WINDOW_HEIGHT))
-      .catch(() => {
-        applied = null;
-      });
-  } catch {
-    // Not running inside the app window (tests, a browser preview).
+  void setMinWidth(width).catch(() => {
     applied = null;
-  }
+  });
+}
+
+/** The window API is loaded when it is first needed, as in `theme.ts`; the page itself starts without it. */
+async function setMinWidth(width: number): Promise<void> {
+  const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
+  await getCurrentWindow().setMinSize(new LogicalSize(width, CONFIG_MIN_WINDOW_HEIGHT));
 }

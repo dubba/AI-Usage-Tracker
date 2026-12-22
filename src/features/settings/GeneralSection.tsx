@@ -3,7 +3,7 @@ import { CustomDropdown } from "../../shared/ui/CustomDropdown";
 import { SettingsToggleRow } from "./SettingsToggleRow";
 import { useAccentColor, useBottomNavLabels, useThemePreference } from "../../shared/hooks/usePreferences";
 import { useMediaQuery } from "../../shared/hooks/useMediaQuery";
-import { getAccentColorName } from "../../shared/lib/accent-color";
+import { getAccentColorName } from "../../shared/lib/accent-picker";
 import { isAndroid, isIOS } from "../../shared/lib/platform";
 import type { ThemePreference } from "../../shared/lib/theme";
 import { MOBILE_OVERLAY_QUERY } from "../sidebar/sidebar-width";

@@ -39,7 +39,10 @@ jobs:
       - run: npm run test:workflows
       - run: npm run test:tauri-dev
       - run: npm run test:bench
+      - run: npm run test:check-bundle
       - run: npm run build
+      # The code a launch loads before its first screen stays under its limit.
+      - run: npm run check:bundle
 
   dependency-audit:
     runs-on: ubuntu-latest

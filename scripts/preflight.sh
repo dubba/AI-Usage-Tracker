@@ -186,7 +186,8 @@ script_tests() {
   npm run test:resolve-version && npm run test:release-notes && npm run test:sidestore-source &&
     npm run test:updater-manifest &&
     npm run test:macos-uninstall && npm run test:workflows && npm run test:tauri-dev &&
-    npm run test:bench
+    npm run test:bench &&
+    npm run test:check-bundle
 }
 
 step "worktree" fail git -C "$repo" worktree add --detach "$wt" "$target"
@@ -215,7 +216,7 @@ else
   skip "npm run check" "$no_frontend"
 fi
 if [ "$need_npm" = 1 ]; then
-  step "npm run build" fail npm run build
+  step "npm run build" fail bash -c "npm run build && npm run check:bundle"
 else
   skip "npm run build" "no Rust or frontend changes in push"
 fi

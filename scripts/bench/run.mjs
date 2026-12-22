@@ -16,6 +16,7 @@ import { cpus, tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { startupGzipBytes } from "../check-bundle.mjs";
 import { mockIpcSource } from "./mock-ipc.mjs";
 import { compareToBaseline, median } from "./compare.mjs";
 
@@ -68,7 +69,7 @@ function buildPage(outDir) {
 
 function bundleSizes(outDir) {
   const assets = join(outDir, "assets");
-  const totals = { jsBytes: 0, jsGzipBytes: 0, cssBytes: 0, cssGzipBytes: 0 };
+  const totals = { startupJsGzipBytes: startupGzipBytes(outDir), jsBytes: 0, jsGzipBytes: 0, cssBytes: 0, cssGzipBytes: 0 };
   for (const name of readdirSync(assets)) {
     const kind = extname(name) === ".js" ? "js" : extname(name) === ".css" ? "css" : null;
     if (!kind) continue;
@@ -275,7 +276,7 @@ async function main() {
     };
 
     console.log(
-      `Bundle: JS ${(bundle.jsBytes / 1024).toFixed(0)} KB (${(bundle.jsGzipBytes / 1024).toFixed(1)} KB gzip), ` +
+      `Bundle: JS ${(bundle.jsBytes / 1024).toFixed(0)} KB (${(bundle.jsGzipBytes / 1024).toFixed(1)} KB gzip, ${(bundle.startupJsGzipBytes / 1024).toFixed(1)} KB of it at startup), ` +
         `CSS ${(bundle.cssBytes / 1024).toFixed(0)} KB (${(bundle.cssGzipBytes / 1024).toFixed(1)} KB gzip)`,
     );
     printTable(scenarios);

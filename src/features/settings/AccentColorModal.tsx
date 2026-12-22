@@ -3,15 +3,8 @@ import { createPortal } from "react-dom";
 import { useModalA11y } from "../../shared/hooks/useModalA11y";
 import { useModalClosePolicy } from "../../shared/hooks/useModalClosePolicy";
 import { useAccentColor, useThemePreference } from "../../shared/hooks/usePreferences";
-import {
-  DEFAULT_ACCENT_COLOR,
-  MODAL_ACCENT_PRESETS,
-  contrastingTextOnFill,
-  hexToHsv,
-  hsvToHex,
-  normalizeAccentColor,
-  type Hsv,
-} from "../../shared/lib/accent-color";
+import { DEFAULT_ACCENT_COLOR, contrastingTextOnFill, normalizeAccentColor } from "../../shared/lib/accent-color";
+import { MODAL_ACCENT_PRESETS, hexToHsv, hsvToHex, type Hsv } from "../../shared/lib/accent-picker";
 import { resolveTheme } from "../../shared/lib/theme";
 import { ArrowLeftIcon, PlusIcon } from "../../shared/ui/icons";
 import { ModalDialog } from "../../shared/ui/ModalDialog";

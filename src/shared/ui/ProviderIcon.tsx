@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 import type { Provider } from "../../types";
-import antigravityIcon from "./antigravity-icon.png";
+import antigravityIcon from "./antigravity-icon.webp?no-inline";
 
 type ProviderIconProps = SVGProps<SVGSVGElement> & {
   provider: Provider;
@@ -26,7 +26,9 @@ export function ProviderIcon({ provider, className, ...props }: ProviderIconProp
   if (provider === "antigravity") {
     return (
       // Official full-color mark from the Antigravity press kit. The file's empty margin is trimmed
-      // so it fills its chip the way the other providers' marks do. AI Studio keeps the Google G.
+      // so it fills its chip the way the other providers' marks do, and it is 160px, enough for the
+      // largest chip on a 3x screen. A file of its own (`no-inline`), not base64 in the startup code.
+      // AI Studio keeps the Google G.
       <img src={antigravityIcon} alt="Antigravity" draggable={false} className={className} />
     );
   }

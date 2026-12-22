@@ -42,14 +42,17 @@ export function compareToBaseline(baseline, current) {
   const lines = [];
   const regressions = [];
 
-  for (const kind of ["js", "css"]) {
-    const key = `${kind}GzipBytes`;
+  for (const [key, name] of [
+    ["startupJsGzipBytes", "startup JS"],
+    ["jsGzipBytes", "JS"],
+    ["cssGzipBytes", "CSS"],
+  ]) {
     const before = baseline.bundle?.[key];
     const after = current.bundle?.[key];
     if (before === undefined || after === undefined) continue;
-    lines.push(`bundle ${kind.toUpperCase()} gzip ${before} -> ${after} B (${percent(before, after)})`);
+    lines.push(`bundle ${name} gzip ${before} -> ${after} B (${percent(before, after)})`);
     if (after > before * (1 + TOLERANCE.bundleGzipBytes)) {
-      regressions.push(`bundle ${kind.toUpperCase()} gzip ${before} -> ${after} B`);
+      regressions.push(`bundle ${name} gzip ${before} -> ${after} B`);
     }
   }
 
