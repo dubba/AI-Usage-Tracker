@@ -85,6 +85,9 @@ pub(crate) fn save_provider_secret_with(
     // fails, later loads still return this secret (not the stale, possibly
     // revoked one) and the next save retries the write.
     remember_secret_with_state(account_id, secret.clone(), true);
+    // Before writing: the sweep of orphaned entries may be running (`orphan_sweep`).
+    #[cfg(not(target_os = "android"))]
+    orphan_sweep::SAVED_THIS_RUN.note(account_id);
     persist(account_id, secret)?;
     mark_secret_clean(account_id, secret);
     Ok(())

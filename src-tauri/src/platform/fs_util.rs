@@ -28,114 +28,17 @@ pub fn restrict_private_permissions(path: &Path) -> Result<(), String> {
     })
 }
 
-/// Windows owner-only ACL hardening via `icacls`.
+/// Replaces the access list with full control for the current user only (see `windows_acl`).
 ///
-/// Removes inherited ACEs and grants full control to the current user only
-/// (`(OI)(CI)` object/container inherit for directories, plain `F` for
-/// files). Fails closed: if the ACL cannot be applied, the caller must treat
-/// the file/dir as unprotected and abort the write rather than leaving a
-/// world-readable secret behind.
+/// Fails closed: if that cannot be applied, the caller must treat the file or folder as
+/// unprotected and abort the write rather than leave it readable by others.
 ///
-/// The grant names the user by SID (`*S-1-…`), not by the `USERNAME`
-/// environment variable, which is unreliable on domain accounts and can be
-/// changed by anything that starts this process. Both helper tools run from
-/// `System32` by absolute path so nothing on `PATH` or in the working
-/// directory can stand in for them. They are started with no console window,
-/// so a launch does not flash a terminal for each file.
-///
-/// Secrets themselves live in Windows Credential Manager (DPAPI-backed) via
-/// the `keyring` crate in release builds; this function protects the metadata
-/// and debug-fallback files that remain on disk.
+/// Secrets themselves live in Windows Credential Manager (DPAPI-backed) via the `keyring` crate in
+/// release builds; this function protects the metadata and debug-fallback files that remain on
+/// disk.
 #[cfg(windows)]
 pub fn restrict_private_permissions(path: &Path) -> Result<(), String> {
-    let sid = current_user_sid()?;
-    let grant = if path.is_dir() {
-        format!("*{sid}:(OI)(CI)F")
-    } else {
-        format!("*{sid}:F")
-    };
-    let output = hidden_command(system32_tool("icacls.exe"))
-        .arg(path)
-        .arg("/inheritance:r")
-        .arg("/grant:r")
-        .arg(&grant)
-        .output()
-        .map_err(|error| format!("Unable to harden file permissions (icacls): {error}"))?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "Unable to restrict permissions for {}: {}",
-            path.display(),
-            detail.trim()
-        ));
-    }
-    Ok(())
-}
-
-/// A tool from the Windows `System32` folder, by absolute path.
-#[cfg(windows)]
-fn system32_tool(name: &str) -> PathBuf {
-    let root = std::env::var_os("SystemRoot")
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "C:\\Windows".into());
-    Path::new(&root).join("System32").join(name)
-}
-
-/// `CreateProcess` flag: run a console program without allocating a console.
-///
-/// `whoami` and `icacls` are console programs. Started from this GUI app with
-/// the default flags, each one opens its own terminal (a Windows Terminal
-/// window, when that is the default console host). Stdout and stderr stay
-/// piped, so `.output()` still returns their text.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
-
-/// Starts `program` with no console window.
-#[cfg(windows)]
-fn hidden_command(program: PathBuf) -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    let mut command = std::process::Command::new(program);
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
-}
-
-/// The current user's SID, looked up once per process.
-#[cfg(windows)]
-fn current_user_sid() -> Result<String, String> {
-    use std::sync::OnceLock;
-
-    static SID: OnceLock<String> = OnceLock::new();
-    if let Some(sid) = SID.get() {
-        return Ok(sid.clone());
-    }
-    let output = hidden_command(system32_tool("whoami.exe"))
-        .args(["/user", "/fo", "csv", "/nh"])
-        .output()
-        .map_err(|error| {
-            format!("Unable to determine the current user for file ACL hardening: {error}")
-        })?;
-    let sid = output
-        .status
-        .success()
-        .then(|| parse_whoami_sid(&String::from_utf8_lossy(&output.stdout)))
-        .flatten()
-        .ok_or_else(|| "Unable to determine the current user for file ACL hardening".to_string())?;
-    Ok(SID.get_or_init(|| sid).clone())
-}
-
-/// Extracts the SID from `whoami /user /fo csv /nh` output, which looks like
-/// `"DOMAIN\user","S-1-5-21-1-2-3-1001"`. Anything that is not a well-formed
-/// SID is rejected, because the value ends up in an `icacls` argument.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn parse_whoami_sid(output: &str) -> Option<String> {
-    let sid = output.trim().rsplit(',').next()?.trim().trim_matches('"');
-    let parts: Vec<&str> = sid.split('-').collect();
-    let well_formed = parts.len() >= 4
-        && parts[0] == "S"
-        && parts[1..]
-            .iter()
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
-    well_formed.then(|| sid.to_string())
+    super::windows_acl::restrict_to_current_user(path)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -145,9 +48,9 @@ pub fn restrict_private_permissions(_path: &Path) -> Result<(), String> {
     Err("Private file permissions are not supported on this platform".into())
 }
 
-/// Paths already hardened by this process. On Windows every hardening spawns
-/// `icacls`, and an account update used to spawn it about six times, so paths
-/// are hardened once and later writes rely on the ACL they already have.
+/// Paths already hardened by this process. On Windows an access list set on a
+/// folder is also applied to everything inside it, so paths are hardened once
+/// and later writes rely on the list they already have.
 static HARDENED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 /// Runs `harden` for `path` unless this process already did so successfully.
@@ -240,8 +143,8 @@ pub fn atomic_write_private(path: &Path, payload: &[u8]) -> Result<(), String> {
     // Harden the temp inode before it becomes visible at the destination.
     // tempfile creates 0600 on Unix already; this also covers umask gaps and
     // applies the Windows owner-only ACL. On Windows a file created inside an
-    // already-hardened directory inherits its owner-only ACL, so the extra
-    // `icacls` is skipped there.
+    // already-hardened directory inherits its owner-only ACL, so it is not
+    // set again there.
     let inherits_owner_only_acl = cfg!(windows) && is_hardened(parent);
     if !inherits_owner_only_acl {
         if let Err(error) = restrict_private_permissions(tmp.path()) {
@@ -266,33 +169,6 @@ pub fn atomic_write_private(path: &Path, payload: &[u8]) -> Result<(), String> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
-
-    #[cfg(windows)]
-    #[test]
-    fn hidden_command_still_returns_whoami_output() {
-        let output = hidden_command(system32_tool("whoami.exe"))
-            .args(["/user", "/fo", "csv", "/nh"])
-            .output()
-            .expect("whoami");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(parse_whoami_sid(&String::from_utf8_lossy(&output.stdout)).is_some());
-    }
-
-    #[test]
-    fn whoami_output_yields_only_a_well_formed_sid() {
-        assert_eq!(
-            parse_whoami_sid("\"desktop\\momo\",\"S-1-5-21-111-222-333-1001\"\r\n").as_deref(),
-            Some("S-1-5-21-111-222-333-1001")
-        );
-        assert_eq!(parse_whoami_sid(""), None);
-        assert_eq!(parse_whoami_sid("\"user\",\"not-a-sid\""), None);
-        assert_eq!(parse_whoami_sid("\"user\",\"S-1-5-21-1;calc\""), None);
-        assert_eq!(parse_whoami_sid("\"user\",\"S-1-\""), None);
-    }
 
     #[test]
     fn atomic_write_private_creates_owner_only_files() {

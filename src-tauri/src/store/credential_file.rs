@@ -12,7 +12,7 @@
 
 use crate::platform::fs_util::atomic_write_private;
 use crate::store::UpgradeReport;
-use std::{fs, path::Path};
+use std::{fs, io::Read, path::Path};
 
 /// Marks a sealed credential file. Plaintext credentials are JSON or a bare
 /// token, neither of which can start with these bytes.
@@ -135,6 +135,17 @@ pub fn read_credential_file(
     Ok(opened.plaintext)
 }
 
+/// Whether the file at `path` is sealed, from its first bytes only.
+fn is_sealed_file(path: &Path) -> std::io::Result<bool> {
+    let mut start = [0; SEALED_MAGIC.len()];
+    match fs::File::open(path)?.read_exact(&mut start) {
+        Ok(()) => Ok(start == SEALED_MAGIC),
+        // Shorter than the marker.
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Seals every plaintext credential file in `dir`. Run at startup so nothing
 /// stays readable just because its account has not been refreshed yet, and
 /// again while any file is still plaintext.
@@ -152,13 +163,13 @@ pub fn upgrade_directory(cipher: Option<&dyn SecretCipher>, dir: &Path) -> Upgra
         if !path.is_file() || path.extension().is_some_and(|ext| ext == "tmp") {
             continue;
         }
+        if is_sealed_file(&path).unwrap_or(false) {
+            continue;
+        }
         let Ok(stored) = fs::read(&path) else {
             note_unprotected(&mut report, &path);
             continue;
         };
-        if stored.starts_with(SEALED_MAGIC) {
-            continue;
-        }
         if write_credential_file(cipher, &path, &stored).is_ok() {
             report.upgraded += 1;
         } else {

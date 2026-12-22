@@ -4,7 +4,7 @@ use crate::{
     refresh_loop::run_account_refresh_loop,
 };
 use crate::{diagnostics, startup, state::AppState};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tauri::AppHandle;
 use tauri::Manager;
 
@@ -16,6 +16,10 @@ pub(crate) static BACKEND_INIT: parking_lot::Mutex<()> = parking_lot::Mutex::new
 /// and the UI that opens later use one `AppState`, never two writers on the
 /// same files. Only read or written while holding `BACKEND_INIT`.
 static SHARED_STATE: parking_lot::Mutex<Option<Arc<AppState>>> = parking_lot::Mutex::new(None);
+
+/// How long after the backend is ready the clean-ups of earlier runs start, so the window and its
+/// first snapshot come first.
+const HOUSEKEEPING_DELAY: Duration = Duration::from_secs(1);
 
 /// Loads saved data, manages the shared state, and starts the background
 /// tasks. Safe to call again after a failure, and a no-op once it succeeded.
@@ -35,8 +39,67 @@ pub(crate) fn initialize_backend(app: &AppHandle) -> Result<(), startup::Startup
     *GLOBAL_APP_HANDLE.lock() = Some(app.clone());
     app.manage(state.clone());
     tauri::async_runtime::spawn(run_account_refresh_loop(state.clone()));
-    tauri::async_runtime::spawn(crate::page_events::run(state));
+    tauri::async_runtime::spawn(crate::page_events::run(state.clone()));
+    std::thread::spawn(move || {
+        std::thread::sleep(HOUSEKEEPING_DELAY);
+        housekeeping(&state, &data_dir);
+    });
     Ok(())
+}
+
+/// Removes what earlier runs and versions left behind. Runs once per launch on its own thread,
+/// while the app is already in use, so everything here must be safe next to a sign-in, an import
+/// or a refresh. Not part of a phone's background refresh, which has seconds to run.
+fn housekeeping(state: &AppState, data_dir: &std::path::Path) {
+    let mut phases = crate::perf::Phases::new();
+    // Grok, OpenCode and provider OAuth login profiles a crash or kill left in the temp folder. A
+    // sign-in already open keeps its own.
+    #[cfg(desktop)]
+    crate::auth::login_profile::sweep_all_stale_profiles();
+    phases.mark("sign-in profiles");
+
+    if crate::store::owns_shared_credentials(data_dir) {
+        // The Paseo Bridge (local API) is gone; its access token must not stay behind in the
+        // Keychain, Credential Manager or credentials folder.
+        crate::store::forget_bridge_token();
+    } else {
+        // A copy built with another identifier shares the credential service names but not the
+        // account list, so it leaves the real app's token and saved sign-ins alone.
+        diagnostics::info(
+            "Not the shipped app's data folder: saved sign-ins of other copies are left alone",
+        );
+    }
+    // Saved sign-ins whose account is gone still hold refresh tokens (N-05). One being saved right
+    // now is not deleted (see `orphan_sweep`).
+    #[cfg(all(
+        any(target_os = "macos", target_os = "ios", windows),
+        not(debug_assertions)
+    ))]
+    crate::store::sweep_orphaned_credentials(
+        data_dir,
+        &state
+            .store
+            .list()
+            .into_iter()
+            .map(|account| account.id)
+            .collect::<Vec<_>>(),
+    );
+    #[cfg(not(all(
+        any(target_os = "macos", target_os = "ios", windows),
+        not(debug_assertions)
+    )))]
+    let _ = state;
+    phases.mark("saved sign-ins");
+    // Sign-ins saved before the background refresh existed are readable only while
+    // the phone is unlocked. Converting them needs an unlocked phone, which the
+    // app has whenever the user opens it.
+    #[cfg(all(target_os = "ios", not(debug_assertions)))]
+    crate::store::allow_background_credential_access();
+    diagnostics::info(&format!(
+        "Housekeeping done in {} ({})",
+        crate::perf::format_duration(phases.total()),
+        phases.describe(),
+    ));
 }
 
 /// The state for a refresh that runs without a window. It has no app handle, so
@@ -82,11 +145,6 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     // Account details, logs and sign-in site data stay out of iCloud and computer backups (N-09).
     #[cfg(target_os = "ios")]
     crate::platform::ios_backup::exclude_app_data_from_backup(&data_dir);
-    // Crash-safe cleanup: remove stale private Grok, OpenCode and provider OAuth login
-    // profiles left by a previous crash/kill before any new login window opens.
-    #[cfg(desktop)]
-    crate::auth::login_profile::sweep_all_stale_profiles();
-
     phases.mark("platform prep");
 
     // Ensure a fresh install or reinstall starts clean without inheriting stale credentials.
@@ -96,13 +154,6 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
     // there is no platform cipher elsewhere, so this does nothing).
     #[cfg(target_os = "android")]
     let credential_upgrade = crate::store::upgrade_plaintext_credentials();
-
-    // The Paseo Bridge (local API) is gone; its access token must not stay behind in the
-    // Keychain, Credential Manager or credentials folder. A copy built with another identifier
-    // leaves it to the shipped app, whose entry it is.
-    if crate::store::owns_shared_credentials(&data_dir) {
-        crate::store::forget_bridge_token();
-    }
     phases.mark("install checks");
     let state = Arc::new(AppState::new(data_dir.clone()).map_err(|error| {
         issue(
@@ -111,35 +162,6 @@ fn build_state(data_dir: &std::path::Path) -> Result<Arc<AppState>, startup::Sta
         )
     })?);
     phases.mark("load data");
-    // A copy built with another identifier shares the credential service names but not the
-    // account list, so it leaves the real app's saved sign-ins alone (see
-    // `owns_shared_credentials`).
-    if !crate::store::owns_shared_credentials(&data_dir) {
-        diagnostics::info(
-            "Not the shipped app's data folder: saved sign-ins of other copies are left alone",
-        );
-    }
-    // Saved sign-ins whose account is gone still hold refresh tokens. Swept here, before the
-    // refresh loop or any window can save a new one (N-05).
-    #[cfg(all(
-        any(target_os = "macos", target_os = "ios", windows),
-        not(debug_assertions)
-    ))]
-    crate::store::sweep_orphaned_credentials(
-        &data_dir,
-        &state
-            .store
-            .list()
-            .into_iter()
-            .map(|account| account.id)
-            .collect::<Vec<_>>(),
-    );
-    phases.mark("sign-in sweep");
-    // Sign-ins saved before the background refresh existed are readable only while
-    // the phone is unlocked. Converting them needs an unlocked phone, which the
-    // app has whenever the user opens it.
-    #[cfg(all(target_os = "ios", not(debug_assertions)))]
-    crate::store::allow_background_credential_access();
     #[cfg(target_os = "android")]
     state.set_unprotected_credentials(
         credential_upgrade.failed,

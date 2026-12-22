@@ -22,3 +22,5 @@ pub(crate) mod macos_notifications;
 pub(crate) mod share_sheet;
 pub(crate) mod tray;
 pub(crate) mod wifi;
+#[cfg(windows)]
+mod windows_acl;
