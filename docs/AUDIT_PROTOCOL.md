@@ -153,7 +153,7 @@ Act as a penetration tester. For each path give prerequisites, steps, impact, li
 
 ## Pass 6: Platform-specific security and behaviour
 
-**Android** (`src-tauri/gen/android/`): exported flags on every component in `AndroidManifest.xml`; `ApkInstallReceiver.kt`, `BootReceiver.kt` (who can trigger them, intent validation, package and signature verification before install); `platform/apk_install.rs` update integrity; `network_security_config.xml`; `file_paths.xml` FileProvider scope; `allowBackup` and `data_extraction_rules.xml`; WebView settings (file access, JavaScript interfaces); `CredentialVault.kt` Keystore parameters; ProGuard rules; permissions requested vs used; behaviour in Doze, background kill, and boot.
+**Android** (`src-tauri/gen/android/`): exported flags on every component in `AndroidManifest.xml`; `ApkInstallReceiver.kt` (who can trigger it, intent validation, package and signature verification before install); `platform/apk_install.rs` update integrity; `network_security_config.xml`; `file_paths.xml` FileProvider scope; `allowBackup` and `data_extraction_rules.xml`; WebView settings (file access, JavaScript interfaces); `CredentialVault.kt` Keystore parameters; ProGuard rules; permissions requested vs used; behaviour in Doze and background kill; that nothing of the app's own starts at boot.
 
 **macOS:** `Entitlements.plist` (every entitlement justified), hardened runtime, notarization, Keychain access group and prompt behaviour across updates, `Info.plist` usage strings.
 

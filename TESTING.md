@@ -11,8 +11,8 @@ its assertions would plausibly fail if the guard were removed.
 
 | Suite | Command | Scope |
 | --- | --- | --- |
-| Frontend unit tests | `npm test` (`vitest run`) | 135 `*.test.ts(x)` files under `src/` |
-| Rust tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace` (the app crate and `crates/usage-core`) | 813 `#[test]`/`#[tokio::test]` in 84 files, some platform-only (all lib unit tests; no `src-tauri/tests/` integration dir, no doc tests) |
+| Frontend unit tests | `npm test` (`vitest run`) | 136 `*.test.ts(x)` files under `src/` |
+| Rust tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace` (the app crate and `crates/usage-core`) | 824 `#[test]`/`#[tokio::test]` in 85 files, some platform-only (all lib unit tests; no `src-tauri/tests/` integration dir, no doc tests) |
 | Release-script tests | `npm run test:resolve-version`, `test:release-notes`, `test:sidestore-source`, `test:updater-manifest`, `test:macos-uninstall`, `test:workflows`, `test:tauri-dev`, `test:bench` | 8 `node --test` suites in `scripts/` |
 | Renderer benchmark (manual) | `npm run bench` (`scripts/bench/README.md`) | startup, idle and reload cost in headless Chrome with a fake IPC bridge; `--check` fails when DOM nodes, IPC calls or bundle bytes grow past `scripts/bench/baseline.json` |
 | Type check + lint | `npm run check` | `tsc -b` + `oxlint src` |
@@ -155,6 +155,15 @@ guard.
 | The phone "Account connected" page has a red close button that links to the app page and needs no script; desktop pages have none | `result_pages.rs` (`close_button_markup`, `close_button_html`) | `the_close_button_is_a_script_free_link_to_the_app_page`, `only_phone_connected_pages_get_the_close_button` (result_pages.rs) | guards the markup; the tap itself was checked on an Android emulator, not on iOS and not in CI |
 | Sign-in failure messages do not echo provider replies | `auth/oauth/`, `auth/google_ai_studio_oauth/` | `login_response_parse_errors_do_not_echo_the_reply` (auth/oauth/tests.rs:769; source scan, fails on a `{error}` in a parse message) | guards |
 | The dev server listens on this machine only and serves only the app's files, never gitignored ones beside them (signing secrets, audit reports) | `vite.config.ts` (`server.host`, `server.fs.allow`) | `src/dev-server.test.ts` (starts the real config) | guards |
+| Just-after-launch clean-up cannot delete a sign-in saved since the app started | `store/credentials/orphan_sweep.rs` (`SavedThisRun`), `backend.rs` (`housekeeping`) | `an_entry_saved_in_this_run_is_kept`, `every_save_is_noted_before_it_is_written`, `a_save_waits_for_a_deletion_that_has_begun`, `the_sweep_runs_after_launch_and_knows_what_was_saved_since` | guards; the real Keychain and Credential Manager are not used |
+| Sign-in window profiles are deleted once the window is gone, and a sweep leaves an open sign-in's alone | `auth/login_profile.rs` | `a_sweep_leaves_the_profile_of_an_open_sign_in`, `a_profile_whose_files_are_still_open_is_tried_again` | guards |
+| A phone's background run stops when told to, starts no further request after that, and lets running ones save | `refresh_loop.rs` (`block_on_refresh`), `usage/deadline.rs` (`StopSignal`), `usage.rs` | `a_background_run_the_phone_ends_returns_at_once`, `a_background_run_past_its_time_stops_and_lets_running_refreshes_save`, `a_stopped_wave_starts_nothing_more_and_lets_running_refreshes_finish` | guards; **iOS's own task and WorkManager's schedule are not exercised** |
+| Phones are woken only at the refresh interval, and not when no account would be refreshed | `refresh_loop.rs` (`background_period_minutes`) | `background_runs_follow_the_accounts_and_the_refresh_interval`, `the_background_slack_covers_the_flex_window` | guards |
+| A panic in an iOS sign-in popup callback does not reach WebKit | `auth/ios_popups.rs` (`guarded`) | `a_panic_in_a_popup_callback_does_not_reach_webkit` | iOS-only: CI compiles the guard, and the test runs nowhere |
+| Usage history is read on first use, and older months without holding up a refresh | `history/store.rs` | `nothing_is_read_until_the_history_is_first_used`, `the_first_use_can_be_reading_removing_or_clearing`, `older_months_are_read_without_holding_up_a_refresh` | guards |
+| Windows files and folders are readable by the current user only | `platform/windows_acl.rs` | `a_file_and_a_folder_end_up_with_the_current_user_only`, `a_missing_path_or_a_bad_sid_fails`, `the_sid_is_the_one_whoami_reports` | Windows only: run in CI |
+| Android: nothing of the app's own starts at boot, and a destroyed activity releases the Wi-Fi binding | `AndroidManifest.xml`, `MainActivity.kt` | `nothing_in_the_app_starts_at_boot`, `a_destroyed_activity_releases_what_pairing_held` (android_bridge_contract.rs) | guards the source text |
+| The alert dialog says when the phone's notifications are off, before saving and after a refused prompt | `src/features/accounts/AccountAlertModal.tsx`, `src/features/alerts/useAlertPermission.ts` | `AccountAlertModal.test.tsx` ("when the phone's notifications are turned off" block) | guards the dialog; the phones' own answers are not exercised |
 | Windows start-at-login command quotes the executable path | `platform/autostart.rs:1-54` | `the_windows_autostart_command_quotes_a_path_with_spaces` (platform/autostart.rs:61) | guards the formatting; **the registry rewrite is Windows-only and untested here** |
 
 ## Known coverage gaps
@@ -167,9 +176,9 @@ rediscover it.
    - OAuth `state` mismatch rejection (auth/oauth/desktop_window.rs:195) — no direct test.
    - Updater fail-closed on missing `.apk.sha256` (updater/mod.rs:180-186) — no test.
    - Android APK max-size and magic-byte download rules (updater/) — no test. (The host and redirect rules are covered; see the map above.)
-2. **`commands/` has few tests** (`auth.rs`, `error.rs`) across 65 command functions. Most commands are thin: their checks are tested where the work happens (`history/report/tests.rs`, `usage-core/src/alerts/tests.rs` for which alerts can be turned on).
+2. **`commands/` has few tests** (`auth.rs`, `error.rs`) across 63 commands. Most commands are thin: their checks are tested where the work happens (`history/report/tests.rs`, `usage-core/src/alerts/tests.rs` for which alerts can be turned on).
 3. **Frontend screens with no dedicated tests**: `SettingsView`,
-   `GoogleAiStudioUsageModal`, `BucketModal`, `AccountAlertModal`,
+   `GoogleAiStudioUsageModal`, `BucketModal`,
    plus the `useAppSettings` hook (only indirectly exercised; `useDashboardData`, `useAppUpdate` and `useAccountActions` now have direct tests).
    `AccountsView` covers the empty-dashboard Link Devices / Other Provider actions.
 4. **No integration or E2E harness** (no `src-tauri/tests/`, no browser/device tests) and

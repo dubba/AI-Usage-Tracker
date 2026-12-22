@@ -1,18 +1,27 @@
 # Changelog
 
-## Unreleased (6 changes)
+## Unreleased (15 changes)
 
-### Improved (4)
+### Improved (8)
 
 - Account cards now update within a moment of new usage arriving, instead of up to 30 seconds later, and during a long refresh they fill in as each account finishes.
 - The app does much less while it is open and nothing is happening: it no longer asks itself for the latest accounts every 30 seconds.
 - Signing in and Sync Devices show each step as soon as it happens, and no longer check for it about once a second.
 - On phones, the gear next to the Settings title no longer sits inside a box, and it is now the same size as the title text.
+- The app starts with less to do: cleaning up after earlier runs now happens just after it opens, and usage history is read only when it is needed. On Windows it no longer starts helper programs to protect its files.
+- When a phone's notifications are turned off for the app, the alert settings of an account now say so, with a button that opens the phone's settings.
+- On phones, refreshing in the background now follows the refresh interval in Settings (at most every 15 minutes) and stops when there is no account to refresh, which saves battery.
+- Opening an older week in Usage no longer holds up a refresh that is saving new readings.
 
-### Fixed (2)
+### Fixed (7)
 
 - Closing Sync Devices right after opening it no longer leaves part of it running in the background.
 - Leaving a Sync Devices code screen and starting again at once can no longer cancel the new code.
+- A background refresh on a phone that runs out of time now stops cleanly and saves what it already has, instead of being cut off in the middle.
+- The temporary browser data of a sign-in window is now deleted as soon as the window closes on Mac and Windows, instead of the next time the app starts.
+- On iPhone and iPad, finishing a sign-in or removing an account now also clears what Google's sign-in leaves under youtube.com.
+- On iPhone and iPad, an error in a sign-in popup can no longer close the whole app.
+- On Android, closing the app during Sync Devices now releases the Wi-Fi connection it was holding.
 
 ## v0.7.9 - 2026-12-20 (31 changes)
 
