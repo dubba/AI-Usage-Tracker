@@ -214,7 +214,7 @@ pub async fn start_login(
 
     #[cfg(desktop)]
     {
-        let (login_window, temp_data_dir) = login_window::open_cookie_login_window(
+        let login_window = login_window::open_cookie_login_window(
             &app,
             &state,
             &attempt_id,
@@ -237,7 +237,7 @@ pub async fn start_login(
             },
             |builder| builder,
         )?;
-        start_cookie_poll(login_window, attempt, Some(temp_data_dir));
+        start_cookie_poll(login_window, attempt);
 
         pending.keep();
         Ok(LoginStart {
@@ -273,7 +273,7 @@ async fn start_mobile_login(
     // The poll reads cookies on its first iteration, so the previous session
     // has to be gone before that thread starts. An empty jar keeps waiting.
     crate::auth::mobile_auth::forget_provider_sign_in(&window);
-    start_cookie_poll(window, attempt, None);
+    start_cookie_poll(window, attempt);
     crate::auth::mobile_auth::open_in_main_webview(
         app,
         state.clone(),
@@ -296,19 +296,12 @@ async fn start_mobile_login(
     })
 }
 
-fn start_cookie_poll(
-    window: WebviewWindow,
-    attempt: LoginAttempt,
-    temp_data_dir: Option<std::path::PathBuf>,
-) {
+fn start_cookie_poll(window: WebviewWindow, attempt: LoginAttempt) {
     let capture_in_flight = Arc::new(AtomicBool::new(false));
     std::thread::spawn(move || {
         let mut last_attempted_header: Option<String> = None;
         for _ in 0..COOKIE_POLL_ATTEMPTS {
             if !attempt.state.login_is_waiting(&attempt.attempt_id) {
-                if let Some(dir) = &temp_data_dir {
-                    let _ = std::fs::remove_dir_all(dir);
-                }
                 break;
             }
 
@@ -322,16 +315,12 @@ fn start_cookie_poll(
                             cookie_header,
                             window.clone(),
                             capture_in_flight.clone(),
-                            temp_data_dir.clone(),
                         ));
                     }
                 }
             }
 
             std::thread::sleep(Duration::from_millis(COOKIE_POLL_INTERVAL_MS));
-        }
-        if let Some(dir) = &temp_data_dir {
-            let _ = std::fs::remove_dir_all(dir);
         }
     });
 }
@@ -341,7 +330,6 @@ async fn complete_cookie_login(
     cookie_header: String,
     window: WebviewWindow,
     capture_in_flight: Arc<AtomicBool>,
-    temp_data_dir: Option<std::path::PathBuf>,
 ) {
     let LoginAttempt {
         state,
@@ -350,9 +338,6 @@ async fn complete_cookie_login(
         reconnect_account_id,
     } = attempt;
     if !state.login_is_waiting(&attempt_id) {
-        if let Some(dir) = &temp_data_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
         return;
     }
 
@@ -392,9 +377,6 @@ async fn complete_cookie_login(
     // From here a cancel waits for the save: the account is either not saved, or saved and
     // shown as connected.
     let Some(claim) = state.claim_login_save(&attempt_id) else {
-        if let Some(dir) = &temp_data_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
         close_login_window(&window);
         return;
     };
@@ -410,9 +392,6 @@ async fn complete_cookie_login(
     let normalized_cookie = match normalize_cookie_header(&cookie_header) {
         Ok(value) => value,
         Err(error) => {
-            if let Some(dir) = &temp_data_dir {
-                let _ = std::fs::remove_dir_all(dir);
-            }
             drop(claim);
             state.fail_login_if_waiting(&attempt_id, error);
             close_login_window(&window);
@@ -428,9 +407,6 @@ async fn complete_cookie_login(
         )
         .await
     {
-        if let Some(dir) = &temp_data_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
         drop(claim);
         state.fail_login_if_waiting(
             &attempt_id,
@@ -445,9 +421,6 @@ async fn complete_cookie_login(
         Err(_) => match state.store.get(&account_id) {
             Some(account) => account,
             None => {
-                if let Some(dir) = &temp_data_dir {
-                    let _ = std::fs::remove_dir_all(dir);
-                }
                 drop(claim);
                 state.fail_login_if_waiting(
                     &attempt_id,
@@ -460,9 +433,6 @@ async fn complete_cookie_login(
     };
 
     finish_window_login(claim, account, window);
-    if let Some(dir) = &temp_data_dir {
-        let _ = std::fs::remove_dir_all(dir);
-    }
 }
 
 fn close_login_window(window: &WebviewWindow) {

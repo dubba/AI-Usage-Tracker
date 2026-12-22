@@ -79,9 +79,13 @@ pub(crate) fn host_is_sign_in(host: &str) -> bool {
         .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
 }
 
-/// True when a WebView cookie domain belongs to a sign-in host.
-/// A leading dot (`.google.com`) covers subdomains. The app origin and
-/// loopback addresses are never sign-in cookies.
+/// True when a WebView cookie domain, or the site name WebKit gives a record of
+/// stored data, belongs to a sign-in host. A leading dot (`.google.com`) covers
+/// subdomains. So does the site a sign-in host is part of: `accounts.youtube.com`
+/// leaves cookies for all of `.youtube.com`, and WebKit files its data under
+/// `youtube.com`. That widens only what is deleted, never where a sign-in may
+/// navigate ([`host_is_sign_in`]). The app origin and loopback addresses are
+/// never sign-in cookies.
 #[cfg_attr(not(any(test, mobile)), allow(dead_code))]
 pub(crate) fn cookie_domain_is_sign_in(domain: &str) -> bool {
     let host = domain
@@ -96,7 +100,11 @@ pub(crate) fn cookie_domain_is_sign_in(domain: &str) -> bool {
     {
         return false;
     }
-    host_is_sign_in(&host)
+    let is_site_of_sign_in_host = host.contains('.')
+        && SIGN_IN_HOSTS
+            .iter()
+            .any(|sign_in| sign_in.ends_with(&format!(".{host}")));
+    host_is_sign_in(&host) || is_site_of_sign_in_host
 }
 
 /// True when `url` is one of the app's own pages (not a sign-in or external host).
@@ -413,6 +421,9 @@ mod tests {
             "auth.openai.com",
             "login.microsoftonline.com",
             "opencode.ai",
+            // Left by the hop through accounts.youtube.com.
+            ".youtube.com",
+            "youtube.com",
         ] {
             assert!(cookie_domain_is_sign_in(domain), "{domain}");
         }
@@ -427,9 +438,17 @@ mod tests {
             "notgoogle.com",
             "google.com.evil.test",
             "claude.ai.evil.example",
+            // Parts of a listed host's name that are not its site.
+            "com",
+            ".com",
+            "ube.com",
+            "notyoutube.com",
         ] {
             assert!(!cookie_domain_is_sign_in(domain), "{domain}");
         }
+        // Clearing youtube.com does not open it to sign-ins.
+        assert!(!host_is_sign_in("youtube.com"));
+        assert!(!host_is_sign_in("www.youtube.com"));
     }
 
     #[test]

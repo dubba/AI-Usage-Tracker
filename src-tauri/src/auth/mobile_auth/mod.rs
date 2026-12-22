@@ -613,6 +613,26 @@ mod tests {
         assert!(forget.contains("platform::clear_sign_in_data(window)"));
     }
 
+    /// The popup callbacks run on iOS only, so this reads them: each does its work inside
+    /// `guarded`, and the navigation decision is always answered.
+    #[test]
+    fn a_panic_in_a_popup_callback_does_not_reach_webkit() {
+        let popups = include_str!("../ios_popups.rs").replace("\r\n", "\n");
+        let delegate = item_body(&popups, "impl PopupDelegate {\n        ///", "\n);\n");
+        assert_eq!(
+            delegate.matches("guarded(").count(),
+            delegate.matches("#[unsafe(method(").count()
+        );
+        let create = item_body(
+            &popups,
+            "unsafe extern \"C-unwind\" fn create_popup(",
+            "\n}\n",
+        );
+        assert!(create.contains("guarded(std::ptr::null_mut()"));
+        let decide = item_body(&popups, "fn decide_policy(", "\n        }\n");
+        assert!(decide.find("});").unwrap() < decide.find("handler.call(").unwrap());
+    }
+
     #[test]
     fn the_phone_clear_drops_site_data_as_well_as_cookies() {
         // iOS: cookies, then the rest of each sign-in site's data. The app's own page

@@ -180,7 +180,6 @@ pub(crate) fn open_provider_login_window(
     let nav_callback_seen = callback_seen.clone();
     let nav_popups_handle = handle.clone();
     let nav_state = app.clone();
-    let load_dir = profile_dir.clone();
     let popup_handle = handle.clone();
     let window = match login_window::open_private_login_window(
         &handle,
@@ -209,13 +208,11 @@ pub(crate) fn open_provider_login_window(
                         if is_loopback_callback(payload.url())
                             && !close_scheduled.swap(true, Ordering::SeqCst)
                         {
-                            let close_dir = load_dir.clone();
                             tauri::async_runtime::spawn(async move {
                                 tokio::time::sleep(
                                     crate::auth::result_pages::CONNECTED_PAGE_DISPLAY,
                                 )
                                 .await;
-                                let _ = std::fs::remove_dir_all(&close_dir);
                                 crate::auth::mobile_auth::dismiss_login_window(&window);
                             });
                         }
@@ -281,7 +278,7 @@ pub(crate) fn open_provider_login_window(
     ) {
         Ok(window) => window,
         Err(error) => {
-            let _ = std::fs::remove_dir_all(&profile_dir);
+            crate::auth::login_profile::remove_profile(profile_dir);
             return Err(format!(
                 "Unable to open the sign-in window: {}",
                 crate::diagnostics::command_error(error)
@@ -290,7 +287,6 @@ pub(crate) fn open_provider_login_window(
     };
     let close_state = app.clone();
     let close_attempt = attempt_id.to_string();
-    let close_dir = profile_dir;
     let close_seen = callback_seen;
     let close_handle = handle.clone();
     window.on_window_event(move |event| {
@@ -300,8 +296,11 @@ pub(crate) fn open_provider_login_window(
         ) {
             close_provider_login_popups(&close_handle);
         }
+        // Only once the window is gone does the browser let go of the profile's files.
+        if matches!(event, WindowEvent::Destroyed) {
+            crate::auth::login_profile::remove_profile(profile_dir.clone());
+        }
         if matches!(event, WindowEvent::CloseRequested { .. }) {
-            let _ = std::fs::remove_dir_all(&close_dir);
             if !close_seen.load(Ordering::SeqCst) {
                 close_state.fail_login_if_waiting(&close_attempt, "Sign-in was canceled.".into());
                 close_state.abort_login_resources(&close_attempt);

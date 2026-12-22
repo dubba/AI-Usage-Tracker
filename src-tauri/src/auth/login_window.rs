@@ -305,8 +305,7 @@ pub(crate) struct CookieLoginWindow {
 /// Opens the cookie sign-in window of attempt `attempt_id` (Grok, OpenCode): closes one left open,
 /// gives the attempt a fresh private profile, so no earlier session can sign in a second account
 /// by itself, guards its navigation with the provider's allowlist, and ends the attempt when the
-/// window is closed or times out. `customize` adds the provider's own handlers. Returns the window
-/// and its profile directory.
+/// window is closed or times out. `customize` adds the provider's own handlers.
 #[cfg(desktop)]
 pub(crate) fn open_cookie_login_window<'a>(
     app: &'a AppHandle,
@@ -316,7 +315,7 @@ pub(crate) fn open_cookie_login_window<'a>(
     customize: impl FnOnce(
         WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
     ) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
-) -> Result<(WebviewWindow, PathBuf), String> {
+) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(spec.label) {
         crate::auth::mobile_auth::dismiss_login_window(&window);
     }
@@ -356,7 +355,7 @@ pub(crate) fn open_cookie_login_window<'a>(
     let window = match opened {
         Ok(window) => window,
         Err(error) => {
-            let _ = std::fs::remove_dir_all(&profile_dir);
+            crate::auth::login_profile::remove_profile(profile_dir);
             return Err(format!(
                 "Unable to open the {} login window: {}",
                 spec.provider,
@@ -369,7 +368,7 @@ pub(crate) fn open_cookie_login_window<'a>(
         state,
         &window,
         attempt_id,
-        &profile_dir,
+        profile_dir,
         LoginWindowEnd {
             label: spec.label,
             timeout_minutes: spec.timeout_minutes,
@@ -377,7 +376,7 @@ pub(crate) fn open_cookie_login_window<'a>(
             timed_out: spec.timed_out,
         },
     );
-    Ok((window, profile_dir))
+    Ok(window)
 }
 
 /// How `spawn_login_close_and_timeout` ends an attempt, and what it tells the user.
@@ -390,36 +389,37 @@ pub(crate) struct LoginWindowEnd {
     pub timed_out: &'static str,
 }
 
-/// Ends the attempt when the user closes the window or `timeout_minutes` pass: the profile
-/// directory is removed and a still-waiting login is failed with the matching message. On
-/// timeout the window is closed too.
+/// Ends the attempt when the user closes the window or `timeout_minutes` pass: a still-waiting
+/// login is failed with the matching message, and on timeout the window is closed too. However the
+/// window goes, its profile directory is deleted once it is gone.
 #[cfg(desktop)]
 pub(crate) fn spawn_login_close_and_timeout(
     app: &AppHandle,
     state: &Arc<AppState>,
     window: &WebviewWindow,
     attempt_id: &str,
-    profile_dir: &std::path::Path,
+    profile_dir: PathBuf,
     end: LoginWindowEnd,
 ) {
     let close_state = state.clone();
     let close_attempt = attempt_id.to_string();
-    let close_dir = profile_dir.to_path_buf();
-    window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::CloseRequested { .. }) {
-            let _ = std::fs::remove_dir_all(&close_dir);
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { .. } => {
             close_state.fail_login_if_waiting(&close_attempt, end.canceled.into());
         }
+        // Only now does the browser let go of the profile's files.
+        WindowEvent::Destroyed => {
+            crate::auth::login_profile::remove_profile(profile_dir.clone());
+        }
+        _ => {}
     });
 
     let timeout_state = state.clone();
     let timeout_attempt = attempt_id.to_string();
     let timeout_app = app.clone();
-    let timeout_dir = profile_dir.to_path_buf();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs((end.timeout_minutes * 60) as u64)).await;
         if timeout_state.login_is_waiting(&timeout_attempt) {
-            let _ = std::fs::remove_dir_all(&timeout_dir);
             timeout_state.fail_login_if_waiting(&timeout_attempt, end.timed_out.into());
             if let Some(window) = timeout_app.get_webview_window(end.label) {
                 crate::auth::mobile_auth::dismiss_login_window(&window);

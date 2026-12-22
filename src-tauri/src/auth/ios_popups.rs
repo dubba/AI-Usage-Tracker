@@ -24,6 +24,15 @@ use std::sync::Mutex;
 use tauri::Url;
 use tauri::WebviewWindow;
 
+/// Runs the body of a callback WebKit makes into this module, and returns `fallback` if it panics.
+/// A panic must not unwind into WebKit's own frames, which would end the app.
+fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| {
+        crate::diagnostics::warn("A sign-in popup callback stopped unexpectedly.");
+        fallback
+    })
+}
+
 /// Whether any sign-in popup is open. WebKit creates and closes popups only on
 /// the main thread, but the sign-in poll loop (mobile_auth) checks this from
 /// its async task, so the flag is atomic instead of part of `POPUPS`.
@@ -113,8 +122,10 @@ define_class!(
         /// The page called `window.close()`, as Google's popup does when it is done.
         #[unsafe(method(webViewDidClose:))]
         fn web_view_did_close(&self, webview: &AnyObject) {
-            crate::diagnostics::info("The sign-in popup was closed by its page.");
-            remove_popup(webview);
+            guarded((), || {
+                crate::diagnostics::info("The sign-in popup was closed by its page.");
+                remove_popup(webview);
+            });
         }
 
         /// A popup that fails to load otherwise leaves only a blank overlay and no trace.
@@ -125,7 +136,7 @@ define_class!(
             _navigation: Option<&AnyObject>,
             error: &AnyObject,
         ) {
-            log_load_failure(error);
+            guarded((), || log_load_failure(error));
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -135,7 +146,7 @@ define_class!(
             _navigation: Option<&AnyObject>,
             error: &AnyObject,
         ) {
-            log_load_failure(error);
+            guarded((), || log_load_failure(error));
         }
 
         /// The same rule as the main window during a sign-in: sign-in hosts only.
@@ -146,29 +157,34 @@ define_class!(
             action: &AnyObject,
             handler: &block2::Block<dyn Fn(isize)>,
         ) {
-            let allowed = navigation_action_url(action).is_some_and(|url| {
-                let allowed = url.as_str() == "about:blank" || is_sign_in_url(&url);
-                if !allowed {
-                    crate::diagnostics::warn(&format!(
-                        "Blocked the sign-in popup from navigating to {}",
-                        url.host_str().unwrap_or("(no host)")
-                    ));
-                }
-                allowed
+            // WebKit ends the app if the handler is never called, so it is called outside.
+            let allowed = guarded(false, || {
+                navigation_action_url(action).is_some_and(|url| {
+                    let allowed = url.as_str() == "about:blank" || is_sign_in_url(&url);
+                    if !allowed {
+                        crate::diagnostics::warn(&format!(
+                            "Blocked the sign-in popup from navigating to {}",
+                            url.host_str().unwrap_or("(no host)")
+                        ));
+                    }
+                    allowed
+                })
             });
             handler.call((if allowed { POLICY_ALLOW } else { POLICY_CANCEL },));
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, webview: &AnyObject, _navigation: Option<&AnyObject>) {
-            let script = NSString::from_str(&crate::platform::tray::with_accent_button_colors(
-                CLOSE_BUTTON_SCRIPT,
-            ));
-            let none: Option<&AnyObject> = None;
-            // SAFETY: a WKWebView, on the main thread; a nil completion handler is allowed.
-            let _: () = unsafe {
-                msg_send![webview, evaluateJavaScript: &*script, completionHandler: none]
-            };
+            guarded((), || {
+                let script = NSString::from_str(
+                    &crate::platform::tray::with_accent_button_colors(CLOSE_BUTTON_SCRIPT),
+                );
+                let none: Option<&AnyObject> = None;
+                // SAFETY: a WKWebView, on the main thread; a nil completion handler is allowed.
+                let _: () = unsafe {
+                    msg_send![webview, evaluateJavaScript: &*script, completionHandler: none]
+                };
+            });
         }
     }
 );
@@ -255,6 +271,21 @@ unsafe extern "C-unwind" fn create_popup(
     configuration: *mut AnyObject,
     action: *mut AnyObject,
     _features: *mut AnyObject,
+) -> *mut AnyObject {
+    // SAFETY: the pointers are WebKit's, passed on as they came.
+    guarded(std::ptr::null_mut(), || unsafe {
+        build_popup(opener, configuration, action)
+    })
+}
+
+/// The new popup, or null for none.
+///
+/// # Safety
+/// Each pointer is null or a valid object for the duration of the call.
+unsafe fn build_popup(
+    opener: *mut AnyObject,
+    configuration: *mut AnyObject,
+    action: *mut AnyObject,
 ) -> *mut AnyObject {
     // SAFETY: WebKit passes valid objects, or nil, for the duration of the call.
     let (Some(opener), Some(configuration), Some(action)) = (
