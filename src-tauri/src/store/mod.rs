@@ -112,6 +112,18 @@ pub fn pin_data_dir_for_test(path: PathBuf) -> DataDirPin {
     DataDirPin { _guard: guard }
 }
 
+/// Saves a sign-in under `path`, which no other test can redirect or delete meanwhile. Not for a
+/// test that already holds a [`DataDirPin`].
+#[cfg(test)]
+pub fn save_provider_secret_in(
+    path: &std::path::Path,
+    account_id: &str,
+    secret: &crate::model::ProviderSecret,
+) {
+    let _pin = pin_data_dir_for_test(path.to_path_buf());
+    save_provider_secret(account_id, secret).unwrap();
+}
+
 #[derive(Debug, Error)]
 pub enum StoreError {
     #[error("credential store error: {0}")]

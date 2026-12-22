@@ -998,11 +998,11 @@ mod tests {
     async fn an_api_key_reconnect_keeps_the_cloud_token_stored_when_it_saves() {
         let temp = tempfile::tempdir().unwrap();
         let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
-        // No data-dir pin: saving the account sets the data dir itself, which
-        // waits on the same test lock. The id is unique to this test.
+        // No data-dir pin for the whole test: saving the account takes the same
+        // test lock itself. The id is unique to this test.
         let account_id = "l85-reconnect";
         app.store.upsert(studio_account(account_id)).unwrap();
-        save_provider_secret(account_id, &studio_secret("before")).unwrap();
+        crate::store::save_provider_secret_in(temp.path(), account_id, &studio_secret("before"));
 
         // A usage refresh holds the account lock and rotates the token while
         // the reconnect is waiting to save.
@@ -1022,7 +1022,7 @@ mod tests {
                 .unwrap();
         });
         tokio::task::yield_now().await;
-        save_provider_secret(account_id, &studio_secret("rotated")).unwrap();
+        crate::store::save_provider_secret_in(temp.path(), account_id, &studio_secret("rotated"));
         drop(guard);
         reconnect.await.unwrap();
 

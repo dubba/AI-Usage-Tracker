@@ -714,7 +714,7 @@ async fn test_live_retransfer_restores_locally_deleted_account() {
     assert!(state_b.store.list().is_empty());
     assert_eq!(state_b.store.tombstones(), vec!["ghost-1".to_string()]);
 
-    crate::store::save_provider_secret("ghost-1", &antigravity_secret("ghost")).unwrap();
+    crate::store::save_provider_secret_in(dir_a.path(), "ghost-1", &antigravity_secret("ghost"));
 
     let export_ab2 = create_export_payload(&state_a).unwrap();
     let summary = import_sync_payload(&state_b, &export_ab2, true)
@@ -752,7 +752,7 @@ async fn test_sender_deletion_does_not_remove_receiver_account() {
     assert_eq!(summary.added, 1);
 
     state_a.store.remove("ghost-2").unwrap();
-    crate::store::save_provider_secret("ghost-2", &antigravity_secret("ghost2")).unwrap();
+    crate::store::save_provider_secret_in(dir_a.path(), "ghost-2", &antigravity_secret("ghost2"));
 
     let export_a2 = create_export_payload(&state_a).unwrap();
     let summary = import_sync_payload(&state_b, &export_a2, true)

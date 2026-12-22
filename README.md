@@ -20,7 +20,7 @@ The Anthropic, Antigravity, Google AI Studio, Grok, and OpenCode Go integrations
 ## Key Features
 
 - **Multi-Provider Account Tracking**: Authenticates multiple accounts across OpenAI, Anthropic, Google Antigravity, Google AI Studio, Grok, and OpenCode Go independently.
-- **Cross-Platform**: Runs natively on Windows (x64), macOS (Apple Silicon & Intel), and Android (sideloadable APK with full touch support and automatic start-on-boot).
+- **Cross-Platform**: Runs natively on Windows (x64), macOS (Apple Silicon & Intel), and Android (sideloadable APK with full touch support and background refresh).
 - **Custom Groups (Buckets)**: Organize accounts into custom groups (e.g. Work vs. Personal, or team pools) with aggregate usage summaries and dedicated sidebar navigation.
 - **Drag-and-Drop Card Reordering**: Reorder account cards freely with drag-and-drop on desktop or long-press (≥350ms) dragging on mobile with haptic vibration feedback. Custom sort order is persisted across app launches.
 - **Collapsible Account Cards**: Click any provider icon to collapse the card down to its header, hiding metrics for a compact overview. Collapsed state is remembered per account with zero layout shift.

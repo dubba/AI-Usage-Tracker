@@ -333,7 +333,11 @@ impl AccountStore {
         account: Account,
         secret: &ProviderSecret,
     ) -> Result<Account, StoreError> {
+        #[cfg(not(test))]
         set_data_dir(self.data_dir.clone());
+        // Held for the whole save: another test must not aim it at a folder that test deletes.
+        #[cfg(test)]
+        let _data_dir = super::pin_data_dir_for_test(self.data_dir.clone());
         check_account_id(&account.id)?;
         // Provider text saved with a sign-in, reconnect, or import must not
         // carry the credential saved beside it (L-78). Checked before the

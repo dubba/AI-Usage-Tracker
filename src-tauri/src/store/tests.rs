@@ -792,7 +792,7 @@ fn invalid_account_ids_never_reach_credential_storage() {
 #[test]
 fn file_storage_secret_round_trip() {
     let dir = tempdir().unwrap();
-    set_data_dir(dir.path().to_path_buf());
+    let _data_dir = pin_data_dir_for_test(dir.path().to_path_buf());
     let id = "test-file-storage-round-trip";
     forget_secret(id);
     let secret = ProviderSecret::Openai(OAuthSecret {
