@@ -58,6 +58,25 @@ rust {
     rootDirRel = "../../../"
 }
 
+// The build script (src-tauri/build/android_patches.rs) patches the Kotlin that wry generates: the
+// app's commands and the camera answer the app's own page only, not a sign-in page in the same
+// WebView. wry writes its original text back when it is compiled again, so an app is never built
+// from files without the patches.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    val generated = file("src/main/java/com/dubba/ai/usage/tracker/generated")
+    doFirst {
+        for ((name, patch) in listOf(
+            "RustWebView.kt" to "installIpcListener()",
+            "RustWebChromeClient.kt" to "isAppPermissionOrigin(request.origin)",
+        )) {
+            val source = File(generated, name)
+            if (source.exists() && !source.readText().contains(patch)) {
+                throw GradleException("$name is missing its security patch ($patch). Run the build again.")
+            }
+        }
+    }
+}
+
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     // Custom Tabs for the Claude, ChatGPT and Antigravity sign-in (SignInTab.kt).

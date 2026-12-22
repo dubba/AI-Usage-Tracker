@@ -135,12 +135,25 @@ debug = 1
 [profile.dev.package."*"]
 opt-level = 2
 
+# Optimized for size: the app waits on the network and the page, not on its own Rust code, and the
+# Android library went from 17.1 to 13.1 MB. One codegen unit is part of that (with 16 it is 15.5 MB).
+# Full LTO saves nothing more. Not `panic = "abort"`: a refresh catches a provider that panics.
 [profile.release]
-opt-level = 3
+opt-level = "s"
+codegen-units = 1
 lto = "thin"
-# codegen-units defaults to 16 so LLVM parallelizes across runner CPU cores;
-# ThinLTO still performs cross-module inlining and dead code elimination.
 strip = true
+
+# Except what is slow on purpose or runs over whole files: the key of a transfer file (Argon2) and
+# the encryption of it and of Sync Devices.
+[profile.release.package]
+argon2 = { opt-level = 3 }
+blake2 = { opt-level = 3 }
+chacha20 = { opt-level = 3 }
+chacha20poly1305 = { opt-level = 3 }
+curve25519-dalek = { opt-level = 3 }
+poly1305 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
 
 # A trimmed copy of tauri-plugin-notification with one Swift fix: tapping a notification after
 # iOS terminated the app crashed it (https://github.com/tauri-apps/plugins-workspace/issues/3533).

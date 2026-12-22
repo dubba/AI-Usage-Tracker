@@ -42,6 +42,40 @@ pub(super) fn patch_android_webview_templates(manifest_dir: &Path) {
         }
         println!("cargo:warning={message}");
     }
+    settle_modified_times(&generated);
+}
+
+/// Gives the generated files an old modified time, so Cargo does not take them for changed inputs of
+/// wry and Tauri, whose build scripts write them and watch them.
+///
+/// An Android build runs Cargo twice (the Tauri CLI, then Gradle). Without this the second run
+/// compiled everything from wry up again, and wry first put its own text back over the patches
+/// above; Cargo does not promise that this script then runs after wry's.
+///
+/// The time depends on the content, because Gradle takes a file whose size and time are the same as
+/// before for unchanged.
+fn settle_modified_times(generated: &Path) {
+    use std::time::{Duration, SystemTime};
+    let Ok(files) = fs::read_dir(generated) else {
+        return;
+    };
+    for path in files.flatten().map(|file| file.path()) {
+        let Ok(content) = fs::read(&path) else {
+            continue;
+        };
+        // From 2001 on, spread over about three years.
+        let time = SystemTime::UNIX_EPOCH
+            + Duration::from_secs(1_000_000_000 + content_hash(&content) % 100_000_000);
+        let settled = fs::metadata(&path)
+            .and_then(|file| file.modified())
+            .is_ok_and(|modified| modified == time);
+        if !settled {
+            let _ = fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(time));
+        }
+    }
 }
 
 pub(super) fn patch_file(path: &PathBuf, patch: impl Fn(&str) -> String) {

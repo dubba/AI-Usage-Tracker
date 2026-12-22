@@ -50,7 +50,11 @@ pub(super) fn write_icons(manifest_dir: &Path, stamp: &Path) {
     let mut text = format!("{inputs:016x}\n");
     for path in &written {
         let bytes = fs::read(path).expect("an icon that was just written must be readable");
-        text.push_str(&format!("{:016x} {}\n", hash(&bytes), path.display()));
+        text.push_str(&format!(
+            "{:016x} {}\n",
+            content_hash(&bytes),
+            path.display()
+        ));
     }
     let _ = fs::write(stamp, text);
 }
@@ -67,7 +71,7 @@ fn stamp_is_current(stamp: &str, inputs: u64) -> bool {
         let Some((expected, path)) = line.split_once(' ') else {
             return false;
         };
-        if !fs::read(path).is_ok_and(|bytes| format!("{:016x}", hash(&bytes)) == expected) {
+        if !fs::read(path).is_ok_and(|bytes| format!("{:016x}", content_hash(&bytes)) == expected) {
             return false;
         }
         files += 1;
@@ -82,7 +86,7 @@ fn icon_inputs(manifest_dir: &Path) -> u64 {
     let program = env::current_exe()
         .and_then(fs::metadata)
         .map(|file| (file.len(), file.modified().ok()));
-    hash(&(
+    content_hash(&(
         ICON_SVG,
         program.ok(),
         fs::read(ios_icon_set(manifest_dir).join("Contents.json")).ok(),
@@ -90,7 +94,7 @@ fn icon_inputs(manifest_dir: &Path) -> u64 {
     ))
 }
 
-fn hash(value: &impl std::hash::Hash) -> u64 {
+pub(super) fn content_hash(value: &impl std::hash::Hash) -> u64 {
     use std::hash::{DefaultHasher, Hasher};
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);

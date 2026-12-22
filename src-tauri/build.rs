@@ -128,6 +128,11 @@ fn main() {
         std::process::exit(1);
     }
     patch_android_webview_templates(&manifest_dir);
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        // Packs the list of addresses the loader fixes at start: 0.7 MB down to under 0.1 MB of
+        // the APK. Android reads this format from version 6 on; the app needs 7.
+        println!("cargo:rustc-link-arg-cdylib=-Wl,--pack-dyn-relocs=android");
+    }
 }
 
 /// tauri-build links its Windows application manifest into the app binary only, so the
