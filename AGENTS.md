@@ -45,6 +45,7 @@ Android APK & iOS SideStore builds:
 
 Security audits:
 
+- `docs/RELEASE_RUNBOOK.md` says how to withdraw a bad release and how to replace a signing key.
 - Follow `docs/AUDIT_PROTOCOL.md` when asked to audit or review the app. Audits are read-only, every claim needs `file:line` evidence, and reports go in the gitignored `.audits/` directory, never into the repository.
 - `docs/THREAT_MODEL.md` is the Pass 0 inventory of assets, entry points, and the code that guards them. Update it whenever you add an entry point (a new command, listener, WebView, deep link, provider endpoint, or file the app writes).
 - For every change, identify which trust boundary it touches (see Pass 0 of the protocol), validate arguments on the Rust side, and add a negative test for each security check you add.

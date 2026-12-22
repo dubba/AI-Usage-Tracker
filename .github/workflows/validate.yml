@@ -63,8 +63,10 @@ jobs:
           # family (zbus_names, zvariant, zvariant_derive). Also ignore
           # RUSTSEC-2026-0620 (curve25519-dalek 4.1.3 via spake2 0.4.0): it only
           # affects nightly builds with AVX-512, whereas this repo builds on stable.
+          # RUSTSEC-2026-0543 (chrono) only says the crate is unmaintained. Reasons in full:
+          # src-tauri/.cargo/audit.toml.
           # A new advisory still opens an issue.
-          ignore: RUSTSEC-2024-0370,RUSTSEC-2024-0429,RUSTSEC-2026-0370,RUSTSEC-2026-0371,RUSTSEC-2026-0372,RUSTSEC-2026-0620
+          ignore: RUSTSEC-2024-0370,RUSTSEC-2024-0429,RUSTSEC-2026-0370,RUSTSEC-2026-0371,RUSTSEC-2026-0372,RUSTSEC-2026-0543,RUSTSEC-2026-0620
 
   rust-lint:
     runs-on: macos-15

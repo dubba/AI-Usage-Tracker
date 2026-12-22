@@ -12,7 +12,7 @@ its assertions would plausibly fail if the guard were removed.
 | Suite | Command | Scope |
 | --- | --- | --- |
 | Frontend unit tests | `npm test` (`vitest run`) | 136 `*.test.ts(x)` files under `src/` |
-| Rust tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace` (the app crate and `crates/usage-core`) | 824 `#[test]`/`#[tokio::test]` in 85 files, some platform-only (all lib unit tests; no `src-tauri/tests/` integration dir, no doc tests) |
+| Rust tests | `cargo test --manifest-path src-tauri/Cargo.toml --workspace` (the app crate and `crates/usage-core`) | 830 `#[test]`/`#[tokio::test]` in 87 files, some platform-only (all lib unit tests; no `src-tauri/tests/` integration dir, no doc tests) |
 | Release-script tests | `npm run test:resolve-version`, `test:release-notes`, `test:sidestore-source`, `test:updater-manifest`, `test:macos-uninstall`, `test:workflows`, `test:tauri-dev`, `test:bench` | 8 `node --test` suites in `scripts/` |
 | Renderer benchmark (manual) | `npm run bench` (`scripts/bench/README.md`) | startup, idle and reload cost in headless Chrome with a fake IPC bridge; `--check` fails when DOM nodes, IPC calls or bundle bytes grow past `scripts/bench/baseline.json` |
 | Type check + lint | `npm run check` | `tsc -b` + `oxlint src` |
@@ -164,6 +164,10 @@ guard.
 | Windows files and folders are readable by the current user only | `platform/windows_acl.rs` | `a_file_and_a_folder_end_up_with_the_current_user_only`, `a_missing_path_or_a_bad_sid_fails`, `the_sid_is_the_one_whoami_reports` | Windows only: run in CI |
 | Android: nothing of the app's own starts at boot, and a destroyed activity releases the Wi-Fi binding | `AndroidManifest.xml`, `MainActivity.kt` | `nothing_in_the_app_starts_at_boot`, `a_destroyed_activity_releases_what_pairing_held` (android_bridge_contract.rs) | guards the source text |
 | The alert dialog says when the phone's notifications are off, before saving and after a refused prompt | `src/features/accounts/AccountAlertModal.tsx`, `src/features/alerts/useAlertPermission.ts` | `AccountAlertModal.test.tsx` ("when the phone's notifications are turned off" block) | guards the dialog; the phones' own answers are not exercised |
+| The Android sign-in popup loads only sign-in hosts over HTTPS, by the same rule as every other sign-in window (L-97) | `SignInPages.kt` (`isSignInPage`), `build/android_patches.rs`, `auth/signin_navigation.rs` (`is_sign_in_page`) | `sign_in_pages_match_the_shared_cases` and `popupAddressesMatchTheSharedCases` (JVM) on the same `sign_in_address_cases.txt`; `the_android_popup_has_the_same_sign_in_hosts`, `the_android_popup_checks_every_page_it_loads` (android_bridge_contract.rs) | guards the rule, the host list and the source text; not run in a WebView |
+| Old and new app versions agree on the pairing key and open each other's transfer files | `pairing/crypto.rs`, `pairing/file_transfer.rs` | `the_key_exchange_is_unchanged`, `a_file_from_an_earlier_version_still_opens` | guards; fixed values, never to be updated just to pass |
+| JSON holding sign-ins is written without leaving copies in freed memory | `secret_json.rs` | `the_json_is_the_usual_one_and_its_buffer_never_grows` | guards the buffer; that dropped memory is wiped rests on the `zeroize` crate |
+| Add Account says what a sign-in is used for | `src/features/add-account/AddAccountModal.tsx` | `AddAccountModal.test.tsx` ("says what a sign-in is used for, except for an API key") | guards the text |
 | Windows start-at-login command quotes the executable path | `platform/autostart.rs:1-54` | `the_windows_autostart_command_quotes_a_path_with_spaces` (platform/autostart.rs:61) | guards the formatting; **the registry rewrite is Windows-only and untested here** |
 
 ## Known coverage gaps

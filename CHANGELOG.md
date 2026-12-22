@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased (15 changes)
+## Unreleased (18 changes)
 
-### Improved (8)
+### Security (2)
+
+- On Android, a sign-in popup can now open only the sign-in pages of the providers and the services they use, as on iPhone, Mac and Windows.
+- The copies of sign-ins and encryption keys that Sync Devices makes in memory for a transfer are now wiped as soon as it is done with them, also when the transfer fails.
+
+### Improved (9)
 
 - Account cards now update within a moment of new usage arriving, instead of up to 30 seconds later, and during a long refresh they fill in as each account finishes.
 - The app does much less while it is open and nothing is happening: it no longer asks itself for the latest accounts every 30 seconds.
@@ -11,6 +16,7 @@
 - The app starts with less to do: cleaning up after earlier runs now happens just after it opens, and usage history is read only when it is needed. On Windows it no longer starts helper programs to protect its files.
 - When a phone's notifications are turned off for the app, the alert settings of an account now say so, with a button that opens the phone's settings.
 - On phones, refreshing in the background now follows the refresh interval in Settings (at most every 15 minutes) and stops when there is no account to refresh, which saves battery.
+- Add Account now says what a sign-in is used for, and Sync Devices says that sign-ins are sent along with the accounts.
 - Opening an older week in Usage no longer holds up a refresh that is saving new readings.
 
 ### Fixed (7)

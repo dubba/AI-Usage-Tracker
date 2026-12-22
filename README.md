@@ -152,6 +152,7 @@ src-tauri/src/platform/            Android, macOS and tray integration, autostar
 
 docs/THREAT_MODEL.md               Assets, entry points, and the code that guards them
 docs/CHANGELOG_WORKFLOW.md         Changelog maintenance guide
+docs/RELEASE_RUNBOOK.md            Withdrawing a bad release, rebuilding one, replacing a signing key
 docs/ADDING_A_PROVIDER.md          Every place a new provider has to be wired in
 ```
 
