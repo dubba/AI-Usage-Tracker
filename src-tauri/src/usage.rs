@@ -29,6 +29,10 @@ const ACCOUNT_REFRESH_WAIT: Duration = Duration::from_secs(90);
 pub(crate) const STILL_REFRESHING: &str =
     "This account is taking longer than usual to refresh. Its usage will appear when it finishes.";
 
+/// What someone waiting for a refresh hears when the phone's background run ended before its turn.
+/// Not saved on the account: nothing was asked of the provider.
+const REFRESH_STOPPED: &str = "The refresh was stopped before it began. Try again.";
+
 /// Most windows one refresh may store. Google AI Studio can return four quota
 /// windows for each of 200 selected models. A longer list is not stored: the
 /// refresh fails and the previous snapshot stays. Pairing import still keeps
@@ -47,6 +51,7 @@ pub async fn refresh_account(app: Arc<AppState>, account_id: &str) -> Result<Acc
         app,
         account_id,
         ACCOUNT_REFRESH_WAIT,
+        StopSignal::default(),
         |app, account, secret| async move { providers::refresh(app, &account, secret).await },
     )
     .await
@@ -83,11 +88,13 @@ async fn wait_for_in_flight(
 ///
 /// The task is never aborted: dropping the provider call mid-request could lose a refresh token
 /// the provider has just rotated. It is bounded by a deadline the providers check between
-/// requests (`deadline`) and by each request's own timeout.
+/// requests (`deadline`) and by each request's own timeout. `stop` ends a refresh that is still
+/// waiting for its turn, and has a running one start no further request.
 async fn refresh_account_with<Run, RunFuture>(
     app: Arc<AppState>,
     account_id: &str,
     wait: Duration,
+    stop: StopSignal,
     run: Run,
 ) -> Result<Account, String>
 where
@@ -99,11 +106,19 @@ where
     if app.store.get(account_id).is_none() {
         return Err("Account not found.".into());
     }
-    let in_flight_guard = match app.join_or_lead_refresh(account_id) {
-        crate::state::InFlightRefresh::Joined(rx) => {
-            return wait_for_in_flight(&app, account_id, rx).await;
+    let in_flight_guard = loop {
+        match app.join_or_lead_refresh(account_id) {
+            crate::state::InFlightRefresh::Joined(rx) => {
+                let joined = wait_for_in_flight(&app, account_id, rx).await;
+                let was_stopped = joined.as_ref().is_err_and(|error| error == REFRESH_STOPPED);
+                if was_stopped && !stop.is_stopped() {
+                    // The background run it waited behind has ended; refresh it here instead.
+                    continue;
+                }
+                return joined;
+            }
+            crate::state::InFlightRefresh::Leader(guard) => break guard,
         }
-        crate::state::InFlightRefresh::Leader(guard) => guard,
     };
 
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
@@ -112,6 +127,7 @@ where
         account_id.to_string(),
         in_flight_guard,
         started_tx,
+        stop,
         run,
     ));
     // Waiting for the lock and a slot is not part of `wait`: a wave of many accounts queues for
@@ -175,13 +191,19 @@ async fn run_refresh<Run, RunFuture>(
     account_id: String,
     in_flight_guard: crate::state::InFlightRefreshGuard,
     started: tokio::sync::oneshot::Sender<()>,
+    stop: StopSignal,
     run: Run,
 ) -> Result<Account, String>
 where
     Run: FnOnce(Arc<AppState>, Account, ProviderSecret) -> RunFuture + Send + 'static,
     RunFuture: Future<Output = RefreshOutcome> + Send + 'static,
 {
-    let (guard, _permit) = match lock_and_slot(&app, &account_id).await {
+    let turn = tokio::select! {
+        biased;
+        () = stop.stopped() => Err(REFRESH_STOPPED.to_string()),
+        held = lock_and_slot(&app, &account_id) => held,
+    };
+    let (guard, _permit) = match turn {
         Ok(held) => held,
         Err(error) => {
             in_flight_guard.finish(Err(error.clone()));
@@ -189,7 +211,7 @@ where
         }
     };
     let _ = started.send(());
-    let outcome = refresh_holding_lock(&app, &account_id, run).await;
+    let outcome = refresh_holding_lock(&app, &account_id, stop, run).await;
     if outcome.is_err() && app.store.get(&account_id).is_none() {
         // Removed while this refresh waited or ran. The removal could not drop the lock entry
         // while this refresh held it, so drop it here.
@@ -207,6 +229,7 @@ where
 async fn refresh_holding_lock<Run, RunFuture>(
     app: &Arc<AppState>,
     account_id: &str,
+    stop: StopSignal,
     run: Run,
 ) -> Result<Account, String>
 where
@@ -254,7 +277,8 @@ where
     // provider already issued it.
     let sent_secret = Zeroizing::new(secret.clone());
     let deadline = Instant::now() + ACCOUNT_REFRESH_DEADLINE;
-    let result = deadline::with_refresh_deadline(deadline, run(app.clone(), account, secret)).await;
+    let provider = run(app.clone(), account, secret);
+    let result = deadline::with_refresh_deadline(deadline, stop, provider).await;
     let result = match result {
         Ok((usage, refreshed_secret)) => {
             let usage = reject_secret_echo(usage, &sent_secret, &refreshed_secret);
@@ -312,13 +336,24 @@ pub(crate) enum RefreshScope {
 /// Refreshes every eligible account now (the "Refresh all" button). Ignores
 /// failure backoff: the user asked for it.
 pub async fn refresh_all(app: Arc<AppState>) -> Vec<Account> {
-    refresh_accounts(app.clone(), RefreshScope::Everything).await;
+    refresh_accounts(app.clone(), RefreshScope::Everything, StopSignal::default()).await;
     app.store.list()
 }
 
 /// Refreshes the accounts due at `at` that are not backing off. Returns how many it refreshed.
 pub async fn refresh_due(app: Arc<AppState>, at: DateTime<Utc>) -> usize {
-    refresh_accounts(app, RefreshScope::DueAt(at)).await
+    refresh_accounts(app, RefreshScope::DueAt(at), StopSignal::default()).await
+}
+
+/// `refresh_due` for a phone's background run, which `stop` can end early: accounts still waiting
+/// for their turn are left for the next run, and this returns once the running ones have finished.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub(crate) async fn refresh_due_until(
+    app: Arc<AppState>,
+    at: DateTime<Utc>,
+    stop: StopSignal,
+) -> usize {
+    refresh_accounts(app, RefreshScope::DueAt(at), stop).await
 }
 
 /// The ids of the accounts [`refresh_due`] would refresh at `at`.
@@ -362,8 +397,8 @@ fn select_accounts<'a>(
     }
 }
 
-async fn refresh_accounts(app: Arc<AppState>, scope: RefreshScope) -> usize {
-    refresh_accounts_with(app, scope, |app, account, secret| async move {
+async fn refresh_accounts(app: Arc<AppState>, scope: RefreshScope, stop: StopSignal) -> usize {
+    refresh_accounts_with(app, scope, stop, |app, account, secret| async move {
         providers::refresh(app, &account, secret).await
     })
     .await
@@ -374,6 +409,7 @@ async fn refresh_accounts(app: Arc<AppState>, scope: RefreshScope) -> usize {
 pub(crate) async fn refresh_accounts_with<Run, RunFuture>(
     app: Arc<AppState>,
     scope: RefreshScope,
+    stop: StopSignal,
     run: Run,
 ) -> usize
 where
@@ -396,10 +432,12 @@ where
         let refresh_id = account.id.clone();
         let provider = account.provider.id();
         let run_fn = run.clone();
+        let stop = stop.clone();
         tasks.spawn(async move {
             let started = Instant::now();
             let result =
-                refresh_account_with(refresh_app, &refresh_id, ACCOUNT_REFRESH_WAIT, run_fn).await;
+                refresh_account_with(refresh_app, &refresh_id, ACCOUNT_REFRESH_WAIT, stop, run_fn)
+                    .await;
             (provider, started.elapsed(), result)
         });
     }
@@ -794,7 +832,7 @@ pub async fn use_limit_reset(
 }
 
 mod deadline;
-pub(crate) use deadline::{check_refresh_deadline, refresh_deadline};
+pub(crate) use deadline::{check_refresh_deadline, refresh_deadline, StopSignal};
 
 #[cfg(test)]
 mod tests;

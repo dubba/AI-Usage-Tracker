@@ -80,6 +80,10 @@ pub(crate) async fn run(state: Arc<AppState>) {
     let snapshot = async {
         loop {
             let version = state.snapshot_changes.next(QUIET, MAX_DELAY).await;
+            // Adding the first account or removing the last one starts or ends the background
+            // refresh, and the person may leave the app right after.
+            #[cfg(target_os = "android")]
+            crate::background_refresh::update_schedule(&state);
             state.emit_to_page(SNAPSHOT_CHANGED, SnapshotChanged { version });
         }
     };

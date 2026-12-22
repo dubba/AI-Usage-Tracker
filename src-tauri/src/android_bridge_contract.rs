@@ -366,3 +366,46 @@ fn the_signature_reader_handles_each_shape() {
         vec![("openSignInTab".to_string(), "(Ljava/lang/String;Z)I".to_string())]
     );
 }
+
+/// The worker's flex window and the slack Rust allows for it live in two languages: a run at the
+/// start of the window must still find the accounts due that the last run, at the end of its
+/// window, refreshed.
+#[test]
+fn the_background_slack_covers_the_flex_window() {
+    let worker = kotlin("BackgroundRefreshWorker");
+    let flex: u64 = worker
+        .split_once("FLEX_MINUTES = ")
+        .and_then(|(_, rest)| rest.split_once('L'))
+        .and_then(|(minutes, _)| minutes.parse().ok())
+        .expect("FLEX_MINUTES");
+    assert!(crate::refresh_loop::BACKGROUND_DUE_SLACK.as_secs() > flex * 60);
+}
+
+/// Starting the app at boot did nothing on any current Android (it read the wrong folder, and
+/// Android 10 and later block it), and it put a component other apps could see in the manifest.
+/// WorkManager brings back the background refresh after a restart by itself.
+#[test]
+fn nothing_in_the_app_starts_at_boot() {
+    let manifest = fs::read_to_string(manifest_path(
+        "gen/android/app/src/main/AndroidManifest.xml",
+    ))
+    .expect("AndroidManifest.xml");
+    assert!(!manifest.contains("BOOT_COMPLETED"));
+    assert!(!manifest.contains("BootReceiver"));
+}
+
+/// Leaving the pairing screen by closing the app must not keep Wi-Fi multicast on.
+#[test]
+fn a_destroyed_activity_releases_what_pairing_held() {
+    let activity = kotlin("MainActivity");
+    let destroy = &activity[activity
+        .find("override fun onDestroy()")
+        .expect("onDestroy")..];
+    let destroy = &destroy[..destroy.find("super.onDestroy()").expect("super")];
+    for release in [
+        "pairingNetwork.unregisterMdnsService()",
+        "pairingNetwork.setLanBinding(false)",
+    ] {
+        assert!(destroy.contains(release), "{release}");
+    }
+}

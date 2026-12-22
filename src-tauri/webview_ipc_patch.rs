@@ -33,13 +33,21 @@ pub fn patch_ipc(content: &str) -> String {
     )
 }
 
+/// The worker an earlier version of this patch made. Its thread outlived the WebView: nothing tells
+/// the view that its activity is gone, so nothing shut it down.
+const LEGACY_EXECUTOR: &str = "java.util.concurrent.Executors.newSingleThreadExecutor()";
+
+/// One thread, so messages stay in order, that ends after 30 idle seconds. The next message starts
+/// another.
+const EXECUTOR: &str = "java.util.concurrent.ThreadPoolExecutor(\n            1, 1, 30L, java.util.concurrent.TimeUnit.SECONDS,\n            java.util.concurrent.LinkedBlockingQueue(),\n        ).apply { allowCoreThreadTimeOut(true) }";
+
 /// Replaces wry's `ipc` JavaScript interface in `RustWebView.kt` with a WebMessageListener that
 /// forwards the frame's real origin. Idempotent. Returns the input unchanged when the template
 /// does not have the shape this patch expects, which `webview_ipc_patch_applies_to_generated_kotlin`
 /// turns into a failing test.
 pub fn patch_rust_webview_ipc(content: &str) -> String {
     if content.contains(LISTENER_MARKER) {
-        return content.to_string();
+        return content.replace(LEGACY_EXECUTOR, EXECUTOR);
     }
     let property_anchor = "    val isDocumentStartScriptEnabled: Boolean\n";
     let init_anchor = "          isDocumentStartScriptEnabled = false\n        }\n";
@@ -54,7 +62,7 @@ pub fn patch_rust_webview_ipc(content: &str) -> String {
     let mut patched = content.replace(
         property_anchor,
         &format!(
-            "{property_anchor}\n    // The listener below runs on the UI thread. The JavaScript interface it replaces ran on a\n    // background thread, and some commands are slow, so hand messages to one worker to keep\n    // them in order and off the UI thread.\n    private val ipcExecutor: java.util.concurrent.ExecutorService =\n        java.util.concurrent.Executors.newSingleThreadExecutor()\n"
+            "{property_anchor}\n    // The listener below runs on the UI thread. The JavaScript interface it replaces ran on a\n    // background thread, and some commands are slow, so hand messages to one worker to keep\n    // them in order and off the UI thread.\n    private val ipcExecutor: java.util.concurrent.ExecutorService =\n        {EXECUTOR}\n"
         ),
     );
     patched = patched.replace(
@@ -136,6 +144,18 @@ mod tests {
         assert!(patched.contains("sourceOrigin.toString()"));
         assert!(patched.contains("Rust.ipc(id, origin, data)"));
         assert!(!patched.contains("currentUrl"));
+    }
+
+    #[test]
+    fn the_message_worker_is_one_thread_that_ends_when_idle() {
+        let patched = patch_rust_webview_ipc(UPSTREAM_WEBVIEW);
+        assert!(patched.contains(EXECUTOR));
+        // One thread at most, or messages could overtake each other.
+        assert!(EXECUTOR.contains("1, 1, 30L"));
+        // A file patched by an earlier version gets the new worker too.
+        let earlier = patched.replace(EXECUTOR, LEGACY_EXECUTOR);
+        assert!(!earlier.contains(EXECUTOR));
+        assert_eq!(patch_rust_webview_ipc(&earlier), patched);
     }
 
     #[test]

@@ -224,9 +224,9 @@ pub fn run() {
                 )
             {
                 if let Some(state) = app_handle.try_state::<Arc<AppState>>() {
-                    platform::ios_background::schedule_next(
-                        state.settings.account_refresh_minutes(),
-                    );
+                    platform::ios_background::schedule(refresh_loop::background_period_minutes(
+                        &state,
+                    ));
                 }
             }
         });

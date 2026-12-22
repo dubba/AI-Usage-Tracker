@@ -1,22 +1,32 @@
 //! Refreshing accounts while the app is closed (Android and iOS).
 //!
-//! The operating system starts the app's process on its own schedule: on Android
-//! WorkManager runs `BackgroundRefreshWorker.kt` about every 15 minutes, on iOS
-//! `platform/ios_background.rs` handles a `BGAppRefreshTask`. Either way the run
+//! The operating system starts the app's process: on Android WorkManager runs
+//! `BackgroundRefreshWorker.kt` once per refresh interval, on iOS
+//! `platform/ios_background.rs` handles a `BGAppRefreshTask`. How often follows the accounts
+//! and Settings (`refresh_loop::background_period_minutes`). Either way the run
 //! uses the same `AppState` as the UI (see `backend::background_state`), so
 //! tokens are refreshed, usage is normalized and history readings are written by
 //! the same Rust code, and the page never sees more than it does today.
 
-use crate::{backend, diagnostics, refresh_loop, state::AppState, usage};
+use crate::{
+    backend, diagnostics, refresh_loop,
+    state::AppState,
+    usage::{self, StopSignal},
+};
 use chrono::{TimeDelta, Utc};
 use std::{path::Path, sync::Arc, time::Duration};
+
+/// How long a run that is out of time waits for refreshes already asking their provider, so a
+/// sign-in token renewed by one of them is saved.
+const GRACE: Duration = Duration::from_secs(3);
 
 /// Refreshes the accounts that are due (a refresh interval old, give or take
 /// `BACKGROUND_DUE_SLACK`) and not backing off.
 /// Returns false only when the run could not start (the saved data would not
 /// load); a run that had nothing to do, or ran out of time, still counts as done.
-/// `timeout` bounds the whole run, however many accounts there are.
-pub(crate) fn refresh_in_background(data_dir: &Path, timeout: Duration) -> bool {
+/// `timeout` (plus [`GRACE`]) bounds the whole run, however many accounts there are, and `stop`
+/// ends it at once.
+pub(crate) fn refresh_in_background(data_dir: &Path, timeout: Duration, stop: &StopSignal) -> bool {
     // `run()` installs this for the UI process; a run that starts without it would
     // panic the first time a provider client is built.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -30,11 +40,14 @@ pub(crate) fn refresh_in_background(data_dir: &Path, timeout: Duration) -> bool 
             return false;
         }
     };
-    refresh_state(state, timeout);
+    // The next run was asked for at the shortest delay before the settings were loaded.
+    #[cfg(target_os = "ios")]
+    crate::platform::ios_background::schedule(refresh_loop::background_period_minutes(&state));
+    refresh_state(state, timeout, stop);
     true
 }
 
-fn refresh_state(state: Arc<AppState>, timeout: Duration) {
+fn refresh_state(state: Arc<AppState>, timeout: Duration, stop: &StopSignal) {
     let slack = TimeDelta::from_std(refresh_loop::BACKGROUND_DUE_SLACK).unwrap_or_default();
     let due_at = Utc::now() + slack;
     let ids = usage::accounts_due(&state, due_at);
@@ -47,14 +60,14 @@ fn refresh_state(state: Arc<AppState>, timeout: Duration) {
         diagnostics::warn("Background refresh skipped: saved sign-ins could not be read.");
         return;
     }
-    let refresh = usage::refresh_due(state, due_at);
-    if !refresh_loop::block_on_with_timeout(timeout, refresh) {
-        diagnostics::warn("Background refresh stopped after its time limit.");
+    let refresh = usage::refresh_due_until(state, due_at, stop.clone());
+    if !refresh_loop::block_on_refresh(timeout, GRACE, stop, refresh) {
+        diagnostics::warn("Background refresh stopped before every due account was refreshed.");
     }
 }
 
 #[cfg(target_os = "android")]
-pub(crate) use android::queue_alert;
+pub(crate) use android::{queue_alert, update_schedule};
 
 /// The Android entry point, called by `BackgroundRefreshWorker.kt` over JNI.
 ///
@@ -63,17 +76,61 @@ pub(crate) use android::queue_alert;
 #[cfg(target_os = "android")]
 mod android {
     use super::refresh_in_background;
-    use crate::diagnostics;
+    use crate::{diagnostics, refresh_loop, state::AppState, usage::StopSignal};
     use jni::{
-        objects::{JClass, JObject, JObjectArray, JString},
+        objects::{JClass, JObject, JObjectArray, JString, JValue},
         JNIEnv,
     };
     use parking_lot::Mutex;
     use std::{
         panic::{catch_unwind, AssertUnwindSafe},
         path::PathBuf,
+        sync::Arc,
         time::Duration,
     };
+
+    /// The schedule WorkManager was last given in this process: minutes between runs, or `None`
+    /// for no runs. The outer `None` means it has not been told yet.
+    static SCHEDULED: Mutex<Option<Option<u64>>> = Mutex::new(None);
+
+    /// Gives WorkManager the schedule the accounts and settings now ask for, if it is not the one
+    /// it has. Cheap when nothing changed; the call itself runs on a thread of its own.
+    pub(crate) fn update_schedule(state: &Arc<AppState>) {
+        // While a call is under way the lock is taken, and this change queues behind it.
+        let up_to_date = SCHEDULED.try_lock().is_some_and(|scheduled| {
+            *scheduled == Some(refresh_loop::background_period_minutes(state))
+        });
+        if up_to_date {
+            return;
+        }
+        let state = state.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut scheduled = SCHEDULED.lock();
+            // Read under the lock, so the last call always carries the latest state.
+            let period = refresh_loop::background_period_minutes(&state);
+            if *scheduled == Some(period) {
+                return;
+            }
+            match schedule(period) {
+                Ok(()) => *scheduled = Some(period),
+                Err(error) => diagnostics::warn(&error),
+            }
+        });
+    }
+
+    fn schedule(period: Option<u64>) -> Result<(), String> {
+        const PREFIX: &str = "The background refresh could not be scheduled";
+        let minutes = period.map_or(0, |minutes| i32::try_from(minutes).unwrap_or(i32::MAX));
+        crate::platform::android_context::with_activity(PREFIX, |env, activity| {
+            let result = env.call_method(
+                activity,
+                "scheduleBackgroundRefresh",
+                "(I)V",
+                &[JValue::Int(minutes)],
+            );
+            crate::platform::lan_binding::check_call(env, result, PREFIX)
+        })
+    }
 
     /// One run never works longer than this, however many accounts there are. The
     /// per-account timeouts normally end it much sooner.
@@ -101,7 +158,7 @@ mod android {
             diagnostics::warn(&format!("Background refresh could not start: {error}"));
             return Vec::new();
         }
-        refresh_in_background(&data_dir, RUN_TIMEOUT);
+        refresh_in_background(&data_dir, RUN_TIMEOUT, &StopSignal::default());
         take_alerts()
     }
 

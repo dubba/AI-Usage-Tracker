@@ -143,6 +143,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     activeWebView = webView
+    clearWebViewCacheAfterAppUpdate(webView)
     val current = webView.url
     if (!current.isNullOrBlank() && isAppShellUrl(current)) {
       appShellUrl = current
@@ -307,8 +308,11 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  /** Invalidates a stale WebView cache when the APK is updated to a new version. */
-  private fun clearWebViewCacheAfterAppUpdate() {
+  /**
+   * Invalidates a stale WebView cache when the APK is updated to a new version. The cache is
+   * shared by every WebView in the app, so the app's own one can clear it.
+   */
+  private fun clearWebViewCacheAfterAppUpdate(webView: WebView) {
     val prefs = getSharedPreferences("app_version_prefs", Context.MODE_PRIVATE)
     val lastVersionCode = prefs.getLong("last_version_code", -1L)
     val currentVersionCode = try {
@@ -325,7 +329,7 @@ class MainActivity : TauriActivity() {
 
     if (currentVersionCode != lastVersionCode) {
       try {
-        WebView(this).clearCache(true)
+        webView.clearCache(true)
       } catch (_: Exception) {}
       prefs.edit().putLong("last_version_code", currentVersionCode).apply()
     }
@@ -371,6 +375,8 @@ class MainActivity : TauriActivity() {
 
   override fun onDestroy() {
     pairingNetwork.unregisterMdnsService()
+    // Rust's own call may never come once the page is gone, and would reach another activity.
+    pairingNetwork.setLanBinding(false)
     transferFiles.release()
     signInTabs.disconnectSession()
     updateInstaller.activityDestroyed()
@@ -393,7 +399,6 @@ class MainActivity : TauriActivity() {
     } catch (e: Throwable) {
       android.util.Log.e(TAG, "registerActivity failed: ${e.message}")
     }
-    BackgroundRefreshWorker.schedule(this)
     window.decorView.setBackgroundColor(Color.BLACK)
     window.setBackgroundDrawableResource(android.R.color.black)
     super.onCreate(savedInstanceState)
@@ -426,7 +431,6 @@ class MainActivity : TauriActivity() {
 
     updateNotifications.createChannels()
     updateNotifications.requestPermissionAtLaunch()
-    clearWebViewCacheAfterAppUpdate()
   }
 
   // Called from Rust over JNI by name. Each forwards to the class that does the work.
@@ -480,6 +484,10 @@ class MainActivity : TauriActivity() {
   fun postExpandableNotification(title: String, body: String) {
     AlertNotifications.post(this, title, body)
   }
+
+  /** How often the accounts refresh while the app is closed; 0 stops it (background_refresh.rs). */
+  fun scheduleBackgroundRefresh(periodMinutes: Int) =
+    BackgroundRefreshWorker.schedule(this, periodMinutes)
 
   // App updates (updater/android.rs, apk_install.rs).
   fun showUpdateAvailable(version: String): String = updateNotifications.showUpdateAvailable(version)

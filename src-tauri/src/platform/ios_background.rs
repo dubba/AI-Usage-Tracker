@@ -12,7 +12,7 @@
 //! must also be listed under `BGTaskSchedulerPermittedIdentifiers`, and
 //! `UIBackgroundModes` must include `fetch`, both in `Info.ios.plist`.
 
-use crate::{background_refresh, diagnostics};
+use crate::{background_refresh, diagnostics, usage::StopSignal};
 use block2::RcBlock;
 use objc2::{
     class, msg_send,
@@ -22,7 +22,7 @@ use objc2::{
 use objc2_foundation::NSString;
 use std::{
     ffi::{c_char, c_int, c_void},
-    panic::catch_unwind,
+    panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
     ptr,
     sync::{
@@ -40,8 +40,9 @@ pub(crate) const TASK_IDENTIFIER: &str = "com.dubba.ai.usage.tracker.refresh";
 const BUNDLE_IDENTIFIER: &str = "com.dubba.ai.usage.tracker";
 
 /// iOS ends a refresh task after about 30 seconds; stop a little before that so
-/// the run finishes cleanly instead of being cut off.
-const RUN_TIMEOUT: Duration = Duration::from_secs(25);
+/// the run finishes cleanly instead of being cut off. Refreshes still running then get a few
+/// seconds more (`background_refresh::GRACE`).
+const RUN_TIMEOUT: Duration = Duration::from_secs(24);
 
 /// iOS ignores a request that asks to start sooner than this, and refreshes at most
 /// as often as it likes; asking for less than the Settings interval would only waste a run.
@@ -109,10 +110,31 @@ pub(crate) fn register() {
     }
 }
 
+/// Asks iOS for the next refresh in `minutes`, or withdraws the request when there is nothing to
+/// refresh (`refresh_loop::background_period_minutes`). Fine to call on every launch and return to
+/// the foreground.
+pub(crate) fn schedule(minutes: Option<u64>) {
+    match minutes {
+        Some(minutes) => schedule_next(minutes),
+        None => cancel(),
+    }
+}
+
+/// Withdraws the pending request, if there is one.
+fn cancel() {
+    let Some(scheduler) = scheduler() else {
+        return;
+    };
+    let identifier = NSString::from_str(TASK_IDENTIFIER);
+    // SAFETY: `cancelTaskRequestWithIdentifier:` takes an NSString and returns nothing.
+    unsafe {
+        let _: () = msg_send![&*scheduler, cancelTaskRequestWithIdentifier: &*identifier];
+    }
+}
+
 /// Asks iOS for a refresh no sooner than `minutes` from now (but at least 15). A new
-/// request replaces the one still pending, so calling this on every launch and return
-/// to the foreground is fine.
-pub(crate) fn schedule_next(minutes: u64) {
+/// request replaces the one still pending.
+fn schedule_next(minutes: u64) {
     let Some(scheduler) = scheduler() else {
         return;
     };
@@ -141,13 +163,20 @@ pub(crate) fn schedule_next(minutes: u64) {
 
 /// Runs when iOS launches the app for a refresh.
 fn handle(task: TaskHandle) {
-    // Ask for the next run first, so the chain goes on even if this one is cut off.
+    // Ask for the next run first, so the chain goes on even if this one is cut off. Once the
+    // saved data is loaded the run asks again with the interval from Settings.
     schedule_next(MIN_DELAY_MINUTES);
 
     let finished = Arc::new(AtomicBool::new(false));
     let expiring = task.clone();
     let expiring_finished = finished.clone();
+    let stop = StopSignal::default();
+    let expired = stop.clone();
+    // iOS suspends the app right after this, so nothing more may start. A request already sent is
+    // not dropped: its answer may carry a renewed sign-in token, and is saved if the app still
+    // runs or runs again.
     let on_expiration = RcBlock::new(move || {
+        expired.stop();
         complete(&expiring, &expiring_finished, false);
     });
     // SAFETY: `setExpirationHandler:` takes a `void (^)(void)` block, which it copies.
@@ -156,7 +185,8 @@ fn handle(task: TaskHandle) {
     }
 
     std::thread::spawn(move || {
-        let succeeded = catch_unwind(run_refresh).unwrap_or_else(|_| {
+        let run = AssertUnwindSafe(|| run_refresh(&stop));
+        let succeeded = catch_unwind(run).unwrap_or_else(|_| {
             diagnostics::warn("Background refresh stopped unexpectedly.");
             false
         });
@@ -175,12 +205,12 @@ fn complete(task: &TaskHandle, finished: &AtomicBool, success: bool) {
     }
 }
 
-fn run_refresh() -> bool {
+fn run_refresh(stop: &StopSignal) -> bool {
     let Some(data_dir) = data_dir() else {
         diagnostics::warn("Background refresh could not find the app data folder.");
         return false;
     };
-    background_refresh::refresh_in_background(&data_dir, RUN_TIMEOUT)
+    background_refresh::refresh_in_background(&data_dir, RUN_TIMEOUT, stop)
 }
 
 /// Where Tauri keeps the app data on iOS (`dirs::data_dir()` joined with the bundle

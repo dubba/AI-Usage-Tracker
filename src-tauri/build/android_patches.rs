@@ -116,6 +116,8 @@ pub(super) fn oauth_popup_window_methods() -> String {
       isUserGesture: Boolean,
       resultMsg: android.os.Message
   ): Boolean {
+    // First, so a message without a place for the new window leaves no empty popup on screen.
+    val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
     val popup = WebView(view.context)
     popup.settings.javaScriptEnabled = true
     popup.settings.domStorageEnabled = true
@@ -225,7 +227,6 @@ pub(super) fn oauth_popup_window_methods() -> String {
       android.view.ViewGroup.LayoutParams.MATCH_PARENT
     )
 
-    val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
     transport.webView = popup
     resultMsg.sendToTarget()
     return true

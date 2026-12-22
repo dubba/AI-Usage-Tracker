@@ -1,6 +1,32 @@
-use super::refresh_accounts_with;
 use super::*;
 use crate::providers::google_ai_studio::SOURCE_MODELS_ONLY;
+
+/// `super::refresh_account_with`, never told to stop.
+async fn refresh_account_with<Run, RunFuture>(
+    app: Arc<AppState>,
+    account_id: &str,
+    wait: Duration,
+    run: Run,
+) -> Result<Account, String>
+where
+    Run: FnOnce(Arc<AppState>, Account, ProviderSecret) -> RunFuture + Send + 'static,
+    RunFuture: Future<Output = RefreshOutcome> + Send + 'static,
+{
+    super::refresh_account_with(app, account_id, wait, StopSignal::default(), run).await
+}
+
+/// `super::refresh_accounts_with`, never told to stop.
+async fn refresh_accounts_with<Run, RunFuture>(
+    app: Arc<AppState>,
+    scope: RefreshScope,
+    run: Run,
+) -> usize
+where
+    Run: Fn(Arc<AppState>, Account, ProviderSecret) -> RunFuture + Send + Sync + Clone + 'static,
+    RunFuture: Future<Output = RefreshOutcome> + Send + 'static,
+{
+    super::refresh_accounts_with(app, scope, StopSignal::default(), run).await
+}
 
 fn account(provider: Provider, source: &str, auth_required: bool) -> Account {
     let now = now_rfc3339();
@@ -524,6 +550,80 @@ async fn concurrent_refresh_all_awaits_in_flight_refreshes_without_duplicate_pro
     assert_eq!(res_manual.unwrap(), 2);
 
     assert_eq!(provider_calls.load(Ordering::SeqCst), 2);
+}
+
+/// When a phone ends the background run, accounts still waiting for a slot are left alone, and the
+/// ones already asking their provider finish and save (a token may just have been rotated).
+#[tokio::test]
+async fn a_stopped_wave_starts_nothing_more_and_lets_running_refreshes_finish() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let slots = crate::state::MAX_CONCURRENT_REFRESHES;
+    let ids: Vec<String> = (0..slots + 3).map(|n| format!("stop-wave-{n}")).collect();
+    for id in &ids {
+        let mut account = account(Provider::Openai, "wham", false);
+        account.id = id.clone();
+        app.store
+            .persist_account(account, &openai_secret())
+            .unwrap();
+    }
+    let stop = StopSignal::default();
+    let (entered_tx, mut entered) = tokio::sync::watch::channel(0usize);
+    let (release, released) = tokio::sync::watch::channel(false);
+    let wave = tokio::spawn({
+        let (app, stop) = (app.clone(), stop.clone());
+        async move {
+            let run = move |_, _, _| {
+                let (entered, mut released) = (entered_tx.clone(), released.clone());
+                async move {
+                    entered.send_modify(|count| *count += 1);
+                    let _ = released.wait_for(|released| *released).await;
+                    Ok((usage_with_one_window(), rotated_openai_secret()))
+                }
+            };
+            super::refresh_accounts_with(app, RefreshScope::Everything, stop, run).await
+        }
+    });
+    let _ = entered.wait_for(|count| *count == slots).await;
+
+    // The person taps Refresh on an account that is still queued in that wave.
+    let started: Vec<&String> = ids
+        .iter()
+        .filter(|id| app.account_lock(id).try_lock().is_err())
+        .collect();
+    assert_eq!(started.len(), slots);
+    let queued = ids.iter().find(|id| !started.contains(id)).unwrap().clone();
+    let tapped = tokio::spawn({
+        let (app, queued) = (app.clone(), queued.clone());
+        async move {
+            refresh_account_with(app, &queued, Duration::from_secs(5), |_, _, _| async {
+                Ok((usage_with_one_window(), rotated_openai_secret()))
+            })
+            .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    stop.stop();
+    release.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), wave)
+        .await
+        .expect("the wave ends with the running refreshes")
+        .unwrap();
+    assert_eq!(*entered.borrow(), slots, "nothing queued was started");
+
+    // Refreshed by the tap, not failed because the wave it had joined was stopped.
+    let tapped = tapped.await.unwrap().unwrap();
+    assert!(tapped.last_error.is_none());
+    let refreshed = |id: &str| {
+        app.store.get(id).unwrap().last_usage.unwrap().source == usage_with_one_window().source
+    };
+    for id in &ids {
+        let expected = started.contains(&id) || *id == queued;
+        assert_eq!(refreshed(id), expected, "{id}");
+        // A refresh that never began is not a failure.
+        assert!(app.store.get(id).unwrap().last_error.is_none());
+    }
 }
 
 #[test]

@@ -1,21 +1,59 @@
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+use crate::usage::StopSignal;
 use crate::{state::AppState, usage};
 use chrono::Utc;
 use std::{sync::Arc, time::Duration};
 
 /// How early a scheduled background run may start and still count as due.
-/// Android runs periodic work at its own pace, a little before or after the
-/// period, and a run skipped for being a minute early would wait a whole period.
+/// Android runs periodic work somewhere in the last `FLEX_MINUTES` (5) of each period
+/// (`BackgroundRefreshWorker.kt`), so two runs can be that much closer than the refresh
+/// interval, and a run skipped for being early would wait a whole period.
 /// The background run asks which accounts are due this much later than now.
 #[cfg(any(target_os = "android", target_os = "ios", test))]
-pub(crate) const BACKGROUND_DUE_SLACK: Duration = Duration::from_secs(2 * 60);
+pub(crate) const BACKGROUND_DUE_SLACK: Duration = Duration::from_secs(6 * 60);
 
-/// Runs `future` to completion from a thread that is not part of the async runtime
-/// (the Android worker thread, the iOS task thread), giving up after `timeout`.
-/// Returns false when it gave up. The timer is created inside the runtime: building
-/// `tokio::time::timeout` out here panics, because a timer needs a running runtime.
+/// Neither phone system runs background work more often than this.
 #[cfg(any(target_os = "android", target_os = "ios", test))]
-pub(crate) fn block_on_with_timeout<F: std::future::Future>(timeout: Duration, future: F) -> bool {
-    tauri::async_runtime::block_on(async { tokio::time::timeout(timeout, future).await.is_ok() })
+const MIN_BACKGROUND_MINUTES: u64 = 15;
+
+/// How many minutes apart the phone's background runs should be: the refresh interval in
+/// Settings, or `None` when no account would be refreshed (there is none, or every one must sign
+/// in again), so the phone is not woken for nothing.
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub(crate) fn background_period_minutes(state: &AppState) -> Option<u64> {
+    let refreshes = crate::health::refreshes_on_schedule;
+    state.store.list().iter().any(refreshes).then(|| {
+        state
+            .settings
+            .account_refresh_minutes()
+            .max(MIN_BACKGROUND_MINUTES)
+    })
+}
+
+/// Runs `refresh` from a thread that is not part of the async runtime (the Android worker
+/// thread, the iOS task thread). Returns true when it finished.
+///
+/// When `stop` is sent this returns at once: the phone wants the run over. After `timeout` it
+/// sends `stop` itself, so `refresh` starts nothing more, and waits up to `grace` for what is
+/// running to finish and save.
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub(crate) fn block_on_refresh<F: std::future::Future>(
+    timeout: Duration,
+    grace: Duration,
+    stop: &StopSignal,
+    refresh: F,
+) -> bool {
+    tauri::async_runtime::block_on(async {
+        tokio::pin!(refresh);
+        tokio::select! {
+            _ = &mut refresh => return true,
+            () = stop.stopped() => return false,
+            () = tokio::time::sleep(timeout) => {}
+        }
+        stop.stop();
+        let _ = tokio::time::timeout(grace, refresh).await;
+        false
+    })
 }
 
 /// Whether a background run can read the saved sign-ins at all. A phone that is
@@ -48,6 +86,8 @@ pub(crate) async fn run_account_refresh_loop(state: Arc<AppState>) {
     loop {
         // Returns at once unless a sign-in is still stored unencrypted.
         crate::commands::accounts::retry_credential_sealing(&state).await;
+        #[cfg(target_os = "android")]
+        crate::background_refresh::update_schedule(&state);
         usage::refresh_due(state.clone(), Utc::now()).await;
         tokio::select! {
             _ = tokio::time::sleep(REFRESH_POLL_TICK) => {}
@@ -62,13 +102,75 @@ pub(crate) async fn run_account_refresh_loop(state: Arc<AppState>) {
 mod tests {
     use super::*;
 
+    const LONG: Duration = Duration::from_secs(30);
+
     #[test]
-    fn block_on_with_timeout_works_from_a_plain_thread() {
-        assert!(block_on_with_timeout(Duration::from_secs(5), async {}));
-        assert!(!block_on_with_timeout(
-            Duration::from_millis(20),
-            std::future::pending::<()>()
+    fn a_background_run_works_from_a_plain_thread() {
+        let stop = StopSignal::default();
+        assert!(block_on_refresh(LONG, LONG, &stop, async {}));
+        assert!(!stop.is_stopped());
+    }
+
+    #[test]
+    fn a_background_run_past_its_time_stops_and_lets_running_refreshes_save() {
+        let stop = StopSignal::default();
+        let saved = std::sync::atomic::AtomicBool::new(false);
+        let refresh = async {
+            stop.stopped().await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            saved.store(true, std::sync::atomic::Ordering::SeqCst);
+        };
+        let short = Duration::from_millis(20);
+        assert!(!block_on_refresh(short, LONG, &stop, refresh));
+        assert!(saved.load(std::sync::atomic::Ordering::SeqCst));
+        // One that never finishes only gets the grace period.
+        let stuck = std::future::pending::<()>();
+        assert!(!block_on_refresh(
+            short,
+            short,
+            &StopSignal::default(),
+            stuck
         ));
+    }
+
+    /// iOS gives a few seconds' notice before it kills an app that is still working.
+    #[test]
+    fn a_background_run_the_phone_ends_returns_at_once() {
+        let stop = StopSignal::default();
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| {
+                block_on_refresh(LONG, LONG, &stop, std::future::pending::<()>());
+                std::time::Instant::now()
+            });
+            std::thread::sleep(Duration::from_millis(50));
+            let asked = std::time::Instant::now();
+            stop.stop();
+            let ended = run.join().unwrap();
+            assert!(ended.duration_since(asked) < Duration::from_millis(200));
+        });
+    }
+
+    #[test]
+    fn background_runs_follow_the_accounts_and_the_refresh_interval() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = AppState::new(temp.path().to_path_buf()).unwrap();
+        assert_eq!(background_period_minutes(&state), None, "no accounts");
+
+        let mut account = crate::model::Account {
+            id: "schedule".into(),
+            ..crate::model::Account::for_test()
+        };
+        state.store.upsert(account.clone()).unwrap();
+        for (setting, period) in [(5, 15), (15, 15), (60, 60)] {
+            state.settings.set_account_refresh_minutes(setting).unwrap();
+            assert_eq!(background_period_minutes(&state), Some(period));
+        }
+
+        account.auth_required = true;
+        state.store.upsert(account).unwrap();
+        assert_eq!(background_period_minutes(&state), None, "signed out");
+        state.store.remove("schedule").unwrap();
+        assert_eq!(background_period_minutes(&state), None);
     }
 
     #[test]

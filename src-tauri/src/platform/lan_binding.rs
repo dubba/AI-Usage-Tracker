@@ -70,7 +70,7 @@ pub async fn route_pairing_connection(peer: std::net::IpAddr) {
 /// Maps a void JNI call result to `Err("{prefix}: {reason}")`, clearing any
 /// pending Java exception so the attached thread is left usable.
 #[cfg(target_os = "android")]
-fn check_call(
+pub(crate) fn check_call(
     env: &mut JNIEnv,
     result: jni::errors::Result<jni::objects::JValueOwned>,
     prefix: &str,

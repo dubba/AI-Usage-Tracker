@@ -32,21 +32,32 @@ object CredentialVault {
 
   private val keyLock = Any()
 
-  fun seal(plaintext: ByteArray, context: ByteArray): ByteArray {
+  /** The Keystore's handle for the key, not the key itself. Kept, as finding it is slow. */
+  private var cachedKey: SecretKey? = null
+
+  fun seal(plaintext: ByteArray, context: ByteArray): ByteArray = forgettingKeyOnFailure {
     val cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.ENCRYPT_MODE, key())
     cipher.updateAAD(context)
     val iv = cipher.iv
     check(iv.size == IV_BYTES) { "Unexpected IV length" }
-    return iv + cipher.doFinal(plaintext)
+    iv + cipher.doFinal(plaintext)
   }
 
-  fun open(sealed: ByteArray, context: ByteArray): ByteArray {
+  fun open(sealed: ByteArray, context: ByteArray): ByteArray = forgettingKeyOnFailure {
     require(sealed.size > IV_BYTES + TAG_BITS / 8) { "Sealed credential is too short" }
     val cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
     cipher.updateAAD(context)
-    return cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+    cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+  }
+
+  /** After any failure the next call looks the key up again, as the handle may be the cause. */
+  private inline fun forgettingKeyOnFailure(use: () -> ByteArray): ByteArray = try {
+    use()
+  } catch (e: Throwable) {
+    synchronized(keyLock) { cachedKey = null }
+    throw e
   }
 
   // The names Rust calls over JNI (android_keystore.rs): `MainActivity` has the same two
@@ -57,8 +68,12 @@ object CredentialVault {
   fun decryptCredential(data: ByteArray, context: ByteArray): ByteArray = open(data, context)
 
   private fun key(): SecretKey = synchronized(keyLock) {
+    cachedKey ?: findOrCreateKey().also { cachedKey = it }
+  }
+
+  private fun findOrCreateKey(): SecretKey {
     val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-    (store.getKey(KEY_ALIAS, null) as? SecretKey) ?: createKey()
+    return (store.getKey(KEY_ALIAS, null) as? SecretKey) ?: createKey()
   }
 
   private fun createKey(): SecretKey {
