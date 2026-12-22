@@ -409,3 +409,41 @@ fn a_destroyed_activity_releases_what_pairing_held() {
         assert!(destroy.contains(release), "{release}");
     }
 }
+
+/// L-97: the Android popup is held to the same hosts as every other sign-in window.
+#[test]
+fn the_android_popup_has_the_same_sign_in_hosts() {
+    let pages = kotlin("SignInPages");
+    let list = &pages[pages
+        .find("private val SIGN_IN_HOSTS = listOf(")
+        .expect("SIGN_IN_HOSTS")..];
+    let list = &list[..list.find("\n  )").expect("end of the list")];
+    let hosts: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(hosts, crate::auth::signin_navigation::sign_in_sites());
+}
+
+/// The build script writes the popup's Kotlin, so read the rule where it is written.
+#[test]
+fn the_android_popup_checks_every_page_it_loads() {
+    let patch = fs::read_to_string(manifest_path("build/android_patches.rs"))
+        .expect("android_patches.rs")
+        .replace("\r\n", "\n");
+    let client = &patch[patch
+        .find("popup.webViewClient = object : WebViewClient() {")
+        .expect("popup client")..];
+    let client = &client[..client
+        .find("popup.webChromeClient")
+        .expect("end of the client")];
+    assert!(client.contains("SignInPages.isSignInPage(url)"));
+    let body = |name: &str| {
+        let start = client
+            .find(name)
+            .unwrap_or_else(|| panic!("{name} is missing"));
+        let body = &client[start..];
+        &body[..body.find("\n      }\n").expect("end of the function")]
+    };
+    let started = body("override fun onPageStarted(");
+    assert!(started.contains("mayShow(url)) return\n        v.stopLoading()"));
+    let link = body("override fun shouldOverrideUrlLoading(");
+    assert!(link.contains("if (request.isForMainFrame && !mayShow(url)) {"));
+}

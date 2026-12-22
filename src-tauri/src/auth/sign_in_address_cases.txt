@@ -1,0 +1,41 @@
+# Which addresses a sign-in may open in the app's own window or in a sign-in popup.
+# One case per line: `true` or `false`, a space, then the URL. Lines starting with # are comments.
+#
+# Read by two tests that must agree: `sign_in_pages_match_the_shared_cases` (src-tauri/src/auth/
+# signin_navigation.rs, used by the main window and by the desktop and iOS popups) and
+# `SignInPagesTest` (the Android popup, gen/android/.../SignInPages.kt).
+
+true https://claude.ai/login
+true https://accounts.google.com/o/oauth2/v2/auth?client_id=a&scope=openid%20email#x
+true https://accounts.google.com
+true https://accounts.google.com?continue=a
+true https://ACCOUNTS.Google.com/gsi/select
+true https://accounts.google.com./gsi/select
+true https://appleid.apple.com/auth/authorize
+true https://accounts.youtube.com/accounts/SetSID
+# Characters a strict URL parser refuses, which providers do send.
+true https://login.live.com/oauth20.srf?scope=a|b&state={c}
+# An address inside the query does not matter.
+true https://accounts.google.com/x?next=http://evil.example/
+true https://accounts.google.com/x?hint=a@evil.example:80
+
+# Any other site, also a look-alike or the rest of YouTube.
+false https://evil.example/
+false https://google.com.evil.example/
+false https://notgoogle.com/
+false https://www.youtube.com/watch
+false https://evil.example/?u=https://accounts.google.com/
+false https://evil.example/https://accounts.google.com/
+false https://evil.example#accounts.google.com
+# Never unencrypted, on another port, or with a name in front of the host.
+false http://accounts.google.com/
+false https://accounts.google.com:8443/
+false https://accounts.google.com@evil.example/
+false https://user@accounts.google.com/
+false https://user:pass@accounts.google.com/
+# Not web pages.
+false javascript:alert(1)
+false data:text/html,https://accounts.google.com/
+false file:///data/data/x
+false intent://accounts.google.com/#Intent;scheme=https;end
+false blob:https://accounts.google.com/1

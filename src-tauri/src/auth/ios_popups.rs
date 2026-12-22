@@ -14,6 +14,7 @@
 //! main WebView, limited to sign-in hosts, and removed when the page calls
 //! `window.close()`, when the user taps Close, or when the sign-in ends.
 
+use crate::auth::signin_navigation::is_sign_in_page;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, Sel};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
@@ -160,7 +161,7 @@ define_class!(
             // WebKit ends the app if the handler is never called, so it is called outside.
             let allowed = guarded(false, || {
                 navigation_action_url(action).is_some_and(|url| {
-                    let allowed = url.as_str() == "about:blank" || is_sign_in_url(&url);
+                    let allowed = url.as_str() == "about:blank" || is_sign_in_page(&url);
                     if !allowed {
                         crate::diagnostics::warn(&format!(
                             "Blocked the sign-in popup from navigating to {}",
@@ -299,7 +300,7 @@ unsafe fn build_popup(
         return std::ptr::null_mut();
     };
     match navigation_action_url(action) {
-        Some(url) if is_sign_in_url(&url) => {}
+        Some(url) if is_sign_in_page(&url) => {}
         url => {
             crate::diagnostics::warn(&format!(
                 "Blocked a sign-in popup to {}",
@@ -400,13 +401,4 @@ fn navigation_action_url(action: &AnyObject) -> Option<Url> {
         msg_send![&*url?, absoluteString]
     };
     Url::parse(&url?.to_string()).ok()
-}
-
-fn is_sign_in_url(url: &Url) -> bool {
-    url.scheme() == "https"
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url
-            .host_str()
-            .is_some_and(crate::auth::signin_navigation::host_is_sign_in)
 }

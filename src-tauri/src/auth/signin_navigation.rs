@@ -79,6 +79,17 @@ pub(crate) fn host_is_sign_in(host: &str) -> bool {
         .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
 }
 
+/// True when `url` is a page a sign-in may show, in the main window or in a popup: HTTPS on a
+/// sign-in host, with no port and no user name. The Android popup has the same rule in Kotlin
+/// (`SignInPages.isSignInPage`); both are tested against `sign_in_address_cases.txt`.
+pub(crate) fn is_sign_in_page(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str().is_some_and(host_is_sign_in)
+}
+
 /// True when a WebView cookie domain, or the site name WebKit gives a record of
 /// stored data, belongs to a sign-in host. A leading dot (`.google.com`) covers
 /// subdomains. So does the site a sign-in host is part of: `accounts.youtube.com`
@@ -186,16 +197,7 @@ pub(crate) fn is_allowed_main_navigation(
     if callback.is_some_and(|callback| is_active_callback(url, callback)) {
         return true;
     }
-    let Some(host) = url
-        .host_str()
-        .map(|host| host.trim_end_matches('.').to_ascii_lowercase())
-    else {
-        return false;
-    };
-    url.scheme() == "https"
-        && url.port().is_none()
-        && url.username().is_empty()
-        && host_is_sign_in(&host)
+    is_sign_in_page(url)
 }
 
 /// The navigation guard for the main window. Registered on mobile only, where
@@ -256,6 +258,22 @@ mod tests {
     use super::*;
 
     const CALLBACK: &str = "http://localhost:1455/auth/callback";
+
+    #[test]
+    fn sign_in_pages_match_the_shared_cases() {
+        let mut count = 0;
+        for line in include_str!("sign_in_address_cases.txt").lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (expected, address) = line.split_once(' ').unwrap();
+            let url = Url::parse(address).unwrap();
+            assert_eq!(is_sign_in_page(&url), expected == "true", "{address}");
+            count += 1;
+        }
+        assert!(count >= 25);
+    }
 
     /// `signing_in` runs an OAuth sign-in waiting for `CALLBACK`. The dev
     /// server is passed as `tauri dev` would pass it.

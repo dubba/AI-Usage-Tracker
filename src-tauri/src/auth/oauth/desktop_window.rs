@@ -131,11 +131,7 @@ pub(crate) fn is_allowed_provider_login_navigation(url: &Url) -> bool {
     }
     // The loopback callback is not in this list: the window lets through only the callback its
     // own sign-in recorded (`is_own_callback`), never another local listener.
-    if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() {
-        return false;
-    }
-    url.host_str()
-        .is_some_and(crate::auth::signin_navigation::host_is_sign_in)
+    crate::auth::signin_navigation::is_sign_in_page(url)
 }
 
 /// Whether `url` is the callback the running sign-in recorded: same host, port and path.

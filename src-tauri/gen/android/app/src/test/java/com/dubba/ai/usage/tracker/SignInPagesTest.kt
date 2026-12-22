@@ -9,16 +9,31 @@ import org.junit.Test
 class SignInPagesTest {
   /** The cases the Rust rule (`result_pages_match_the_shared_cases`) is tested against too. */
   @Test
-  fun loopbackRedirectsMatchTheSharedCases() {
+  fun loopbackRedirectsMatchTheSharedCases() =
+    checkSharedCases("result_page_cases.txt") { SignInPages.isResultPage(it) }
+
+  /** The cases the Rust rule (`sign_in_pages_match_the_shared_cases`) is tested against too. */
+  @Test
+  fun popupAddressesMatchTheSharedCases() =
+    checkSharedCases("sign_in_address_cases.txt") { SignInPages.isSignInPage(it) }
+
+  @Test
+  fun nothingIsNotASignInPage() {
+    for (url in listOf(null, "", "https://", "https:///", "about:blank", "accounts.google.com")) {
+      assertFalse("$url", SignInPages.isSignInPage(url))
+    }
+  }
+
+  private fun checkSharedCases(file: String, rule: (String) -> Boolean) {
     // Unit tests run in the app module's folder (src-tauri/gen/android/app).
-    val cases = File("../../../src/auth/result_page_cases.txt")
+    val cases = File("../../../src/auth/$file")
     assertTrue("missing ${cases.absolutePath}", cases.isFile)
     var count = 0
     for (line in cases.readLines().map { it.trim() }) {
       if (line.isEmpty() || line.startsWith("#")) continue
       val expected = line.substringBefore(' ').toBooleanStrict()
       val url = line.substringAfter(' ')
-      assertEquals(url, expected, SignInPages.isResultPage(url))
+      assertEquals(url, expected, rule(url))
       count++
     }
     assertTrue(count >= 20)

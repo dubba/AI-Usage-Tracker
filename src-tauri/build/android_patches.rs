@@ -143,6 +143,16 @@ pub(super) fn oauth_popup_window_methods() -> String {
     val dialog = android.app.Dialog(view.context, android.R.style.Theme_DeviceDefault_NoActionBar)
     popup.webViewClient = object : WebViewClient() {
 @@LOOPBACK@@
+      /** The same hosts as the main view and the iPhone and desktop popups; false is logged. */
+      private fun mayShow(url: String): Boolean {
+        if (url.isEmpty() || url == "about:blank" || SignInPages.isSignInPage(url)) return true
+        android.util.Log.w("AIUsageSignIn", "Blocked the sign-in popup from ${android.net.Uri.parse(url).host}")
+        return false
+      }
+      /** A popup whose first page is refused has nothing to show. */
+      private fun closeIfEmpty(v: WebView) {
+        if (v.url.isNullOrEmpty() || v.url == "about:blank") dialog.dismiss()
+      }
       private var leavingToApp = false
       private fun isSignInBack(url: String): Boolean {
         val uri = android.net.Uri.parse(url)
@@ -162,6 +172,17 @@ pub(super) fn oauth_popup_window_methods() -> String {
             null
           )
         }
+      }
+      // Also stops what shouldOverrideUrlLoading is never asked about, such as a posted form.
+      override fun onPageStarted(v: WebView, url: String, favicon: android.graphics.Bitmap?) {
+        if (isSignInBack(url)) {
+          v.stopLoading()
+          leaveSignInToApp()
+          return
+        }
+        if (isLoopback(url) || mayShow(url)) return
+        v.stopLoading()
+        dialog.dismiss()
       }
       override fun onPageFinished(v: WebView, url: String) {
         if (isSignInBack(url)) {
@@ -188,6 +209,11 @@ pub(super) fn oauth_popup_window_methods() -> String {
         if (isLoopback(url)) {
           view.post { view.loadUrl(url) }
           dialog.dismiss()
+          return true
+        }
+        // Frames inside a page (captchas, consent) load what that page allows.
+        if (request.isForMainFrame && !mayShow(url)) {
+          closeIfEmpty(v)
           return true
         }
         return false
