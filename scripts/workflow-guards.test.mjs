@@ -513,16 +513,17 @@ test("every job that signs, writes the release, or pushes runs in the release En
   }
 });
 
-test("release checkouts keep no token unless the job pushes (L-79)", () => {
+test("release checkouts keep no token unless the job pushes, and never while it builds (L-79)", () => {
   for (const name of ["build-installers.yml", "build-android.yml", "build-ios.yml"]) {
     const text = workflows.find((w) => w.name === name).text;
     for (const job of jobsOf(text)) {
-      const pushes = /git push/.test(job.text);
+      // A job that builds and pushes signs in for the push only.
+      const keeps = /git push/.test(job.text) && !/gh auth setup-git/.test(job.text);
       for (const block of checkoutOptions(job.text)) {
         assert.match(
           block,
-          pushes ? /persist-credentials: true/ : /persist-credentials: false/,
-          `${name} ${job.name}: ${pushes ? "pushes, so it keeps the token explicitly" : "must not keep the token"}`,
+          keeps ? /persist-credentials: true/ : /persist-credentials: false/,
+          `${name} ${job.name}: ${keeps ? "pushes, so it keeps the token explicitly" : "must not keep the token"}`,
         );
       }
     }
@@ -595,4 +596,70 @@ test("preflight and CI ignore the same cargo audit advisories", () => {
   const ci = ignore[1].split(",").sort();
   assert.ok(local.length > 0, "audit.toml lists advisories");
   assert.deepEqual(ci, local);
+});
+
+test("release builds link only their platform's kind of library", async () => {
+  const { limitCrateTypes } = await import("./limit-crate-types.mjs");
+  const manifest = readFileSync(resolve(workflowsDir, "../../src-tauri/Cargo.toml"), "utf-8");
+  for (const [platform, kind] of [["desktop", "rlib"], ["android", "cdylib"], ["ios", "staticlib"]]) {
+    const limited = limitCrateTypes(manifest, platform);
+    assert.match(limited, new RegExp(`^crate-type = \\["${kind}"\\]$`, "m"));
+    assert.equal(limited.split("\n").length, manifest.split("\n").length, "nothing else changes");
+  }
+  assert.throws(() => limitCrateTypes(manifest, "constructor"), /Unknown platform/);
+  assert.throws(() => limitCrateTypes("[lib]\n", "desktop"), /crate-type/);
+
+  const text = (name) => workflows.find((w) => w.name === name).text;
+  assert.match(prepareDesktop, /limit-crate-types\.mjs desktop\n/);
+  assert.match(text("build-android.yml"), /limit-crate-types\.mjs android\n/);
+  assert.match(text("build-ios.yml"), /limit-crate-types\.mjs ios\n/);
+});
+
+test("jobs that build keep no write token in the checkout", () => {
+  // `npm ci` and cargo build scripts run other people's code, which can read .git/config.
+  for (const { name, text } of workflows) {
+    for (const job of text.split(/\n(?=  [\w-]+:\n)/)) {
+      if (!/npm ci|cargo |npx tauri/.test(job) || !/actions\/checkout@/.test(job)) continue;
+      assert.match(job, /persist-credentials: false/, `${name}: a job that builds`);
+      assert.doesNotMatch(job, /persist-credentials: true/, `${name}: a job that builds`);
+    }
+  }
+});
+
+test("the signing passwords never appear on a command line", () => {
+  for (const { name, text } of [...workflows, ...actions]) {
+    assert.doesNotMatch(text, /-pass(word)?[ =]"?(pass:)?\$/, `${name}: pass it as env:NAME`);
+    assert.doesNotMatch(text, /pass:\$/, `${name}: pass it as env:NAME`);
+  }
+  assert.match(workflows.find((w) => w.name === "build-android.yml").text, /--ks-pass env:ANDROID_KEYSTORE_PASSWORD/);
+});
+
+test("a push back to main that loses a race is tried again, and fails the job if it never lands", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const fs = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  for (const [file, step] of [["build-ios.yml", "Publish SideStore source to main"], ["init-ios-project.yml", "Commit src-tauri/gen/apple"]]) {
+    const [script] = runScriptsOfStep(workflows.find((w) => w.name === file).text, step);
+    assert.ok(script, `${file}: push step found`);
+    const loop = script.slice(script.indexOf("gh auth setup-git"));
+    // Stand-ins for git and gh: `git push` fails as often as FAILS says.
+    const run = (fails) => {
+      const dir = fs.mkdtempSync(resolve(tmpdir(), "push-retry-"));
+      fs.writeFileSync(resolve(dir, "gh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      fs.writeFileSync(resolve(dir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      fs.writeFileSync(
+        resolve(dir, "git"),
+        '#!/bin/sh\n[ "$1" = push ] || exit 0\necho x >> "$LOG"\n[ "$(grep -c x "$LOG")" -gt "$FAILS" ]\n',
+        { mode: 0o755 },
+      );
+      const log = resolve(dir, "pushes");
+      const result = spawnSync("bash", ["-euo", "pipefail", "-c", loop], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, LOG: log, FAILS: String(fails), GITHUB_REF_NAME: "main" },
+      });
+      return [result.status, fs.readFileSync(log, "utf-8").trim().split("\n").length];
+    };
+    assert.deepEqual(run(0), [0, 1], file);
+    assert.deepEqual(run(2), [0, 3], file);
+    assert.deepEqual(run(9), [1, 3], file);
+  }
 });

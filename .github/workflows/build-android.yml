@@ -41,6 +41,9 @@ jobs:
           RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
           node scripts/resolve-release-version.mjs --version "$RELEASE_VERSION" --apply
+      # Links only the kind of library this platform uses; the others are a full
+      # optimization pass each, thrown away.
+      - run: node scripts/limit-crate-types.mjs android
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           targets: aarch64-linux-android
@@ -113,11 +116,12 @@ jobs:
             fi
 
             "$ZIPALIGN" -f -p 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+            # env: keeps the passwords out of the command line, which any process can read.
             "$APKSIGNER" sign \
               --ks "$RUNNER_TEMP/android-sideload.p12" \
-              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
               --ks-key-alias "$ANDROID_KEY_ALIAS" \
-              --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+              --key-pass env:ANDROID_KEY_PASSWORD \
               --out "release-apks/$clean_name" \
               "$RUNNER_TEMP/aligned.apk"
             "$APKSIGNER" verify --verbose "release-apks/$clean_name"

@@ -34,6 +34,10 @@ runs:
         save-if: ${{ github.ref == 'refs/heads/main' }}
     - run: npm ci
       shell: bash
+    # The desktop app uses one of the three kinds of library Cargo.toml lists; linking
+    # the other two is a full optimization pass each, thrown away.
+    - run: node scripts/limit-crate-types.mjs desktop
+      shell: bash
     - name: Apply release version
       # bash on every runner: the Windows default (PowerShell) would not expand
       # "$RELEASE_VERSION", and an empty version makes the script number the build

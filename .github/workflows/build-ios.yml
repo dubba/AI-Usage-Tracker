@@ -25,10 +25,9 @@ jobs:
     # Environment only accepts deployments from main (L-79).
     environment: release
     steps:
-      # Keeps the token in .git/config: the last step pushes sidestore-source.json.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -41,6 +40,9 @@ jobs:
           RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
           node scripts/resolve-release-version.mjs --version "$RELEASE_VERSION" --apply
+      # Links only the kind of library this platform uses; the others are a full
+      # optimization pass each, thrown away.
+      - run: node scripts/limit-crate-types.mjs ios
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           targets: aarch64-apple-ios
@@ -151,6 +153,8 @@ jobs:
       - name: Publish SideStore source to main
         if: ${{ inputs.attach_to_versioned_release }}
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
@@ -167,5 +171,15 @@ jobs:
           git commit -m "chore: update SideStore source for v$VERSION"
           # The build leaves the tree dirty, which makes `git pull --rebase` refuse to run.
           git stash push --include-untracked --quiet
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          # The token is used here only, through gh; the checkout keeps none.
+          gh auth setup-git
+          for attempt in 1 2 3; do
+            if git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "Push attempt $attempt failed; retrying."
+            sleep 5
+          done
+          echo "::error::Could not push to ${GITHUB_REF_NAME}."
+          exit 1
