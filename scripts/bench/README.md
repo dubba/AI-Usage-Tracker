@@ -31,7 +31,7 @@ npm run bench -- --runs 5 --idle 20 --json /tmp/bench.json
 | --- | --- | --- |
 | `DOM` | Elements on the page after startup, hidden pages included | counted |
 | `IPC` | Backend calls made during startup (`calls` in the JSON lists them per command) | counted |
-| bundle gzip | JS and CSS bytes after gzip | counted |
+| bundle gzip | JS and CSS bytes after gzip: all of it, and the JS a launch loads before its first screen (also limited by `npm run check:bundle`) | counted |
 | `1st card ms` | Navigation to the first account card in the DOM | timing |
 | `start JS ms` | Script time during startup | timing |
 | `heap MB` | JS heap after startup | timing |
