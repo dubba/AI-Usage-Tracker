@@ -57,6 +57,8 @@ const APP_COMMANDS: &[&str] = &[
     "reorder_accounts",
     "get_account_alerts",
     "save_account_alerts",
+    "alert_notifications_allowed",
+    "open_notification_settings",
     "rename_account",
     "remove_account",
     "remove_unprotected_accounts",

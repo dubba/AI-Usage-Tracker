@@ -502,6 +502,24 @@ select.text-input option {
   margin-top: 14px;
 }
 
+.alert-blocked-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.alert-blocked-note span {
+  flex: 1 1 220px;
+}
+
 /* ==========================================================================
    sidebar-width (was sidebar-width.css)
    ========================================================================== */

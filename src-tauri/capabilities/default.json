@@ -67,6 +67,8 @@
     "allow-reorder-accounts",
     "allow-get-account-alerts",
     "allow-save-account-alerts",
+    "allow-alert-notifications-allowed",
+    "allow-open-notification-settings",
     "allow-rename-account",
     "allow-remove-account",
     "allow-remove-unprotected-accounts",

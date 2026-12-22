@@ -144,6 +144,8 @@ pub fn run() {
             commands::accounts::reorder_accounts,
             commands::alerts::get_account_alerts,
             commands::alerts::save_account_alerts,
+            commands::alerts::alert_notifications_allowed,
+            commands::alerts::open_notification_settings,
             commands::accounts::rename_account,
             commands::accounts::remove_account,
             commands::accounts::remove_unprotected_accounts,

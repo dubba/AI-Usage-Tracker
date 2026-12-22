@@ -8,6 +8,8 @@ const api = vi.hoisted(() => ({
     { windowId: "weekly", enabled: true, thresholdPercent: 20 },
   ]),
   saveAccountAlerts: vi.fn(async (_id: string, _settings: UsageAlertSetting[]): Promise<void> => {}),
+  alertNotificationsAllowed: vi.fn(async (_ask: boolean): Promise<boolean> => true),
+  openNotificationSettings: vi.fn(async (): Promise<void> => {}),
 }));
 vi.mock("../../shared/lib/api", () => ({ bridgeApi: api }));
 
@@ -96,5 +98,69 @@ describe("AccountAlertModal", () => {
     finish([]);
     await settle();
     expect(saveButton().disabled).toBe(false);
+  });
+
+  describe("when the phone's notifications are turned off", () => {
+    const warning = () => document.querySelector(".alert-blocked-note");
+    const button = (label: string) =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === label);
+
+    afterEach(() => {
+      api.alertNotificationsAllowed.mockImplementation(async () => true);
+    });
+
+    it("warns while an alert is on, links to the settings, and clears on return", async () => {
+      api.alertNotificationsAllowed.mockImplementation(async () => false);
+      const onSaved = vi.fn();
+      mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={onSaved} />);
+      await settle();
+      expect(warning()?.textContent).toContain("turned off for this app");
+      // Opening the dialog must not bring up the system's permission prompt.
+      expect(api.alertNotificationsAllowed).not.toHaveBeenCalledWith(true);
+
+      click(button("Open Settings")!);
+      await settle();
+      expect(api.openNotificationSettings).toHaveBeenCalledTimes(1);
+
+      // Already told, so saving closes the dialog.
+      click(saveButton());
+      await settle();
+      expect(onSaved).toHaveBeenCalledTimes(1);
+
+      api.alertNotificationsAllowed.mockImplementation(async () => true);
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      expect(warning()).toBeNull();
+    });
+
+    it("stays open to say so when the permission is refused on saving", async () => {
+      api.alertNotificationsAllowed.mockImplementation(async (ask) => !ask);
+      const onSaved = vi.fn();
+      mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={onSaved} />);
+      await settle();
+      expect(warning()).toBeNull();
+      click(saveButton());
+      await settle();
+      expect(api.saveAccountAlerts).toHaveBeenCalledTimes(1);
+      expect(warning()?.textContent).toContain("Your alerts are saved");
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(button("Close")).toBeDefined();
+    });
+
+    it("asks nothing when every alert is off, and a failed check does not warn", async () => {
+      api.getAccountAlerts.mockResolvedValueOnce([]);
+      mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await settle();
+      click(saveButton());
+      await settle();
+      expect(api.alertNotificationsAllowed).not.toHaveBeenCalled();
+      mounted.unmount();
+
+      api.alertNotificationsAllowed.mockImplementation(async () => { throw new Error("no answer"); });
+      mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await settle();
+      expect(api.alertNotificationsAllowed).toHaveBeenCalled();
+      expect(warning()).toBeNull();
+    });
   });
 });

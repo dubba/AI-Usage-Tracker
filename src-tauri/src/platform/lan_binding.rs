@@ -128,6 +128,32 @@ pub fn post_expandable_notification(title: &str, body: &str) -> Result<(), Strin
     })
 }
 
+/// Whether Android shows usage alerts: notifications are allowed for the app and the alerts
+/// channel is on.
+#[cfg(target_os = "android")]
+pub fn alerts_allowed() -> Result<bool, String> {
+    const PREFIX: &str = "Unable to check notification settings";
+    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
+        let allowed = env
+            .call_method(activity, "alertNotificationsAllowed", "()Z", &[])
+            .and_then(|value| value.z());
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+        allowed.map_err(|error| format!("{PREFIX}: {error}"))
+    })
+}
+
+/// Opens Android's settings page for this app's notifications.
+#[cfg(target_os = "android")]
+pub fn open_alert_settings() -> Result<(), String> {
+    const PREFIX: &str = "Unable to open notification settings";
+    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
+        let result = env.call_method(activity, "openAlertNotificationSettings", "()V", &[]);
+        check_call(env, result, PREFIX)
+    })
+}
+
 #[cfg(not(target_os = "android"))]
 pub fn set_pairing_lan_binding(_enabled: bool) -> Result<(), String> {
     Ok(())

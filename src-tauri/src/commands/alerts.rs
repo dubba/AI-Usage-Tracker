@@ -5,23 +5,71 @@ use tauri::State;
 #[cfg(target_os = "ios")]
 use tauri_plugin_notification::{NotificationExt, PermissionState};
 
-/// iOS shows the system permission prompt only once, so ask when the user first turns on an
-/// alert. The plugin call blocks on the native side, so it runs off the command thread.
-#[cfg(target_os = "ios")]
-fn request_notification_permission(app: tauri::AppHandle) {
-    std::thread::spawn(move || {
-        let notification = app.notification();
-        if matches!(
-            notification.permission_state(),
-            Ok(PermissionState::Prompt | PermissionState::PromptWithRationale)
-        ) {
-            if let Err(err) = notification.request_permission() {
+/// Whether the phone shows this app's alerts. False only when the person turned them off in the
+/// phone's settings (or, on Android, never allowed them); a check that fails counts as allowed, so
+/// nobody is warned for no reason. With `ask`, iOS shows its permission prompt first if it has not
+/// yet, and this waits for the answer: iOS prompts only once, so the page asks when an alert is
+/// turned on. Computers always answer true: they do not say.
+#[tauri::command]
+pub async fn alert_notifications_allowed(
+    #[cfg_attr(not(target_os = "ios"), allow(unused_variables))] app: tauri::AppHandle,
+    #[cfg_attr(not(target_os = "ios"), allow(unused_variables))] ask: bool,
+) -> CommandResult<bool> {
+    super::on_blocking_thread(move || {
+        #[cfg(target_os = "ios")]
+        {
+            let notification = app.notification();
+            let mut state = notification.permission_state();
+            let not_asked_yet = matches!(
+                state,
+                Ok(PermissionState::Prompt | PermissionState::PromptWithRationale)
+            );
+            if ask && not_asked_yet {
+                state = notification.request_permission();
+            }
+            if let Err(error) = &state {
                 crate::diagnostics::warn(&format!(
-                    "[Notification] Permission request failed: {err}"
+                    "[Notification] Permission check failed: {error}"
                 ));
             }
+            Ok(!matches!(state, Ok(PermissionState::Denied)))
         }
-    });
+        #[cfg(target_os = "android")]
+        {
+            Ok(
+                crate::platform::lan_binding::alerts_allowed().unwrap_or_else(|error| {
+                    crate::diagnostics::warn(&error);
+                    true
+                }),
+            )
+        }
+        #[cfg(desktop)]
+        Ok(true)
+    })
+    .await
+}
+
+/// Opens this app's notification settings on the phone. The page cannot choose what opens.
+#[tauri::command]
+pub async fn open_notification_settings(
+    #[cfg_attr(not(target_os = "ios"), allow(unused_variables))] app: tauri::AppHandle,
+) -> CommandResult<()> {
+    super::on_blocking_thread(move || {
+        #[cfg(target_os = "ios")]
+        {
+            use tauri_plugin_opener::OpenerExt;
+            /// `UIApplicationOpenSettingsURLString`: the app's page in Settings.
+            const APP_SETTINGS: &str = "app-settings:";
+            app.opener()
+                .open_url(APP_SETTINGS, None::<&str>)
+                .map_err(crate::diagnostics::command_error)?;
+        }
+        #[cfg(target_os = "android")]
+        crate::platform::lan_binding::open_alert_settings()
+            .map_err(crate::diagnostics::command_error)?;
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -37,7 +85,6 @@ pub fn get_account_alerts(
 
 #[tauri::command]
 pub async fn save_account_alerts(
-    #[cfg_attr(not(target_os = "ios"), allow(unused_variables))] app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     account_id: String,
     settings: Vec<UsageAlertSetting>,
@@ -58,11 +105,6 @@ pub async fn save_account_alerts(
             )
             .into());
         }
-    }
-
-    #[cfg(target_os = "ios")]
-    if settings.iter().any(|setting| setting.enabled) {
-        request_notification_permission(app);
     }
 
     let state = state.inner().clone();

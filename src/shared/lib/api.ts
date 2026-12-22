@@ -85,6 +85,12 @@ export const bridgeApi = {
   getAccountAlerts: (accountId: string) => invoke<UsageAlertSetting[]>("get_account_alerts", { accountId }),
   saveAccountAlerts: (accountId: string, settings: UsageAlertSetting[]) =>
     invoke<UsageAlertSetting[]>("save_account_alerts", { accountId, settings }),
+  /**
+   * Whether the phone shows alerts (always true on a computer). With `ask`, an iPhone that has not
+   * asked for permission yet asks now, and this resolves once the person has answered.
+   */
+  alertNotificationsAllowed: (ask: boolean) => invoke<boolean>("alert_notifications_allowed", { ask }),
+  openNotificationSettings: () => invoke<void>("open_notification_settings"),
   saveBucket: (name: string, provider: Provider | null, accountIds: string[], id?: string) =>
     invoke<AccountBucket>("save_account_bucket", { id: id ?? null, name, provider, accountIds }),
   deleteBucket: (id: string) => invoke<void>("delete_account_bucket", { id }),

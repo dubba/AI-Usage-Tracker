@@ -10,6 +10,7 @@ import { useModalA11y } from "../../shared/hooks/useModalA11y";
 import { useModalClosePolicy, useEscapeOrClosePolicy } from "../../shared/hooks/useModalClosePolicy";
 import { ModalDialog } from "../../shared/ui/ModalDialog";
 import { DialogError } from "../../shared/ui/DialogError";
+import { useAlertPermission } from "../alerts/useAlertPermission";
 
 const THRESHOLDS = [10, 20, 30, 40, 50];
 const WINDOW_ORDER = ["five_hour", "weekly", "monthly"] as const;
@@ -57,6 +58,11 @@ export function AccountAlertModal({
   const handleEscape = useEscapeOrClosePolicy(Boolean(error), () => setError(null), requestClose);
   useModalA11y(dialogRef, account != null, handleEscape);
 
+  const anyAlertOn = loaded && settings.some((setting) => setting.enabled);
+  const { alertsBlocked, checkPermission } = useAlertPermission(anyAlertOn);
+  // Saved, and the dialog stayed open to say that the alerts will not be seen.
+  const [savedButBlocked, setSavedButBlocked] = useState(false);
+
   const availableWindows = useMemo(() => {
     const available = new Set<AlertWindowId>();
     for (const window of account?.lastUsage?.windows ?? []) {
@@ -101,8 +107,17 @@ export function AccountAlertModal({
   const save = async () => {
     await run(async () => {
       await bridgeApi.saveAccountAlerts(account.id, settings);
+      const alreadyWarned = alertsBlocked;
+      if (anyAlertOn && !(await checkPermission(true)) && !alreadyWarned) {
+        setSavedButBlocked(true);
+        return;
+      }
       onSaved();
     }, "Couldn't save the alert settings");
+  };
+
+  const openNotificationSettings = async () => {
+    await run(() => bridgeApi.openNotificationSettings(), "Couldn't open the notification settings");
   };
 
   return (
@@ -175,11 +190,22 @@ export function AccountAlertModal({
         ) : null}
       </section>
 
+      {alertsBlocked ? (
+        <div className="alert-blocked-note" role="alert">
+          <span>
+            {savedButBlocked ? "Your alerts are saved, but notifications" : "Notifications"} are turned off for this app, so this phone won't show them.
+          </span>
+          <button type="button" className="button ghost" disabled={saving} onClick={() => void openNotificationSettings()}>
+            Open Settings
+          </button>
+        </div>
+      ) : null}
+
       <div className="credential-note alert-notification-note">
         Alerts use your OS notifications and notify at your threshold, then again at 15%, 5%, and 0% per quota period.
       </div>
       <div className="modal-actions">
-        <button type="button" className="button ghost" onClick={requestClose} disabled={saving}>Cancel</button>
+        <button type="button" className="button ghost" onClick={requestClose} disabled={saving}>{savedButBlocked ? "Close" : "Cancel"}</button>
         <button type="button" className="button primary" onClick={() => void save()} disabled={!loaded || saving || !availableWindows.length}>{saving ? "Saving…" : "Save Notifications"}</button>
       </div>
       {error ? <DialogError message={error} onDismiss={() => setError(null)} /> : null}

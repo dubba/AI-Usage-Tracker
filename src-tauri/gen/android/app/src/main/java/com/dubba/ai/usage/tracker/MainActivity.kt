@@ -485,6 +485,10 @@ class MainActivity : TauriActivity() {
     AlertNotifications.post(this, title, body)
   }
 
+  fun alertNotificationsAllowed(): Boolean = AlertNotifications.allowed(this)
+
+  fun openAlertNotificationSettings() = AlertNotifications.openSettings(this)
+
   /** How often the accounts refresh while the app is closed; 0 stops it (background_refresh.rs). */
   fun scheduleBackgroundRefresh(periodMinutes: Int) =
     BackgroundRefreshWorker.schedule(this, periodMinutes)
