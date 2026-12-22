@@ -143,7 +143,7 @@ export function ConfirmTransferCard({
       <div className="pairing-sas-icon"><ShieldIcon /></div>
       <h3>Send to the other device?</h3>
       <div className="pairing-transfer-info sender">
-        Ready to <strong>send {accounts}</strong> and groups
+        Ready to <strong>send {accounts}</strong>, their sign-ins and groups
       </div>
       <p className="pairing-instruction">
         The other device entered this device&apos;s link code, or showed the one you entered.

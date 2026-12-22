@@ -332,6 +332,13 @@ export function AddAccountModal({
 
       {providerFields}
 
+      {/* The providers offer no narrower sign-in, so say what this one is used for (L-73). */}
+      {strategy.connectMode(draft) === "api-key" ? null : (
+        <div className="credential-note sign-in-scope-note">
+          This sign-in can allow more than the app needs. The app uses it only to read your plan and usage, and to use a limit reset when you confirm one.
+        </div>
+      )}
+
       {status?.status === "waiting" ? (
         <div className="waiting-panel">
           <span className="spinner" />

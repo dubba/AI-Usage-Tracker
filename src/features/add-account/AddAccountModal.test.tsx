@@ -302,6 +302,17 @@ describe("browser sign-in providers", () => {
     expect(api.startLogin).toHaveBeenCalledWith("Claude 2", "anthropic", undefined, undefined);
   });
 
+  it("says what a sign-in is used for, except for an API key", () => {
+    for (const provider of ["openai", "anthropic", "antigravity", "grok", "opencode_go", "google_ai_studio"] as const) {
+      render({ initialProvider: provider });
+      const note = document.querySelector(".sign-in-scope-note");
+      if (provider === "google_ai_studio") expect(note).toBeNull();
+      else expect(note?.textContent).toContain("only to read your plan and usage");
+      mounted.unmount();
+    }
+    render();
+  });
+
   it("describes the sign-in differently on Android", () => {
     Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
     render({ initialProvider: "openai", initialLabel: "ChatGPT" });
