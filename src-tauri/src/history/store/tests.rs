@@ -770,6 +770,69 @@ fn the_history_can_be_read_while_a_month_file_is_written() {
     assert_eq!(stored(&store, "acc", "weekly").len(), 1);
 }
 
+/// The app's start creates the store and must not pay for reading the history.
+#[test]
+fn nothing_is_read_until_the_history_is_first_used() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = history_dir(root.path());
+    HistoryStore::load_at(root.path(), now())
+        .record(&claude("acc", 10.0, None, now()))
+        .unwrap();
+    // Unreadable, so reading it leaves a trace: the file is set aside.
+    fs::write(dir.join("2026-09.json"), "not json").unwrap();
+    let store = HistoryStore::new(root.path());
+    assert!(store.inner.lock().current.is_none());
+    assert!(dir.join("2026-09.json").exists());
+
+    // The first refresh compares with the last reading on disk, so nothing is stored twice.
+    store
+        .record(&claude("acc", 10.0, None, now() + 60))
+        .unwrap();
+    assert!(!dir.join("2026-09.json").exists());
+    assert_eq!(stored(&store, "acc", "weekly").len(), 1);
+    store
+        .record(&claude("acc", 20.0, None, now() + 120))
+        .unwrap();
+    assert_eq!(stored(&store, "acc", "weekly").len(), 2);
+}
+
+#[test]
+fn the_first_use_can_be_reading_removing_or_clearing() {
+    let root = tempfile::tempdir().unwrap();
+    let filled = HistoryStore::load_at(root.path(), now());
+    filled.record(&claude("acc", 10.0, None, now())).unwrap();
+    filled.record(&claude("other", 10.0, None, now())).unwrap();
+
+    let unused = || HistoryStore::new(root.path());
+    assert_eq!(stored(&unused(), "acc", "weekly").len(), 1);
+    unused().remove_account("acc").unwrap();
+    assert!(stored(&unused(), "acc", "weekly").is_empty());
+    assert_eq!(stored(&unused(), "other", "weekly").len(), 1);
+    unused().clear().unwrap();
+    assert!(file_names(root.path()).is_empty());
+}
+
+/// A long range reads old month files, which can take a while; a refresh that finishes then
+/// must be able to add its reading.
+#[test]
+fn older_months_are_read_without_holding_up_a_refresh() {
+    let root = tempfile::tempdir().unwrap();
+    let store = HistoryStore::load_at(root.path(), at(2026, 1, 5, 0));
+    store
+        .record(&claude("acc", 5.0, None, at(2026, 1, 5, 0)))
+        .unwrap();
+    let store = HistoryStore::load_at(root.path(), now());
+    let mut read = 0;
+    let found = store.readings_with(&[key("acc", "weekly")], 0, |dir, month| {
+        read += 1;
+        store.record(&claude("acc", 10.0, None, now())).unwrap();
+        read_month(dir, month)
+    });
+    assert_eq!(read, 1, "only January is not in memory");
+    assert_eq!(found[&key("acc", "weekly")].len(), 1);
+    assert_eq!(stored(&store, "acc", "weekly").len(), 2);
+}
+
 #[test]
 fn a_folder_that_cannot_be_created_does_not_stop_loading() {
     let root = tempfile::tempdir().unwrap();

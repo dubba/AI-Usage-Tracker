@@ -336,8 +336,8 @@ impl AppState {
         let settings = load_with_metadata_recovery(&data_dir, "app-settings.json", || {
             SettingsStore::load(&data_dir)
         })?;
-        // Cannot fail: unreadable history is set aside and the app starts without it.
-        let history = HistoryStore::load(&data_dir);
+        // Cannot fail: it is read when first used, and unreadable history is set aside then.
+        let history = HistoryStore::new(&data_dir);
         let client = build_http_client(provider_redirects()).map_err(|error| error.to_string())?;
         let no_redirect_client = NoRedirectClient::new().map_err(|error| error.to_string())?;
         let snapshot_changes = Arc::<SnapshotChanges>::default();

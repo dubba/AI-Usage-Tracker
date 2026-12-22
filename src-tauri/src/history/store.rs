@@ -3,7 +3,9 @@
 //! Each file holds the readings of one UTC month as compact JSON,
 //! `{"version":1,"trackers":{"<account id>|<window id>":[[t,u,r],...]}}`. A refresh rewrites only
 //! the current month's file, about 100 KB per account at most. The current and the previous month
-//! stay in memory; older months are read from disk when the page asks for a long range.
+//! are read when they are first needed (the first refresh, or the first look at the Usage page), not
+//! while the app starts, and then stay in memory; older months are read from disk when the page asks
+//! for a long range.
 //!
 //! Files are written like every other file the app keeps (`atomic_write_private`: owner-only, and
 //! either the old or the new contents on disk, never a partial file). A file that cannot be read is
@@ -133,6 +135,7 @@ struct Inner {
     /// The months held in memory: the current one, the one before it, and any that could not be
     /// written yet.
     months: BTreeMap<MonthKey, Month>,
+    /// `None` until the history is first used ([`Inner::open`]).
     current: Option<MonthKey>,
 }
 
@@ -147,30 +150,26 @@ pub struct HistoryStore {
 }
 
 impl HistoryStore {
-    /// Opens the history in `data_dir`. Never fails: whatever cannot be read is set aside and
-    /// logged, and the app starts with less history.
-    pub fn load(data_dir: &Path) -> Self {
-        Self::load_at(data_dir, Utc::now().timestamp())
-    }
-
-    /// `load` with the clock given, so the tests of this module and its siblings can pin it.
-    pub(super) fn load_at(data_dir: &Path, now: i64) -> Self {
-        let dir = data_dir.join(DIR_NAME);
-        if let Err(error) = ensure_private_dir(&dir) {
-            diagnostics::warn(&format!("Usage history folder unavailable: {error}"));
-        }
-        let mut inner = Inner {
-            dir,
-            months: BTreeMap::new(),
-            current: None,
-        };
-        if let Some(month) = MonthKey::from_timestamp(now) {
-            inner.advance_to(month);
-        }
+    /// The history in `data_dir`. Reads nothing yet, so it costs the app's start nothing. Never
+    /// fails: whatever cannot be read later is set aside and logged, and there is less history.
+    pub fn new(data_dir: &Path) -> Self {
         Self {
-            inner: Mutex::new(inner),
+            inner: Mutex::new(Inner {
+                dir: data_dir.join(DIR_NAME),
+                months: BTreeMap::new(),
+                current: None,
+            }),
             writer: Mutex::new(()),
         }
+    }
+
+    /// `new`, opened at a given time, so the tests of this module and its siblings can pin the
+    /// clock.
+    #[cfg(test)]
+    pub(super) fn load_at(data_dir: &Path, now: i64) -> Self {
+        let store = Self::new(data_dir);
+        store.inner.lock().open(now);
+        store
     }
 
     /// Stores what the live refresh of `account` found, for each of its trackers.
@@ -234,33 +233,42 @@ impl HistoryStore {
     }
 
     /// The readings of the trackers in `keys` taken at or after `from` (unix seconds), oldest
-    /// first. Months older than the two held in memory are read from disk and not kept.
+    /// first. Months older than the two held in memory are read from disk and not kept; `inner` is
+    /// free while they are, so a refresh that finishes meanwhile does not wait for them.
     pub fn readings(&self, keys: &[String], from: i64) -> HashMap<String, Vec<Reading>> {
-        let inner = self.inner.lock();
+        self.readings_with(keys, from, read_month)
+    }
+
+    /// `readings` with the disk read injectable for tests.
+    fn readings_with(
+        &self,
+        keys: &[String],
+        from: i64,
+        mut read: impl FnMut(&Path, MonthKey) -> Month,
+    ) -> HashMap<String, Vec<Reading>> {
         let first = MonthKey::from_timestamp(from).unwrap_or(MonthKey {
             year: 1970,
             month: 1,
         });
-        let mut months: BTreeSet<MonthKey> = list_month_files(&inner.dir).into_iter().collect();
-        months.extend(inner.months.keys().copied());
-        let mut found: HashMap<String, Vec<Reading>> = HashMap::new();
-        for month in months.range(first..) {
-            let loaded;
-            let trackers = match inner.months.get(month) {
-                Some(cached) => &cached.trackers,
-                None => {
-                    loaded = read_month(&inner.dir, *month);
-                    &loaded.trackers
-                }
-            };
-            for key in keys {
-                if let Some(list) = trackers.get(key) {
-                    found
-                        .entry(key.clone())
-                        .or_default()
-                        .extend(list.iter().filter(|reading| reading.t >= from));
-                }
+        // What each month holds for these trackers; ordered, so the months join up oldest first.
+        let mut parts: BTreeMap<MonthKey, TrackerReadings> = BTreeMap::new();
+        let dir = {
+            let mut inner = self.inner.lock();
+            inner.open(Utc::now().timestamp());
+            for (month, held) in inner.months.range(first..) {
+                parts.insert(*month, select_readings(&held.trackers, keys, from));
             }
+            inner.dir.clone()
+        };
+        for month in list_month_files(&dir) {
+            if month >= first && !parts.contains_key(&month) {
+                let loaded = read(&dir, month);
+                parts.insert(month, select_readings(&loaded.trackers, keys, from));
+            }
+        }
+        let mut found: HashMap<String, Vec<Reading>> = HashMap::new();
+        for (key, readings) in parts.into_values().flatten() {
+            found.entry(key).or_default().extend(readings);
         }
         found
     }
@@ -300,6 +308,19 @@ impl HistoryStore {
 }
 
 impl Inner {
+    /// Reads the current month and the one before it, the first time the history is used.
+    fn open(&mut self, now: i64) {
+        if self.current.is_some() {
+            return;
+        }
+        if let Err(error) = ensure_private_dir(&self.dir) {
+            diagnostics::warn(&format!("Usage history folder unavailable: {error}"));
+        }
+        if let Some(month) = MonthKey::from_timestamp(now) {
+            self.advance_to(month);
+        }
+    }
+
     /// Adds the readings worth keeping and returns the month to write, if it has changes the disk
     /// does not have.
     fn record(
@@ -308,6 +329,7 @@ impl Inner {
         readings: Vec<(String, Reading)>,
     ) -> Result<Option<MonthKey>, String> {
         let month = MonthKey::from_timestamp(t).ok_or("The refresh time is out of range.")?;
+        self.open(t);
         match self.current {
             Some(current) if month < current => return Ok(None),
             Some(current) if month == current => self.ensure_loaded(month),
@@ -389,6 +411,24 @@ impl Inner {
         }
         Ok(())
     }
+}
+
+/// Readings per tracker key, oldest first.
+type TrackerReadings = Vec<(String, Vec<Reading>)>;
+
+/// The readings of the trackers in `keys` taken at or after `from`.
+fn select_readings(
+    trackers: &BTreeMap<String, Vec<Reading>>,
+    keys: &[String],
+    from: i64,
+) -> TrackerReadings {
+    keys.iter()
+        .filter_map(|key| {
+            let list = trackers.get(key)?;
+            let kept: Vec<Reading> = list.iter().filter(|r| r.t >= from).copied().collect();
+            (!kept.is_empty()).then(|| (key.clone(), kept))
+        })
+        .collect()
 }
 
 /// Whether `reading` is worth storing after `last`, the newest one the tracker has. A reading that
