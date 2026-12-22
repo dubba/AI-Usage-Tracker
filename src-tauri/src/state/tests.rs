@@ -890,3 +890,93 @@ fn a_racing_cancel_and_save_never_both_win() {
         assert_eq!(pending_state(&state).unwrap().1, expected, "round {round}");
     }
 }
+
+/// Each part of the dashboard snapshot counts its changes, so the page is told of every one. A
+/// change that changed nothing, or that could not be saved, is not counted.
+#[test]
+fn every_part_of_the_dashboard_snapshot_counts_its_changes() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let last = std::cell::Cell::new(state.snapshot_changes.version());
+    let changed = |what: &str| {
+        let version = state.snapshot_changes.version();
+        assert!(version > last.replace(version), "{what} was not counted");
+    };
+    let unchanged = |what: &str| {
+        assert_eq!(state.snapshot_changes.version(), last.get(), "{what}");
+    };
+
+    let account = state
+        .store
+        .upsert(crate::model::Account::for_test())
+        .unwrap();
+    changed("a new account");
+    state
+        .store
+        .mutate_refreshed(&account.id, |account| account.last_error = None)
+        .unwrap();
+    changed("a refresh result");
+    state
+        .store
+        .mutate(&account.id, |account| account.label = "Two".into())
+        .unwrap();
+    changed("a rename");
+    assert!(state.store.mutate("missing", |_| {}).is_err());
+    unchanged("an account that does not exist");
+
+    state
+        .account_order
+        .save(vec![account.id.clone()], state.store.list())
+        .unwrap();
+    changed("a new order");
+    state.account_order.apply(state.store.list()).unwrap();
+    unchanged("reading the order");
+
+    let bucket = state
+        .buckets
+        .save(None, "Work".into(), None, vec![account.id.clone()])
+        .unwrap();
+    changed("a new group");
+    state.buckets.delete("missing").unwrap();
+    unchanged("a group that does not exist");
+    state.buckets.delete(&bucket.id).unwrap();
+    changed("a deleted group");
+
+    state.set_unprotected_credentials(1, vec![account.id.clone()]);
+    changed("an unencrypted sign-in");
+    state.set_unprotected_credentials(1, vec![account.id.clone()]);
+    unchanged("the same unencrypted sign-in");
+
+    state.account_order.remove(&account.id).unwrap();
+    changed("an id leaving the order");
+    state.account_order.clear().unwrap();
+    unchanged("an order already empty");
+}
+
+/// Whether the page has been told to ask for the sign-in's status since the last call.
+async fn login_announced(state: &AppState) -> bool {
+    tokio::time::timeout(Duration::from_millis(20), state.pending_login.changed())
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn every_change_to_the_sign_in_is_announced_and_a_look_at_it_is_not() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    assert!(!login_announced(&state).await);
+
+    state.begin_login("attempt-1", None).unwrap();
+    assert!(login_announced(&state).await, "started");
+    assert!(state.begin_login("attempt-2", None).is_err());
+    assert!(!login_announced(&state).await, "a refused start");
+    state.clear_pending_login("attempt-2");
+    assert!(!login_announced(&state).await, "another attempt");
+
+    state.set_waiting_message("attempt-1", "Choose a project.".into());
+    assert!(login_announced(&state).await, "a new message");
+    state.fail_login_if_waiting("attempt-1", "Timed out.".into());
+    assert!(login_announced(&state).await, "failed");
+    state.clear_pending_login("attempt-1");
+    assert!(login_announced(&state).await, "forgotten");
+}

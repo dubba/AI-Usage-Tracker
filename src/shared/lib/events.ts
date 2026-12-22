@@ -1,3 +1,11 @@
+/**
+ * Events the Rust backend sends the page. `src-tauri/src/frontend_contract.rs` checks that both
+ * sides use the same names.
+ */
+export const SNAPSHOT_CHANGED_EVENT = "snapshot-changed";
+export const LOGIN_STATUS_CHANGED_EVENT = "login-status-changed";
+export const PAIRING_STATUS_EVENT = "pairing-status";
+
 /** Names of the window-level custom events the UI modules use to tell each other about changes. */
 export const UI_EVENTS = {
   providerOrderChanged: "ai-usage-tracker:provider-order-changed",

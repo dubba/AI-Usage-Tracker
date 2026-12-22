@@ -1,5 +1,6 @@
 use crate::{
     model::Account,
+    page_events::SnapshotChanges,
     store::json_file::{change_then_save, JsonFileStore},
 };
 use parking_lot::RwLock;
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::Arc,
 };
 
 const ORDER_FILE_NAME: &str = "account-order.json";
@@ -21,6 +23,8 @@ struct AccountOrderFile {
 pub struct AccountOrderStore {
     file: JsonFileStore<AccountOrderFile>,
     account_ids: RwLock<Vec<String>>,
+    /// Told of every change but the tidying in `apply`, which the dashboard read making it sees.
+    pub(crate) changes: Arc<SnapshotChanges>,
 }
 
 impl AccountOrderStore {
@@ -33,6 +37,7 @@ impl AccountOrderStore {
         Ok(Self {
             file,
             account_ids: RwLock::new(saved.account_ids),
+            changes: Arc::default(),
         })
     }
 
@@ -75,6 +80,7 @@ impl AccountOrderStore {
             *ids = requested_ids;
             Ok(Some(()))
         })?;
+        self.changes.record();
         self.apply(accounts)
     }
 
@@ -83,17 +89,25 @@ impl AccountOrderStore {
     }
 
     pub fn remove(&self, account_id: &str) -> Result<(), String> {
-        self.change(|ids| {
+        let removed = self.change(|ids| {
             let before = ids.len();
             ids.retain(|candidate| candidate != account_id);
             Ok((ids.len() != before).then_some(()))
         })?;
+        if removed.is_some() {
+            self.changes.record();
+        }
         Ok(())
     }
 
     /// Forgets the saved order, including ids of accounts that no longer exist.
     pub fn clear(&self) -> Result<(), String> {
-        self.change(|ids| Ok((!ids.is_empty()).then(|| ids.clear())))?;
+        if self
+            .change(|ids| Ok((!ids.is_empty()).then(|| ids.clear())))?
+            .is_some()
+        {
+            self.changes.record();
+        }
         Ok(())
     }
 

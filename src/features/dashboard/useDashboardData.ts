@@ -8,18 +8,19 @@ import {
   credentialProtectionMessage,
 } from "./credential-protection";
 import { isReordering, subscribeReordering } from "../../shared/lib/reorder-activity";
-import { onDashboardResync } from "../../shared/lib/events";
+import { onDashboardResync, SNAPSHOT_CHANGED_EVENT } from "../../shared/lib/events";
 import { publishSnapshot } from "./snapshot-store";
 import { shareStructure } from "../../shared/lib/share-structure";
 import { clearPendingAllOrder } from "../layout/dashboard-page-state";
 import { useTauriEvent } from "../../shared/hooks/useTauriEvent";
 import { useVisibleInterval } from "../../shared/hooks/useVisibleInterval";
-import type { DashboardSnapshot } from "../../types";
+import type { DashboardSnapshot, SnapshotChanged } from "../../types";
 
-const DASHBOARD_SYNC_INTERVAL_MS = 30 * 1000;
+/** A slow check in case a change event was missed. The page normally loads when told of a change. */
+const SAFETY_LOAD_INTERVAL_MS = 5 * 60 * 1000;
 const LOAD_TIMEOUT_MS = 10_000;
 
-/** Owns the dashboard snapshot: polling, startup refresh, and refresh-when-due on return. */
+/** Owns the dashboard snapshot: loading it when the backend says it changed, and refresh-when-due on return. */
 export function useDashboardData({
   reportError,
   clearError,
@@ -31,10 +32,11 @@ export function useDashboardData({
   // The snapshot on screen, for structural sharing with the next one (see `shareStructure`).
   const shownRef = useRef<DashboardSnapshot | null>(null);
   const refreshDueInFlightRef = useRef(false);
-  const wasHiddenRef = useRef(false);
+  // Also true for a page that starts hidden (launched to the tray).
+  const wasHiddenRef = useRef(document.visibilityState === "hidden");
   const unprotectedCredentialsRef = useRef(0);
   const loadSkippedRef = useRef(false);
-  // Loads can overlap (poll, focus, resync, user actions). Each gets a rising number and an answer
+  // Loads can overlap (change events, focus, resync, user actions). Each gets a rising number and an answer
   // is shown only if nothing newer has been shown, so a slow old response cannot replace a newer one.
   const lastRequestRef = useRef(0);
   const lastShownRequestRef = useRef(0);
@@ -85,14 +87,17 @@ export function useDashboardData({
   useEffect(() => {
     void load();
   }, [load]);
-  // Polls only while the window is visible; on return the visibility handler below reloads and
-  // refreshes whatever is due.
-  useVisibleInterval(() => void load(), DASHBOARD_SYNC_INTERVAL_MS);
+  // The backend changed something the snapshot holds. Nothing to do when the one on screen already
+  // has it (a load after a user action often gets there first) or while hidden: on return the
+  // visibility handler below reloads and refreshes whatever is due.
+  useTauriEvent<SnapshotChanged>(SNAPSHOT_CHANGED_EVENT, ({ version }) => {
+    if (document.visibilityState === "hidden") return;
+    if (shownRef.current && shownRef.current.version >= version) return;
+    void load();
+  });
+  useVisibleInterval(() => void load(), SAFETY_LOAD_INTERVAL_MS);
 
-  // When the backend's automatic refresh loop finishes an account refresh wave, reload the snapshot.
-  useTauriEvent("dashboard-refresh-finished", () => void load());
-
-  // A load skipped during a drag would otherwise wait for the next poll.
+  // A load skipped during a drag would otherwise wait for the next change.
   useEffect(
     () =>
       subscribeReordering((active) => {

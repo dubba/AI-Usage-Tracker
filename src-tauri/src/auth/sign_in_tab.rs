@@ -333,7 +333,7 @@ mod tests {
             expected_state: "state".into(),
             redirect_uri: "http://localhost:53692/callback".into(),
         });
-        // The dialog's next status poll retries the exchange.
+        // The dialog's next status check retries the exchange.
         assert_eq!(next_step(&app, "attempt", true, false), Step::Return);
     }
 

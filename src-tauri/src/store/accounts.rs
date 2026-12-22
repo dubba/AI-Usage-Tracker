@@ -1,13 +1,17 @@
 use super::credentials::{delete_secret, load_provider_secret, save_provider_secret};
 use super::{check_account_id, set_data_dir, StoreError};
 use crate::model::{Account, Provider, ProviderSecret, UsageSnapshot};
+use crate::page_events::SnapshotChanges;
 use crate::platform::fs_util::{atomic_write_private, ensure_private_dir, ensure_private_file};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
 };
 
 /// Oldest deleted-account ids are dropped past this many.
@@ -39,6 +43,7 @@ pub struct AccountStore {
     written_version: Mutex<u64>,
     /// Serializes read-modify-write of the deleted-accounts file.
     tombstone_lock: Mutex<()>,
+    pub(crate) changes: Arc<SnapshotChanges>,
 }
 
 impl AccountStore {
@@ -69,6 +74,7 @@ impl AccountStore {
             version: AtomicU64::new(0),
             written_version: Mutex::new(0),
             tombstone_lock: Mutex::new(()),
+            changes: Arc::default(),
         })
     }
 
@@ -94,6 +100,8 @@ impl AccountStore {
         }
         *written = version;
         *accounts = next;
+        drop(accounts);
+        self.changes.record();
         Ok(Some(result))
     }
 
@@ -206,6 +214,7 @@ impl AccountStore {
             account.touch();
             (account.clone(), self.next_version())
         };
+        self.changes.record();
         if let Err(error) = self.write_pending(version) {
             crate::diagnostics::warn(&format!(
                 "Unable to save refreshed usage; it is kept and saved with the next change: {error}"

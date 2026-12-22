@@ -46,9 +46,9 @@ const LAUNCH_DELAY: Duration = Duration::from_secs(2);
 pub(crate) async fn run_account_refresh_loop(state: Arc<AppState>) {
     tokio::time::sleep(LAUNCH_DELAY).await;
     loop {
-        if usage::refresh_due(state.clone(), Utc::now()).await > 0 {
-            state.emit_to_page("dashboard-refresh-finished", ());
-        }
+        // Returns at once unless a sign-in is still stored unencrypted.
+        crate::commands::accounts::retry_credential_sealing(&state).await;
+        usage::refresh_due(state.clone(), Utc::now()).await;
         tokio::select! {
             _ = tokio::time::sleep(REFRESH_POLL_TICK) => {}
             _ = state.wait_for_refresh_check() => {}

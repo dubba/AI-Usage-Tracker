@@ -726,6 +726,8 @@ pub struct AccountBucket {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DashboardSnapshot {
+    /// Rises with every change to what the snapshot holds (`snapshot-changed` names the latest).
+    pub version: u64,
     #[cfg_attr(feature = "ts", ts(as = "Vec<AccountOut<'static>>"))]
     pub accounts: Vec<Account>,
     pub buckets: Vec<AccountBucket>,

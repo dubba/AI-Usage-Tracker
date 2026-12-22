@@ -271,7 +271,7 @@ export function PairingModal({
   // goes to its log, which Copy Diagnostics includes.
   const backendFailedError = status.status === "failed" ? status.data.error.message : null;
 
-  // The failed status is polled every 800ms; copy it into the banner once so the
+  // The failed status can be reported more than once; copy it into the banner once so the
   // timer is not restarted, and so Back to another step can hide it.
   useEffect(() => {
     if (backendFailedError == null) return;

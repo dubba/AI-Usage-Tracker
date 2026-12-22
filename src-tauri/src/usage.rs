@@ -21,7 +21,7 @@ const ACCOUNT_REFRESH_DEADLINE: Duration = Duration::from_secs(45);
 
 /// How long a caller waits for a refresh once it has started (taken its account lock and a
 /// refresh slot). A refresh still running then keeps its slot and lock, saves its result when it
-/// finishes and tells the page to reload; the caller gets a "still refreshing" error. Longer than
+/// finishes, which the page is told of; the caller gets a "still refreshing" error. Longer than
 /// the deadline, so only a refresh stuck inside a single request gets here.
 const ACCOUNT_REFRESH_WAIT: Duration = Duration::from_secs(90);
 
@@ -107,13 +107,11 @@ where
     };
 
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
-    let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let task = tokio::spawn(run_refresh(
         app.clone(),
         account_id.to_string(),
         in_flight_guard,
         started_tx,
-        abandoned.clone(),
         run,
     ));
     // Waiting for the lock and a slot is not part of `wait`: a wave of many accounts queues for
@@ -134,10 +132,8 @@ where
                 ProviderError::Transient("Account refresh stopped unexpectedly.".into()),
             )
         }
-        Err(_elapsed) => {
-            abandoned.store(true, std::sync::atomic::Ordering::SeqCst);
-            Err(STILL_REFRESHING.into())
-        }
+        // The page hears of the result when it is saved, like any other change (`page_events`).
+        Err(_elapsed) => Err(STILL_REFRESHING.into()),
     }
 }
 
@@ -179,7 +175,6 @@ async fn run_refresh<Run, RunFuture>(
     account_id: String,
     in_flight_guard: crate::state::InFlightRefreshGuard,
     started: tokio::sync::oneshot::Sender<()>,
-    abandoned: Arc<std::sync::atomic::AtomicBool>,
     run: Run,
 ) -> Result<Account, String>
 where
@@ -204,10 +199,6 @@ where
         drop(guard);
     }
     in_flight_guard.finish(outcome.clone());
-    if abandoned.load(std::sync::atomic::Ordering::SeqCst) {
-        // Nobody is waiting for this answer any more: the page reloads to show it.
-        app.emit_to_page("dashboard-refresh-finished", ());
-    }
     outcome
 }
 

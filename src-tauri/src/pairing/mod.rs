@@ -34,10 +34,9 @@ use std::{
     },
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::Emitter;
 use tokio::{
     net::TcpListener,
-    sync::{mpsc, oneshot, RwLock},
+    sync::{mpsc, oneshot, watch, RwLock},
 };
 use uuid::Uuid;
 
@@ -244,7 +243,8 @@ impl FileCode {
 }
 
 pub struct PairingSessionManager {
-    status: Arc<RwLock<PairingStatus>>,
+    /// Every change is sent to the page (`page_events`), wherever it is made.
+    status: Arc<watch::Sender<PairingStatus>>,
     active: Arc<RwLock<Option<ActiveSession>>>,
     epoch: AtomicU64,
 }
@@ -266,14 +266,19 @@ async fn withdraw(advertisement: Option<discovery::MdnsAdvertisement>) {
 impl PairingSessionManager {
     pub fn new() -> Self {
         Self {
-            status: Arc::new(RwLock::new(PairingStatus::Idle)),
+            status: Arc::new(watch::Sender::new(PairingStatus::Idle)),
             active: Arc::new(RwLock::new(None)),
             epoch: AtomicU64::new(0),
         }
     }
 
     pub async fn get_status(&self) -> PairingStatus {
-        self.status.read().await.clone()
+        self.status.borrow().clone()
+    }
+
+    /// Follows the status, from its next change on.
+    pub(crate) fn watch_status(&self) -> watch::Receiver<PairingStatus> {
+        self.status.subscribe()
     }
 
     /// Starts a new generation and returns it. A start installs its session
@@ -293,6 +298,8 @@ impl PairingSessionManager {
             // or binding its listener sees the cancel when it goes to install its
             // session, and gives up instead of starting after it (L-105).
             self.epoch.fetch_add(1, Ordering::SeqCst);
+            // Also under it: once the lock is released a new session may set its own status.
+            set_status(&self.status, PairingStatus::Idle);
             active.take().and_then(|session| {
                 if let Some(cancel_tx) = session.cancel_tx {
                     let _ = cancel_tx.send(());
@@ -301,7 +308,6 @@ impl PairingSessionManager {
             })
         };
         withdraw(advertisement).await;
-        *self.status.write().await = PairingStatus::Idle;
     }
 
     pub async fn select_role(&self, role: &str) -> Result<(), String> {
@@ -359,7 +365,7 @@ impl PairingSessionManager {
         let Some(session) = active.as_ref() else {
             return Err(file_transfer::NO_CODE_SHOWN.into());
         };
-        if !matches!(*self.status.read().await, PairingStatus::HostWaiting { .. }) {
+        if !matches!(*self.status.borrow(), PairingStatus::HostWaiting { .. }) {
             return Err(file_transfer::NO_CODE_SHOWN.into());
         }
         match &session.file_code {
@@ -483,7 +489,7 @@ impl PairingSessionManager {
                 // caller a code for a session that has no listener behind it.
                 return Err(INTERRUPTED.to_string());
             }
-            *self.status.write().await = new_status.clone();
+            set_status(&self.status, new_status);
             *active = Some(ActiveSession {
                 session_id: session_id.to_string(),
                 cancel_tx: Some(cancel_tx),
@@ -543,7 +549,6 @@ impl PairingSessionManager {
             }
         });
 
-        let app_handle_opt = state.app_handle.read().clone();
         let state_for_listener = state.clone();
 
         // Spawn listener
@@ -599,14 +604,8 @@ impl PairingSessionManager {
                     },
                 };
 
-                let current =
-                    publish_status(&active_lock, &status_lock, &session_id_str, &current_status)
-                        .await;
+                publish_status(&active_lock, &status_lock, &session_id_str, &current_status).await;
                 sync_log::status(sync_log::Side::Showing, &current_status);
-
-                if let Some(app_handle) = app_handle_opt.as_ref().filter(|_| current) {
-                    let _ = app_handle.emit("pairing-status", &current_status);
-                }
 
                 match &current_status {
                     PairingStatus::Completed { .. }
@@ -733,9 +732,12 @@ impl PairingSessionManager {
             if !self.is_current(epoch) {
                 return Err(INTERRUPTED.to_string());
             }
-            *self.status.write().await = PairingStatus::ClientConnecting {
-                session_id: session_id_str.clone(),
-            };
+            set_status(
+                &self.status,
+                PairingStatus::ClientConnecting {
+                    session_id: session_id_str.clone(),
+                },
+            );
             *active = Some(ActiveSession {
                 session_id: session_id_str.clone(),
                 cancel_tx: Some(cancel_tx),
@@ -746,7 +748,6 @@ impl PairingSessionManager {
             });
         }
 
-        let app_handle_opt = state.app_handle.read().clone();
         let state_for_client = state.clone();
 
         // Spawn client connector
@@ -799,13 +800,8 @@ impl PairingSessionManager {
                     },
                 };
 
-                let current =
-                    publish_status(&active_lock, &status_lock, &sid, &current_status).await;
+                publish_status(&active_lock, &status_lock, &sid, &current_status).await;
                 sync_log::status(sync_log::Side::Entering, &current_status);
-
-                if let Some(app_handle) = app_handle_opt.as_ref().filter(|_| current) {
-                    let _ = app_handle.emit("pairing-status", &current_status);
-                }
 
                 match &current_status {
                     PairingStatus::Completed { .. }
@@ -851,11 +847,14 @@ impl PairingSessionManager {
     #[cfg(test)]
     pub(crate) async fn testing_show_code(&self, code: &str) {
         let session_id = Uuid::new_v4().to_string();
-        *self.status.write().await = PairingStatus::HostWaiting {
-            session_id: session_id.clone(),
-            join_code: code.to_string(),
-            expires_at: 0,
-        };
+        set_status(
+            &self.status,
+            PairingStatus::HostWaiting {
+                session_id: session_id.clone(),
+                join_code: code.to_string(),
+                expires_at: 0,
+            },
+        );
         *self.active.write().await = Some(ActiveSession {
             session_id,
             cancel_tx: None,
@@ -869,20 +868,27 @@ impl PairingSessionManager {
 
 /// Stores a session's new status, unless the session has been cancelled or replaced since: its
 /// late events (the old listener answering a cancel with `Cancelled`) must not overwrite the
-/// status of the session that followed. Returns whether it was stored.
+/// status of the session that followed.
 async fn publish_status(
     active: &RwLock<Option<ActiveSession>>,
-    status: &RwLock<PairingStatus>,
+    status: &watch::Sender<PairingStatus>,
     session_id: &str,
     new: &PairingStatus,
-) -> bool {
-    // Held across the write, in the order `cancel` takes the two locks.
+) {
+    // Held across the write, as `cancel` and the starts do.
     let active = active.read().await;
-    let current = active.as_ref().is_some_and(|s| s.session_id == session_id);
-    if current {
-        *status.write().await = new.clone();
+    if active.as_ref().is_some_and(|s| s.session_id == session_id) {
+        set_status(status, new.clone());
     }
-    current
+}
+
+/// Stores `new`; whoever follows the status hears of it unless it is what was there.
+fn set_status(status: &watch::Sender<PairingStatus>, new: PairingStatus) {
+    status.send_if_modified(|current| {
+        let changed = *current != new;
+        *current = new;
+        changed
+    });
 }
 
 /// Binds the host listener to the address the mDNS record advertises, and

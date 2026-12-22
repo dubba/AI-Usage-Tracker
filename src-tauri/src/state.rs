@@ -1,6 +1,7 @@
 use crate::{
     history::HistoryStore,
     model::{Account, LoginStatus, ProviderSecret},
+    page_events::SnapshotChanges,
     refresh_backoff::RefreshBackoff,
     store::account_order::AccountOrderStore,
     store::alerts::AlertStore,
@@ -8,11 +9,12 @@ use crate::{
     store::settings::SettingsStore,
     store::{AccountStore, StoreError},
 };
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use reqwest::Client;
 use std::{
     collections::HashMap,
     fs,
+    ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -119,6 +121,68 @@ impl Drop for LoginSaveClaim {
     }
 }
 
+/// The sign-in under way, or the last one. Every change made through [`Self::write`] is announced
+/// to the page (`page_events`), so no writer can forget to.
+#[derive(Default)]
+pub struct PendingLogin {
+    login: RwLock<Option<LoginStatus>>,
+    changed: Notify,
+}
+
+impl PendingLogin {
+    pub fn read(&self) -> RwLockReadGuard<'_, Option<LoginStatus>> {
+        self.login.read()
+    }
+
+    pub fn write(&self) -> PendingLoginWrite<'_> {
+        PendingLoginWrite {
+            login: self.login.write(),
+            changed: &self.changed,
+            touched: false,
+        }
+    }
+
+    /// Has the page ask for the status although it is the same: the next question does something
+    /// (`oauth::login_status` finishes a queued exchange).
+    pub fn announce(&self) {
+        self.changed.notify_one();
+    }
+
+    pub(crate) async fn changed(&self) {
+        self.changed.notified().await;
+    }
+}
+
+/// Write access to the pending login; dropping it announces the change, if there was one.
+pub struct PendingLoginWrite<'a> {
+    login: RwLockWriteGuard<'a, Option<LoginStatus>>,
+    changed: &'a Notify,
+    touched: bool,
+}
+
+impl Deref for PendingLoginWrite<'_> {
+    type Target = Option<LoginStatus>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.login
+    }
+}
+
+impl DerefMut for PendingLoginWrite<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.touched = true;
+        &mut self.login
+    }
+}
+
+impl Drop for PendingLoginWrite<'_> {
+    fn drop(&mut self) {
+        if self.touched {
+            self.changed.notify_one();
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct PendingAuthExchange {
     pub attempt_id: String,
@@ -196,6 +260,8 @@ impl NoRedirectClient {
 }
 
 pub struct AppState {
+    /// Counts changes to the dashboard snapshot; the page is told of them (`page_events`).
+    pub(crate) snapshot_changes: Arc<SnapshotChanges>,
     pub store: AccountStore,
     pub account_order: AccountOrderStore,
     pub alerts: AlertStore,
@@ -205,7 +271,7 @@ pub struct AppState {
     pub history: HistoryStore,
     pub client: Client,
     pub no_redirect_client: NoRedirectClient,
-    pub pending_login: RwLock<Option<LoginStatus>>,
+    pub pending_login: PendingLogin,
     /// The sign-in whose account is being saved (`LoginSaveClaim`). Always locked inside
     /// `pending_login`, never the other way round.
     login_saving: Mutex<Option<String>>,
@@ -215,7 +281,7 @@ pub struct AppState {
     /// attempt is in progress (L-96).
     login_callback: RwLock<Option<(String, tauri::Url)>>,
     pub pending_auth_exchange: Mutex<Option<PendingAuthExchange>>,
-    /// Serializes OAuth callback completion so overlapping status polls cannot
+    /// Serializes OAuth callback completion so overlapping status checks cannot
     /// replay a single-use authorization code.
     pub login_status_lock: AsyncMutex<()>,
     /// Held for a whole pairing or transfer-file import, so two imports cannot both
@@ -254,16 +320,17 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(data_dir: PathBuf) -> Result<Self, String> {
-        let store = load_with_metadata_recovery(&data_dir, "accounts.json", || {
+        let mut store = load_with_metadata_recovery(&data_dir, "accounts.json", || {
             AccountStore::load(data_dir.clone()).map_err(|error| error.to_string())
         })?;
-        let account_order = load_with_metadata_recovery(&data_dir, "account-order.json", || {
-            AccountOrderStore::load(&data_dir)
-        })?;
+        let mut account_order =
+            load_with_metadata_recovery(&data_dir, "account-order.json", || {
+                AccountOrderStore::load(&data_dir)
+            })?;
         let alerts = load_with_metadata_recovery(&data_dir, "usage-alerts.json", || {
             AlertStore::load(&data_dir)
         })?;
-        let buckets = load_with_metadata_recovery(&data_dir, "account-buckets.json", || {
+        let mut buckets = load_with_metadata_recovery(&data_dir, "account-buckets.json", || {
             BucketStore::load(&data_dir)
         })?;
         let settings = load_with_metadata_recovery(&data_dir, "app-settings.json", || {
@@ -273,7 +340,12 @@ impl AppState {
         let history = HistoryStore::load(&data_dir);
         let client = build_http_client(provider_redirects()).map_err(|error| error.to_string())?;
         let no_redirect_client = NoRedirectClient::new().map_err(|error| error.to_string())?;
+        let snapshot_changes = Arc::<SnapshotChanges>::default();
+        store.changes = snapshot_changes.clone();
+        account_order.changes = snapshot_changes.clone();
+        buckets.changes = snapshot_changes.clone();
         Ok(Self {
+            snapshot_changes,
             store,
             account_order,
             alerts,
@@ -282,7 +354,7 @@ impl AppState {
             history,
             client,
             no_redirect_client,
-            pending_login: RwLock::new(None),
+            pending_login: PendingLogin::default(),
             login_saving: Mutex::new(None),
             login_callback: RwLock::new(None),
             pending_auth_exchange: Mutex::new(None),
@@ -307,8 +379,17 @@ impl AppState {
     }
 
     pub fn set_unprotected_credentials(&self, count: usize, account_ids: Vec<String>) {
-        self.unprotected_credentials.store(count, Ordering::Relaxed);
-        *self.unprotected_account_ids.write() = if count == 0 { Vec::new() } else { account_ids };
+        let account_ids = if count == 0 { Vec::new() } else { account_ids };
+        let changed = {
+            let mut ids = self.unprotected_account_ids.write();
+            let before = self.unprotected_credentials.swap(count, Ordering::Relaxed);
+            let changed = before != count || *ids != account_ids;
+            *ids = account_ids;
+            changed
+        };
+        if changed {
+            self.snapshot_changes.record();
+        }
     }
 
     pub fn unprotected_credentials(&self) -> usize {

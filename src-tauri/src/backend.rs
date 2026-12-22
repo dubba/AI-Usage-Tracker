@@ -35,6 +35,7 @@ pub(crate) fn initialize_backend(app: &AppHandle) -> Result<(), startup::Startup
     *GLOBAL_APP_HANDLE.lock() = Some(app.clone());
     app.manage(state.clone());
     tauri::async_runtime::spawn(run_account_refresh_loop(state.clone()));
+    tauri::async_runtime::spawn(crate::page_events::run(state));
     Ok(())
 }
 

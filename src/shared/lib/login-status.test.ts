@@ -20,7 +20,21 @@ vi.mock("./api", () => ({
   readLoginAttempt: api.readLoginAttempt,
 }));
 
-const POLL_MS = 900;
+const events = vi.hoisted(() => ({
+  /** Handlers of the change event still listened to. */
+  handlers: new Set<(event: { payload: unknown }) => void>(),
+  unavailable: false,
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (_name: string, handler: (event: { payload: unknown }) => void) => {
+    if (events.unavailable) throw new Error("no events");
+    events.handlers.add(handler);
+    return () => events.handlers.delete(handler);
+  },
+}));
+
+const SAFETY_CHECK_MS = 15_000;
+const FALLBACK_CHECK_MS = 3_000;
 
 type LoginStatusModule = typeof import("./login-status");
 let mod: LoginStatusModule;
@@ -35,6 +49,17 @@ async function flush() {
   await vi.advanceTimersByTimeAsync(0);
 }
 
+/** The backend announces that the sign-in's status changed. */
+async function changed() {
+  for (const handler of events.handlers) handler({ payload: null });
+  await flush();
+}
+
+function setVisibility(state: "hidden" | "visible") {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
 async function advance(ms: number) {
   await vi.advanceTimersByTimeAsync(ms);
 }
@@ -43,6 +68,8 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.resetModules();
   api.stored.attempt = null;
+  events.handlers.clear();
+  events.unavailable = false;
   api.bridgeApi.loginStatus.mockReset();
   api.bridgeApi.currentLoginStatus.mockReset();
   api.bridgeApi.cancelLogin.mockReset().mockResolvedValue(undefined);
@@ -65,65 +92,107 @@ afterEach(() => {
 });
 
 describe("watching a login attempt", () => {
-  it("remembers the attempt, checks at once, then polls every 900 ms", async () => {
+  // Watching checks at once, and again when the events have started arriving.
+  const CHECKS_ON_START = 2;
+
+  it("remembers the attempt, checks at once, then checks when the backend says it changed", async () => {
     api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "waiting"));
     mod.watchLoginAttempt("a1");
     expect(api.rememberLoginAttempt).toHaveBeenCalledWith("a1");
-    await flush();
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(1);
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledWith("a1");
-    expect(seen).toHaveLength(1);
+    await flush();
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START);
 
-    await advance(POLL_MS);
-    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(2);
-    await advance(POLL_MS);
-    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(3);
+    // Nothing changes: nothing is asked.
+    await advance(SAFETY_CHECK_MS - 1);
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START);
+    await changed();
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START + 1);
     expect(mod.getLastLoginStatus()?.status).toBe("waiting");
   });
 
-  it("watching the same attempt again does not start a second poll", async () => {
+  it("checks every 15 seconds in case an event was missed, but not while hidden", async () => {
+    api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "waiting"));
+    mod.watchLoginAttempt("a1");
+    await advance(SAFETY_CHECK_MS);
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START + 1);
+    setVisibility("hidden");
+    await advance(SAFETY_CHECK_MS * 3);
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START + 1);
+    // The sign-in window can cover the app: a change is still followed up then.
+    await changed();
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START + 2);
+    setVisibility("visible");
+    await flush();
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START + 3);
+  });
+
+  it("checks every 3 seconds when events cannot be listened to", async () => {
+    events.unavailable = true;
+    api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "waiting"));
+    mod.watchLoginAttempt("a1");
+    await flush();
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(1);
+    await advance(FALLBACK_CHECK_MS * 2);
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it("watching the same attempt again does not start a second watch", async () => {
     api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "waiting"));
     mod.watchLoginAttempt("a1");
     await flush();
     mod.watchLoginAttempt("a1");
     await flush();
-    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(1);
-    await advance(POLL_MS);
-    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(2);
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START);
+    expect(events.handlers.size).toBe(1);
   });
 
-  it.each(["complete", "failed"] as const)("stops polling and forgets the attempt once it is %s", async (final) => {
-    api.bridgeApi.loginStatus.mockResolvedValueOnce(status("a1", "waiting")).mockResolvedValue(status("a1", final));
+  it("leaves no listener behind when watching stops before listening has started", async () => {
+    api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "waiting"));
+    mod.watchLoginAttempt("a1");
+    mod.stopWatchingLoginAttempt();
+    await flush();
+    expect(events.handlers.size).toBe(0);
+  });
+
+  it.each(["complete", "failed"] as const)("stops watching and forgets the attempt once it is %s", async (final) => {
+    api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "waiting"));
     mod.watchLoginAttempt("a1");
     await flush();
-    await advance(POLL_MS);
-    expect(seen.map((s) => s.status)).toEqual(["waiting", final]);
+    api.bridgeApi.loginStatus.mockResolvedValue(status("a1", final));
+    await changed();
+    expect(seen.at(-1)?.status).toBe(final);
     expect(api.clearLoginAttempt).toHaveBeenCalled();
+    expect(events.handlers.size).toBe(0);
     const calls = api.bridgeApi.loginStatus.mock.calls.length;
-    await advance(POLL_MS * 5);
+    await advance(SAFETY_CHECK_MS * 2);
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(calls);
     expect(mod.canResumeLoginAttempt("a1")).toBe(false);
   });
 
-  it("keeps polling while a project must be chosen", async () => {
+  it("keeps watching while a project must be chosen", async () => {
     api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "choose_project"));
     mod.watchLoginAttempt("a1");
     await flush();
-    await advance(POLL_MS);
-    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(2);
+    await changed();
+    expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(CHECKS_ON_START + 1);
     expect(api.clearLoginAttempt).not.toHaveBeenCalled();
   });
 
-  it("does not start a new check while one is still in flight", async () => {
+  it("checks once more when the status changed while a check was in flight", async () => {
     let finish!: (value: LoginStatus) => void;
-    api.bridgeApi.loginStatus.mockReturnValue(new Promise<LoginStatus>((resolve) => (finish = resolve)));
+    api.bridgeApi.loginStatus.mockReturnValueOnce(new Promise<LoginStatus>((resolve) => (finish = resolve)));
     mod.watchLoginAttempt("a1");
-    await advance(POLL_MS * 3);
+    await flush();
+    await changed();
+    await changed();
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(1);
+    api.bridgeApi.loginStatus.mockResolvedValue(status("a1", "complete"));
     finish(status("a1", "waiting"));
     await flush();
-    await advance(POLL_MS);
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(2);
+    expect(seen.map((s) => s.status)).toEqual(["waiting", "complete"]);
   });
 
   it("ignores an answer for an attempt that is no longer watched", async () => {
@@ -142,12 +211,13 @@ describe("a failing status check", () => {
   it("publishes a retryable failure that keeps the last known account and project choice", async () => {
     const account = { id: "acc" } as LoginStatus["account"];
     const projects = [{ projectId: "p", projectNumber: "1", displayName: "P" }] as unknown as LoginStatus["projects"];
-    api.bridgeApi.loginStatus
-      .mockResolvedValueOnce(status("a1", "choose_project", { account, projects, selectedProjectId: "p" }))
-      .mockRejectedValue(new Error("network down"));
+    api.bridgeApi.loginStatus.mockResolvedValue(
+      status("a1", "choose_project", { account, projects, selectedProjectId: "p" }),
+    );
     mod.watchLoginAttempt("a1");
     await flush();
-    await advance(POLL_MS);
+    api.bridgeApi.loginStatus.mockRejectedValue(new Error("network down"));
+    await changed();
 
     const failure = seen.at(-1)!;
     expect(failure.status).toBe("failed");
@@ -156,9 +226,10 @@ describe("a failing status check", () => {
     expect(failure.projects).toBe(projects);
     expect(failure.selectedProjectId).toBe("p");
 
-    // Polling stopped, but the attempt is kept so Retry can resume it.
+    // Watching stopped, but the attempt is kept so Retry can resume it.
     const calls = api.bridgeApi.loginStatus.mock.calls.length;
-    await advance(POLL_MS * 4);
+    await changed();
+    await advance(SAFETY_CHECK_MS * 2);
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(calls);
     expect(mod.canResumeLoginAttempt("a1")).toBe(true);
 
@@ -176,7 +247,7 @@ describe("a failing status check", () => {
     expect(api.clearLoginAttempt).toHaveBeenCalled();
     expect(mod.canResumeLoginAttempt("a1")).toBe(false);
     const calls = api.bridgeApi.loginStatus.mock.calls.length;
-    await advance(POLL_MS * 3);
+    await advance(SAFETY_CHECK_MS * 3);
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(calls);
   });
 
@@ -195,9 +266,10 @@ describe("subscribeLoginStatus", () => {
     mod.watchLoginAttempt("a1");
     await flush();
     off();
-    await advance(POLL_MS);
-    expect(extra).toHaveLength(1);
-    expect(seen.length).toBeGreaterThan(1);
+    const before = seen.length;
+    await changed();
+    expect(extra).toHaveLength(before);
+    expect(seen.length).toBeGreaterThan(before);
   });
 });
 
@@ -210,7 +282,7 @@ describe("abandonLoginAttempt", () => {
     expect(api.bridgeApi.cancelLogin).toHaveBeenCalledWith("a1");
     expect(api.clearLoginAttempt).toHaveBeenCalled();
     const calls = api.bridgeApi.loginStatus.mock.calls.length;
-    await advance(POLL_MS * 3);
+    await advance(SAFETY_CHECK_MS * 3);
     expect(api.bridgeApi.loginStatus).toHaveBeenCalledTimes(calls);
   });
 

@@ -2860,3 +2860,40 @@ async fn only_hosts_that_accept_a_connection_are_joined() {
             .is_empty()
     );
 }
+
+/// The page is told of every status, those no event used to be sent for too: a code shown, the
+/// search for a typed code's device ending in a connection, and a cancel.
+#[tokio::test]
+async fn every_status_change_is_announced_whoever_makes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
+    let mut status = state.pairing.watch_status();
+    assert!(!status.has_changed().unwrap());
+
+    let host = state
+        .pairing
+        .start_host(state.clone(), PairingRole::Receive)
+        .await
+        .unwrap();
+    assert!(status.has_changed().unwrap());
+    assert!(matches!(
+        &*status.borrow_and_update(),
+        super::PairingStatus::HostWaiting { session_id, .. } if *session_id == host.session_id
+    ));
+
+    state.pairing.cancel().await;
+    assert!(status.has_changed().unwrap());
+    assert_eq!(*status.borrow_and_update(), super::PairingStatus::Idle);
+    state.pairing.cancel().await;
+    assert!(!status.has_changed().unwrap(), "already idle");
+
+    let epoch = state.pairing.testing_begin_start();
+    state
+        .pairing
+        .start_client(state.clone(), Vec::new(), "KTQMPRXDHWAB".into(), epoch)
+        .await
+        .unwrap();
+    status.changed().await.unwrap();
+    assert_ne!(*status.borrow_and_update(), super::PairingStatus::Idle);
+    state.pairing.cancel().await;
+}

@@ -158,6 +158,10 @@ export type AccountBucket = {
 };
 
 export type DashboardSnapshot = {
+  /**
+   * Rises with every change to what the snapshot holds (`snapshot-changed` names the latest).
+   */
+  version: number,
   accounts: Array<Account>,
   buckets: Array<AccountBucket>,
   /**
@@ -170,6 +174,14 @@ export type DashboardSnapshot = {
    * failed. Empty when every sign-in is locked, and on desktop.
    */
   unprotectedAccountIds: Array<string>,
+};
+
+/**
+ * The payload of [`SNAPSHOT_CHANGED`]. A page whose snapshot has this version or a later one
+ * already shows the change.
+ */
+export type SnapshotChanged = {
+  version: number,
 };
 
 /**

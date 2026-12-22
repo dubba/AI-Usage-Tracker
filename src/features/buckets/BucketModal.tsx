@@ -83,8 +83,8 @@ export function BucketModal({
   useModalA11y(dialogRef, open && !nestedOpen, handleEscape);
 
   // The draft starts over only when the dialog opens or switches to another
-  // group. The account list is a fresh array on every dashboard poll, so it
-  // must not reset the draft: that wiped unsaved edits every 30 seconds.
+  // group. The account list is a fresh array whenever an account changes, so it
+  // must not reset the draft: that wiped unsaved edits.
   const bucketId = bucket?.id ?? null;
   const startDraft = useEffectEvent(() => {
     // Edit and Create both start unfiltered: a group whose accounts belong to

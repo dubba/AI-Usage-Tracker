@@ -14,6 +14,8 @@ pub async fn get_dashboard_snapshot(
     state: State<'_, Arc<AppState>>,
 ) -> CommandResult<DashboardSnapshot> {
     crate::perf::note_first_snapshot_request();
+    // Before anything is read, so the answer has at least the changes this version counts.
+    let version = state.snapshot_changes.version();
     let accounts = state
         .account_order
         .apply(state.store.list())
@@ -26,6 +28,7 @@ pub async fn get_dashboard_snapshot(
         .map(|account| account.id.clone())
         .collect();
     Ok(DashboardSnapshot {
+        version,
         accounts,
         buckets,
         unprotected_credentials: protection.failed,
@@ -34,16 +37,17 @@ pub async fn get_dashboard_snapshot(
 }
 
 /// Sign-ins still stored unencrypted, and which accounts they belong to.
-struct CredentialProtection {
+pub(crate) struct CredentialProtection {
     failed: usize,
     account_ids: Vec<String>,
 }
 
-/// While any saved sign-in is still unencrypted, each dashboard refresh tries
-/// to seal it again. A keystore that was briefly unavailable at startup then
-/// fixes itself, and the account resumes. A failed seal leaves the plain file
-/// in place but unused (see `credential_file::read_credential_file`).
-async fn retry_credential_sealing(state: &Arc<AppState>) -> CredentialProtection {
+/// While any saved sign-in is still unencrypted, each dashboard load and each
+/// tick of the refresh loop tries to seal it again. A keystore that was briefly
+/// unavailable at startup then fixes itself, and the account resumes. A failed
+/// seal leaves the plain file in place but unused (see
+/// `credential_file::read_credential_file`).
+pub(crate) async fn retry_credential_sealing(state: &Arc<AppState>) -> CredentialProtection {
     let remaining = state.unprotected_credentials();
     if remaining == 0 {
         return CredentialProtection {

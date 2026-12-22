@@ -13,6 +13,7 @@ mod history;
 // The data model and its rules live in `crates/usage-core`; these keep their old paths.
 use usage_core::{health, limits, model, refresh_backoff};
 mod migrations;
+mod page_events;
 mod pairing;
 mod perf;
 mod platform;

@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { mount, settle, type Mounted } from "../../test-utils/react";
-import { UI_EVENTS } from "../../shared/lib/events";
+import { SNAPSHOT_CHANGED_EVENT, UI_EVENTS } from "../../shared/lib/events";
 import { beginReordering, DROP_COOLDOWN_MS, endReordering, resetReorderingForTests } from "../../shared/lib/reorder-activity";
 import type { Account, DashboardSnapshot, UsageSnapshot } from "../../types";
 import { CREDENTIAL_PROTECTION_ERROR_SOURCE } from "./credential-protection";
@@ -34,6 +34,7 @@ const makeAccount = (id: string, fetchedAt: string | null): Account =>
 
 function makeSnapshot(tag: string, accounts: Account[] = [], unprotectedCredentials = 0): DashboardSnapshot {
   return {
+    version: 1,
     accounts: accounts.length ? accounts : [makeAccount(tag, NOW.toISOString())],
     buckets: [],
     unprotectedCredentials,
@@ -131,36 +132,59 @@ describe("useDashboardData", () => {
     expect(raised).toHaveLength(1);
   });
 
-  it("polls every 30 seconds without starting a redundant startup refresh timer", async () => {
-    api.snapshot.mockResolvedValue(makeSnapshot("a"));
-    mounted = mount(<Harness />);
-    await settle();
-    expect(api.snapshot).toHaveBeenCalledTimes(1);
-    expect(api.refreshIfDue).not.toHaveBeenCalled();
-
-    await advance(3_000);
-    expect(api.refreshIfDue).not.toHaveBeenCalled();
-    expect(api.snapshot).toHaveBeenCalledTimes(1);
-
-    await advance(27_000);
-    expect(api.snapshot).toHaveBeenCalledTimes(2);
-    await advance(30_000);
-    expect(api.snapshot).toHaveBeenCalledTimes(3);
-  });
-
-  it("reloads the snapshot when the backend signals that an automatic refresh completed", async () => {
-    api.snapshot.mockResolvedValue(makeSnapshot("a"));
-    mounted = mount(<Harness />);
-    await settle();
-    expect(api.snapshot).toHaveBeenCalledTimes(1);
-
-    const handler = events.handlers.get("dashboard-refresh-finished");
-    expect(handler).toBeDefined();
+  /** The backend says the snapshot has changed `version` times. */
+  async function changed(version: number) {
     await act(async () => {
-      handler!({ payload: undefined });
+      events.handlers.get(SNAPSHOT_CHANGED_EVENT)!({ payload: { version } });
       await settle();
     });
+  }
+
+  it("loads only every 5 minutes while nothing changes", async () => {
+    api.snapshot.mockResolvedValue(makeSnapshot("a"));
+    mounted = mount(<Harness />);
+    await settle();
+    expect(api.snapshot).toHaveBeenCalledTimes(1);
+
+    await advance(10 * 60_000);
+    expect(api.snapshot).toHaveBeenCalledTimes(3);
+    expect(api.refreshIfDue).not.toHaveBeenCalled();
+  });
+
+  it("loads when the backend says the snapshot changed, unless the change is already on screen", async () => {
+    api.snapshot.mockResolvedValue(makeSnapshot("a"));
+    mounted = mount(<Harness />);
+    await settle();
+    expect(latest.snapshot?.version).toBe(1);
+
+    await changed(1);
+    expect(api.snapshot).toHaveBeenCalledTimes(1);
+
+    api.snapshot.mockResolvedValue({ ...makeSnapshot("b"), version: 3 });
+    await changed(2);
     expect(api.snapshot).toHaveBeenCalledTimes(2);
+    expect(latest.snapshot?.accounts[0].id).toBe("b");
+
+    // The load for version 2 already brought version 3.
+    await changed(3);
+    expect(api.snapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not load a change while hidden, and loads it on return", async () => {
+    try {
+      api.snapshot.mockResolvedValue(makeSnapshot("a"));
+      // Launched to the tray: hidden from the start.
+      setVisibility("hidden");
+      mounted = mount(<Harness />);
+      await settle();
+      await changed(2);
+      expect(api.snapshot).toHaveBeenCalledTimes(1);
+      setVisibility("visible");
+      await settle();
+      expect(api.snapshot).toHaveBeenCalledTimes(2);
+    } finally {
+      setVisibility("visible");
+    }
   });
 
   it("skips loads while dragging and runs one as soon as the drag has ended", async () => {

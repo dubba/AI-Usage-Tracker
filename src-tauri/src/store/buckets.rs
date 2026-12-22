@@ -1,13 +1,14 @@
 use crate::{
     limits::{clamp_chars, MAX_BUCKETS, MAX_BUCKET_NAME_CHARS},
     model::{now_rfc3339, AccountBucket, Provider},
+    page_events::SnapshotChanges,
     pairing::payload::MAX_ACCOUNTS,
     store::is_valid_account_id,
     store::json_file::{change_then_save, JsonFileStore},
 };
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 use uuid::Uuid;
 
 const BUCKETS_FILE_NAME: &str = "account-buckets.json";
@@ -37,6 +38,7 @@ fn normalize_account_ids(ids: Vec<String>) -> Vec<String> {
 pub struct BucketStore {
     file: JsonFileStore<BucketsFile>,
     buckets: RwLock<Vec<AccountBucket>>,
+    pub(crate) changes: Arc<SnapshotChanges>,
 }
 
 impl BucketStore {
@@ -49,6 +51,7 @@ impl BucketStore {
         Ok(Self {
             file,
             buckets: RwLock::new(saved.buckets),
+            changes: Arc::default(),
         })
     }
 
@@ -201,7 +204,7 @@ impl BucketStore {
         &self,
         change: impl FnOnce(&mut Vec<AccountBucket>) -> Result<Option<R>, String>,
     ) -> Result<Option<R>, String> {
-        change_then_save(
+        let changed = change_then_save(
             &self.buckets,
             |buckets| {
                 self.file.save(&BucketsFile {
@@ -210,7 +213,11 @@ impl BucketStore {
                 })
             },
             change,
-        )
+        )?;
+        if changed.is_some() {
+            self.changes.record();
+        }
+        Ok(changed)
     }
 }
 

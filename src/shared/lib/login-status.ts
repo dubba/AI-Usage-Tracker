@@ -1,26 +1,62 @@
 import { bridgeApi, clearLoginAttempt, readLoginAttempt, rememberLoginAttempt } from "./api";
 import { commandError } from "./errors";
-import { UI_EVENTS } from "./events";
+import { LOGIN_STATUS_CHANGED_EVENT, UI_EVENTS } from "./events";
 import { logIgnored } from "./log";
+import { subscribeTauriEvent } from "./tauri-event";
 import type { LoginStatus } from "../../types";
 
 export const LOGIN_STATUS_EVENT = UI_EVENTS.loginStatus;
 
-const POLL_MS = 900;
+/** A slow check in case a "status changed" event was missed. */
+const SAFETY_CHECK_MS = 15_000;
+/** The check when those events cannot be listened to. */
+const FALLBACK_CHECK_MS = 3_000;
 
-let pollTimer: number | null = null;
+/** Stops watching for changes; null while nothing is watched. */
+let stopWatch: (() => void) | null = null;
 let activeAttemptId: string | null = null;
-let tickInFlight = false;
+let checkInFlight = false;
+/** The status changed while a check was under way, so its answer may be the old one. */
+let checkAgain = false;
 let lastStatus: LoginStatus | null = null;
 
 function isTerminal(status: LoginStatus): boolean {
   return status.status === "complete" || status.status === "failed";
 }
 
-function stopPolling(): void {
-  if (pollTimer == null) return;
-  window.clearInterval(pollTimer);
-  pollTimer = null;
+function stopChecking(): void {
+  stopWatch?.();
+  stopWatch = null;
+}
+
+/**
+ * Checks the status now and whenever the backend says it changed; also on returning to the app and
+ * every so often while it is visible, in case an event was missed. The event carries no status: the
+ * check is also what finishes a sign-in whose first attempt at the provider got no answer.
+ */
+function startChecking(): void {
+  stopChecking();
+  let timer: number | undefined;
+  const checkEvery = (ms: number) => {
+    window.clearInterval(timer);
+    timer = window.setInterval(checkIfVisible, ms);
+  };
+  const checkIfVisible = () => {
+    if (document.visibilityState !== "hidden") void check();
+  };
+  checkEvery(SAFETY_CHECK_MS);
+  const unsubscribe = subscribeTauriEvent(LOGIN_STATUS_CHANGED_EVENT, () => void check(), {
+    // Whatever changed before the first event could arrive.
+    onReady: () => void check(),
+    onUnavailable: () => checkEvery(FALLBACK_CHECK_MS),
+  });
+  document.addEventListener("visibilitychange", checkIfVisible);
+  stopWatch = () => {
+    window.clearInterval(timer);
+    unsubscribe();
+    document.removeEventListener("visibilitychange", checkIfVisible);
+  };
+  void check();
 }
 
 function publishLoginStatus(status: LoginStatus): void {
@@ -43,21 +79,25 @@ function retryableFailure(attemptId: string): LoginStatus {
   };
 }
 
-async function tick(): Promise<void> {
-  if (tickInFlight) return;
+async function check(): Promise<void> {
+  if (checkInFlight) {
+    checkAgain = true;
+    return;
+  }
   const attemptId = activeAttemptId;
   if (!attemptId) {
-    stopPolling();
+    stopChecking();
     return;
   }
 
-  tickInFlight = true;
+  checkInFlight = true;
+  checkAgain = false;
   try {
     const status = await bridgeApi.loginStatus(attemptId);
     if (activeAttemptId !== attemptId) return;
     publishLoginStatus(status);
     if (isTerminal(status)) {
-      stopPolling();
+      stopChecking();
       activeAttemptId = null;
       clearLoginAttempt();
     }
@@ -69,11 +109,12 @@ async function tick(): Promise<void> {
       clearLoginAttempt();
       return;
     }
-    stopPolling();
+    stopChecking();
     // Keep the attempt id so the modal can Retry without starting a new login.
     publishLoginStatus(retryableFailure(attemptId));
   } finally {
-    tickInFlight = false;
+    checkInFlight = false;
+    if (checkAgain && stopWatch) void check();
   }
 }
 
@@ -92,11 +133,9 @@ export function subscribeLoginStatus(listener: (status: LoginStatus) => void): (
 
 export function watchLoginAttempt(attemptId: string): void {
   rememberLoginAttempt(attemptId);
-  if (activeAttemptId === attemptId && pollTimer != null) return;
+  if (activeAttemptId === attemptId && stopWatch) return;
   activeAttemptId = attemptId;
-  stopPolling();
-  void tick();
-  pollTimer = window.setInterval(() => void tick(), POLL_MS);
+  startChecking();
 }
 
 export function canResumeLoginAttempt(attemptId: string): boolean {
@@ -110,7 +149,7 @@ export function retryLoginAttempt(attemptId: string): boolean {
 }
 
 export function stopWatchingLoginAttempt(): void {
-  stopPolling();
+  stopChecking();
   activeAttemptId = null;
 }
 
@@ -138,7 +177,7 @@ export async function recoverFromStaleLogin(): Promise<void> {
 }
 
 export async function resumeLoginAttemptWatch(): Promise<void> {
-  if (activeAttemptId || pollTimer != null) return;
+  if (activeAttemptId || stopWatch) return;
 
   const stored = readLoginAttempt();
   if (stored) {
@@ -148,7 +187,7 @@ export async function resumeLoginAttemptWatch(): Promise<void> {
 
   try {
     const current = await bridgeApi.currentLoginStatus();
-    if (!current || activeAttemptId || pollTimer != null) return;
+    if (!current || activeAttemptId || stopWatch) return;
     if (current.status === "waiting" || current.status === "choose_project" || current.status === "monitoring_disabled") {
       watchLoginAttempt(current.attemptId);
       return;

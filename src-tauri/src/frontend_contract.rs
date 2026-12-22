@@ -10,6 +10,7 @@ use crate::{
 use std::{collections::BTreeMap, str::FromStr};
 
 const USAGE_SOURCES_TS: &str = include_str!("../../src/shared/lib/usage-sources.ts");
+const EVENTS_TS: &str = include_str!("../../src/shared/lib/events.ts");
 const CONSTANTS_TS: &str = include_str!("../../src/shared/lib/constants.ts");
 const PROVIDERS_TS: &str = include_str!("../../src/shared/lib/providers.ts");
 const GENERAL_SECTION_TSX: &str = include_str!("../../src/features/settings/GeneralSection.tsx");
@@ -59,6 +60,18 @@ fn grok_bot_window_id_matches_the_frontend() {
         ts_string(USAGE_SOURCES_TS, "GROK_BOT_WINDOW_ID"),
         GROK_BOT_WINDOW_ID
     );
+}
+
+#[test]
+fn page_event_names_match_the_frontend() {
+    use crate::page_events::{LOGIN_STATUS_CHANGED, PAIRING_STATUS, SNAPSHOT_CHANGED};
+    for (name, event) in [
+        ("SNAPSHOT_CHANGED_EVENT", SNAPSHOT_CHANGED),
+        ("LOGIN_STATUS_CHANGED_EVENT", LOGIN_STATUS_CHANGED),
+        ("PAIRING_STATUS_EVENT", PAIRING_STATUS),
+    ] {
+        assert_eq!(ts_string(EVENTS_TS, name), event);
+    }
 }
 
 #[test]
