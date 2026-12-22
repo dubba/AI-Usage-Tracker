@@ -213,7 +213,7 @@ impl std::fmt::Debug for PendingAuthExchange {
 
 /// The HTTP client every provider request uses, with the app's timeouts and user agent.
 fn build_http_client(redirects: reqwest::redirect::Policy) -> Result<Client, reqwest::Error> {
-    Client::builder()
+    crate::http::client_builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(15))
         .user_agent(concat!("AI-Usage-Tracker/", env!("CARGO_PKG_VERSION")))

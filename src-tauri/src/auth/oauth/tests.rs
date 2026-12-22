@@ -762,7 +762,13 @@ async fn a_refused_connection_is_unreachable_and_a_malformed_request_is_not() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/token", listener.local_addr().unwrap());
     drop(listener);
-    let refused = reqwest::Client::new().post(&url).send().await.unwrap_err();
+    let refused = crate::http::client_builder()
+        .build()
+        .unwrap()
+        .post(&url)
+        .send()
+        .await
+        .unwrap_err();
     let error = ExchangeError::from_send("Acme token exchange failed", &refused);
     assert!(error.is_retryable());
     assert_eq!(
@@ -770,7 +776,9 @@ async fn a_refused_connection_is_unreachable_and_a_malformed_request_is_not() {
         "Acme token exchange failed: the connection could not be made. Check your internet connection and try again."
     );
 
-    let malformed = reqwest::Client::new()
+    let malformed = crate::http::client_builder()
+        .build()
+        .unwrap()
         .post("not a url")
         .send()
         .await
@@ -787,7 +795,7 @@ async fn a_request_that_times_out_is_unreachable() {
         let _socket = listener.accept().await;
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     });
-    let client = reqwest::Client::builder()
+    let client = crate::http::client_builder()
         .timeout(std::time::Duration::from_millis(100))
         .build()
         .unwrap();

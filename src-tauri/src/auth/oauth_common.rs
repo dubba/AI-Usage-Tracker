@@ -270,7 +270,7 @@ mod tests {
             |_| {},
         );
 
-        let client = reqwest::Client::new();
+        let client = crate::http::client_builder().build().unwrap();
         let url = format!("http://{addr}/callback");
         let rebound = client
             .get(&url)
@@ -305,15 +305,16 @@ mod tests {
             |_| {},
         );
 
+        let client = crate::http::client_builder().build().unwrap();
         let url = format!("http://{addr}/callback");
         assert_eq!(
-            reqwest::get(&url).await.unwrap().text().await.unwrap(),
+            client.get(&url).send().await.unwrap().text().await.unwrap(),
             "hello"
         );
         stop.send(()).unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(
-            reqwest::get(&url).await.is_err(),
+            client.get(&url).send().await.is_err(),
             "the port should be released after shutdown"
         );
     }

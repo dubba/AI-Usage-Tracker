@@ -22,6 +22,94 @@ pub(super) const MACOS_ICON_SCALE: f32 = 824.0 / 1024.0;
 /// circle, about as large as on iOS, while the square's edges stay outside the 72dp view.
 pub(super) const ANDROID_FOREGROUND_SCALE: f32 = 80.0 / 108.0;
 
+/// Writes every platform's icon files, unless the last run wrote exactly the files that are there
+/// from the same inputs. Drawing them takes most of a build script run, and the script runs after
+/// every frontend build (`../dist` changed).
+pub(super) fn write_icons(manifest_dir: &Path, stamp: &Path) {
+    let inputs = icon_inputs(manifest_dir);
+    if fs::read_to_string(stamp).is_ok_and(|stamp| stamp_is_current(&stamp, inputs)) {
+        return;
+    }
+    let icon_dir = manifest_dir.join("icons");
+    let icon = parse_icon();
+    let mut written = Vec::new();
+    for (file_name, size) in [
+        ("icon.png", 128),
+        ("32x32.png", 32),
+        ("128x128.png", 128),
+        ("128x128@2x.png", 256),
+    ] {
+        let png = encode_png(&render_desktop_icon(&icon, size, size as f32));
+        written.push(write_icon(icon_dir.join(file_name), &png));
+    }
+    written.push(write_windows_icon(&icon_dir, &icon));
+    written.push(write_macos_icon(&icon_dir, &icon));
+    written.extend(write_android_icons(manifest_dir, &icon));
+    written.extend(write_ios_icons(manifest_dir, &icon));
+
+    let mut text = format!("{inputs:016x}\n");
+    for path in &written {
+        let bytes = fs::read(path).expect("an icon that was just written must be readable");
+        text.push_str(&format!("{:016x} {}\n", hash(&bytes), path.display()));
+    }
+    let _ = fs::write(stamp, text);
+}
+
+/// Whether `stamp` is from these `inputs` and every file it lists still has the bytes it had then
+/// (a `git checkout` or `tauri ios init` may have replaced one).
+fn stamp_is_current(stamp: &str, inputs: u64) -> bool {
+    let mut lines = stamp.lines();
+    if lines.next() != Some(format!("{inputs:016x}").as_str()) {
+        return false;
+    }
+    let mut files = 0;
+    for line in lines {
+        let Some((expected, path)) = line.split_once(' ') else {
+            return false;
+        };
+        if !fs::read(path).is_ok_and(|bytes| format!("{:016x}", hash(&bytes)) == expected) {
+            return false;
+        }
+        files += 1;
+    }
+    files > 0
+}
+
+/// What the icon files depend on: the drawing, the code that draws it (this program, renderer
+/// included, is rebuilt when either changes), the iOS list of sizes and whether the Android project
+/// is there.
+fn icon_inputs(manifest_dir: &Path) -> u64 {
+    let program = env::current_exe()
+        .and_then(fs::metadata)
+        .map(|file| (file.len(), file.modified().ok()));
+    hash(&(
+        ICON_SVG,
+        program.ok(),
+        fs::read(ios_icon_set(manifest_dir).join("Contents.json")).ok(),
+        android_res_dir(manifest_dir).exists(),
+    ))
+}
+
+fn hash(value: &impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn android_res_dir(manifest_dir: &Path) -> PathBuf {
+    manifest_dir.join("gen/android/app/src/main/res")
+}
+
+fn ios_icon_set(manifest_dir: &Path) -> PathBuf {
+    manifest_dir.join("gen/apple/Assets.xcassets/AppIcon.appiconset")
+}
+
+fn write_icon(path: PathBuf, data: &[u8]) -> PathBuf {
+    write_file_if_changed(&path, data);
+    path
+}
+
 pub(super) fn write_file_if_changed<P: AsRef<std::path::Path>>(path: P, data: &[u8]) {
     let path = path.as_ref();
     if let Ok(existing) = fs::read(path) {
@@ -159,7 +247,7 @@ pub(super) fn encode_opaque_png(icon: &usvg::Tree, size: u32) -> Vec<u8> {
     encode_image(image.into())
 }
 
-pub(super) fn write_windows_icon(icon_dir: &Path, icon: &usvg::Tree) {
+fn write_windows_icon(icon_dir: &Path, icon: &usvg::Tree) -> PathBuf {
     let images: Vec<(u32, Vec<u8>)> = WINDOWS_ICON_SIZES
         .into_iter()
         .map(|size| {
@@ -193,10 +281,10 @@ pub(super) fn write_windows_icon(icon_dir: &Path, icon: &usvg::Tree) {
         ico.extend_from_slice(&png);
     }
 
-    write_file_if_changed(icon_dir.join("icon.ico"), &ico);
+    write_icon(icon_dir.join("icon.ico"), &ico)
 }
 
-pub(super) fn write_macos_icon(icon_dir: &Path, icon: &usvg::Tree) {
+fn write_macos_icon(icon_dir: &Path, icon: &usvg::Tree) -> PathBuf {
     let entries: [(&[u8], u32); 7] = [
         (b"icp4", 16),
         (b"icp5", 32),
@@ -226,7 +314,7 @@ pub(super) fn write_macos_icon(icon_dir: &Path, icon: &usvg::Tree) {
     icns.extend_from_slice(&total_len.to_be_bytes());
     icns.extend_from_slice(&body);
 
-    write_file_if_changed(icon_dir.join("icon.icns"), &icns);
+    write_icon(icon_dir.join("icon.icns"), &icns)
 }
 
 pub(super) const ANDROID_MIPMAP_SIZES: [(&str, u32, u32); 5] = [
@@ -237,10 +325,11 @@ pub(super) const ANDROID_MIPMAP_SIZES: [(&str, u32, u32); 5] = [
     ("mipmap-xxxhdpi", 192, 432),
 ];
 
-pub(super) fn write_android_icons(manifest_dir: &Path, icon: &usvg::Tree) {
-    let res_dir = manifest_dir.join("gen/android/app/src/main/res");
+fn write_android_icons(manifest_dir: &Path, icon: &usvg::Tree) -> Vec<PathBuf> {
+    let res_dir = android_res_dir(manifest_dir);
+    let mut written = Vec::new();
     if !res_dir.exists() {
-        return;
+        return written;
     }
 
     for (dir_name, launcher_size, foreground_size) in ANDROID_MIPMAP_SIZES {
@@ -253,15 +342,18 @@ pub(super) fn write_android_icons(manifest_dir: &Path, icon: &usvg::Tree) {
             launcher_size,
             launcher_size as f32,
         ));
-        write_file_if_changed(dir.join("ic_launcher.png"), &launcher_png);
-        write_file_if_changed(dir.join("ic_launcher_round.png"), &launcher_png);
+        written.push(write_icon(dir.join("ic_launcher.png"), &launcher_png));
+        written.push(write_icon(dir.join("ic_launcher_round.png"), &launcher_png));
 
         let foreground_png = encode_png(&render_icon(
             icon,
             foreground_size,
             foreground_size as f32 * ANDROID_FOREGROUND_SCALE,
         ));
-        write_file_if_changed(dir.join("ic_launcher_foreground.png"), &foreground_png);
+        written.push(write_icon(
+            dir.join("ic_launcher_foreground.png"),
+            &foreground_png,
+        ));
     }
 
     let anydpi_dir = res_dir.join("mipmap-anydpi-v26");
@@ -274,19 +366,22 @@ pub(super) fn write_android_icons(manifest_dir: &Path, icon: &usvg::Tree) {
 </adaptive-icon>
 "#;
 
-    write_file_if_changed(anydpi_dir.join("ic_launcher.xml"), adaptive_xml.as_bytes());
-    write_file_if_changed(
-        anydpi_dir.join("ic_launcher_round.xml"),
-        adaptive_xml.as_bytes(),
-    );
+    for file_name in ["ic_launcher.xml", "ic_launcher_round.xml"] {
+        written.push(write_icon(
+            anydpi_dir.join(file_name),
+            adaptive_xml.as_bytes(),
+        ));
+    }
+    written
 }
 
 /// Fills every image the iOS asset catalog lists. `tauri ios init` writes Tauri's own
 /// logo there, and iOS rounds the corners itself, so these are plain opaque squares.
-pub(super) fn write_ios_icons(manifest_dir: &Path, icon: &usvg::Tree) {
-    let icon_set = manifest_dir.join("gen/apple/Assets.xcassets/AppIcon.appiconset");
+fn write_ios_icons(manifest_dir: &Path, icon: &usvg::Tree) -> Vec<PathBuf> {
+    let icon_set = ios_icon_set(manifest_dir);
+    let mut written = Vec::new();
     let Ok(contents) = fs::read_to_string(icon_set.join("Contents.json")) else {
-        return;
+        return written;
     };
     let contents: serde_json::Value =
         serde_json::from_str(&contents).expect("AppIcon Contents.json must be valid JSON");
@@ -309,6 +404,10 @@ pub(super) fn write_ios_icons(manifest_dir: &Path, icon: &usvg::Tree) {
             .and_then(|scale| scale.parse().ok())
             .expect("AppIcon image scale must look like 2x");
         let pixels = (points * scale).round() as u32;
-        write_file_if_changed(icon_set.join(filename), &encode_opaque_png(icon, pixels));
+        written.push(write_icon(
+            icon_set.join(filename),
+            &encode_opaque_png(icon, pixels),
+        ));
     }
+    written
 }

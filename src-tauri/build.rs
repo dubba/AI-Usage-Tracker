@@ -105,6 +105,7 @@ fn main() {
     println!("cargo:rerun-if-changed=gen/android/app/src/main/java/com/dubba/ai/usage/tracker/generated/RustWebViewClient.kt");
     println!("cargo:rerun-if-changed=gen/android/app/src/main/java/com/dubba/ai/usage/tracker/generated/Ipc.kt");
     println!("cargo:rerun-if-changed=webview_ipc_patch.rs");
+    println!("cargo:rerun-if-changed=webview_permission_patch.rs");
     // Inserted into the Android sign-in popup's Kotlin (`android_patches.rs`).
     println!("cargo:rerun-if-changed=src/auth/mobile_auth/back_button.js");
     println!("cargo:rerun-if-changed=build");
@@ -112,23 +113,8 @@ fn main() {
     let manifest_dir = PathBuf::from(
         env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR must be available"),
     );
-    let icon_dir = manifest_dir.join("icons");
-    let icon = parse_icon();
-
-    for (file_name, size) in [
-        ("icon.png", 128),
-        ("32x32.png", 32),
-        ("128x128.png", 128),
-        ("128x128@2x.png", 256),
-    ] {
-        let png = encode_png(&render_desktop_icon(&icon, size, size as f32));
-        write_file_if_changed(icon_dir.join(file_name), &png);
-    }
-
-    write_windows_icon(&icon_dir, &icon);
-    write_macos_icon(&icon_dir, &icon);
-    write_android_icons(&manifest_dir, &icon);
-    write_ios_icons(&manifest_dir, &icon);
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR must be available"));
+    write_icons(&manifest_dir, &out_dir.join("icons.stamp"));
 
     let mut attributes = tauri_build::Attributes::new()
         .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS));

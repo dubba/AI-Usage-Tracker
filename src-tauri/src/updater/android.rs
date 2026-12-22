@@ -12,7 +12,7 @@ pub(super) async fn fetch_apk_sha256(url: &str) -> Result<String, String> {
     if !is_repo_release_asset_url(url) {
         return Err("The update checksum is not hosted on this app's GitHub releases.".into());
     }
-    let client = reqwest::Client::builder()
+    let client = crate::http::download_client_builder()
         .timeout(Duration::from_secs(15))
         .redirect(release_download_redirects())
         .build()
@@ -171,7 +171,7 @@ pub(super) async fn download_android_apk(
     if !is_repo_release_asset_url(url) {
         return Err("The update is not hosted on this app's GitHub releases.".into());
     }
-    let client = reqwest::Client::builder()
+    let client = crate::http::download_client_builder()
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(15 * 60))
         .redirect(release_download_redirects())

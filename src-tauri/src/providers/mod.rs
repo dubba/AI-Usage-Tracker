@@ -48,34 +48,11 @@ pub fn parse_retry_after(value: &str) -> Option<Duration> {
 /// `reqwest::Error`'s own text names the request URL and can quote what the
 /// server sent, so it must never be interpolated into a stored message.
 pub fn transport_failure(error: &reqwest::Error) -> &'static str {
-    transport_failure_of(Transport::of(error))
-}
-
-/// What a `reqwest::Error` says about why a request failed. Separate from the error so that the
-/// updater plugin's errors, from another `reqwest` version, get the same sentences.
-#[derive(Clone, Copy)]
-pub struct Transport {
-    pub timeout: bool,
-    pub connect: bool,
-    pub unreadable: bool,
-}
-
-impl Transport {
-    fn of(error: &reqwest::Error) -> Self {
-        Self {
-            timeout: error.is_timeout(),
-            connect: error.is_connect(),
-            unreadable: error.is_decode() || error.is_body(),
-        }
-    }
-}
-
-fn transport_failure_of(transport: Transport) -> &'static str {
-    if transport.timeout {
+    if error.is_timeout() {
         "the request timed out"
-    } else if transport.connect {
+    } else if error.is_connect() {
         "the connection could not be made"
-    } else if transport.unreadable {
+    } else if error.is_decode() || error.is_body() {
         "the response could not be read"
     } else {
         "the connection failed"
@@ -87,15 +64,10 @@ fn transport_failure_of(transport: Transport) -> &'static str {
 /// internet connection and try again."`. The full cause goes to the log (redacted) for Copy
 /// Diagnostics; [`transport_failure`] says why it must not go in the message.
 pub fn request_failed(action: &str, error: &reqwest::Error) -> String {
-    request_failed_with(action, Transport::of(error), &error_chain(error))
-}
-
-/// [`request_failed`] for an error already taken apart: `detail` is only logged.
-pub fn request_failed_with(action: &str, transport: Transport, detail: &str) -> String {
-    crate::diagnostics::warn(&format!("{action}: {detail}"));
+    crate::diagnostics::warn(&format!("{action}: {}", error_chain(error)));
     format!(
         "{action}: {}. Check your internet connection and try again.",
-        transport_failure_of(transport)
+        transport_failure(error)
     )
 }
 
@@ -114,7 +86,7 @@ pub(crate) fn error_chain(error: &reqwest::Error) -> String {
 
 /// Largest provider body a refresh or a sign-in will keep. The shared client
 /// already stops at 15 seconds. This stops a fast response from being stored
-/// past this size. Monitoring pages and the OpenCode dashboard are larger
+/// past this size. It counts the bytes after decompression. Monitoring pages and the OpenCode dashboard are larger
 /// than the 2 MiB changelog cap, so this sits above that.
 pub(crate) const MAX_PROVIDER_BODY_BYTES: usize = 8 * 1024 * 1024;
 
@@ -131,8 +103,8 @@ pub(crate) fn body_too_large(provider: &str) -> ProviderError {
     ))
 }
 
-/// Reads `response` up to `max_bytes`. A `Content-Length` above the cap is
-/// rejected before the body is read. A body that grows past the cap while it
+/// Reads `response` up to `max_bytes`, counted after decompression. A `Content-Length` above the
+/// cap is rejected before the body is read (a compressed answer has none). A body that grows past the cap while it
 /// arrives is rejected without keeping the extra bytes.
 pub(crate) async fn read_capped_bytes(
     mut response: reqwest::Response,
@@ -740,7 +712,7 @@ mod tests {
     }
 
     fn http_client() -> reqwest::Client {
-        reqwest::Client::builder()
+        crate::http::client_builder()
             .timeout(Duration::from_secs(5))
             .build()
             .unwrap()

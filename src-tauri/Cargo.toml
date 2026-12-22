@@ -26,7 +26,8 @@ tauri-build = { version = "2", features = [] }
 # Derives the key of a Sync Devices transfer file from its link code (pairing/file_transfer.rs):
 # the file can be tested offline, so each guess must be slow and memory-hard.
 argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
-axum = "0.8"
+# Only the loopback page a browser sign-in returns to (auth/oauth_common.rs).
+axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"] }
 base64 = "0.22"
 chacha20poly1305 = "0.10"
 chrono = { version = "0.4", features = ["serde"] }
@@ -38,7 +39,8 @@ mdns-sd = "0.13"
 miniz_oxide = "0.8"
 parking_lot = "0.12"
 rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# The same version the updater plugin uses. `rustls-no-provider`: src/http.rs sets up TLS, with ring.
+reqwest = { version = "0.13", default-features = false, features = ["brotli", "form", "gzip", "http2", "json", "query", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -62,10 +64,6 @@ tauri-plugin-single-instance = "2"
 # tarballs. Windows updates are NSIS installers, and macOS updates use tar,
 # which the plugin builds without this feature.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
-# The updater plugin's HTTP client is reqwest 0.13, not the 0.12 used elsewhere. This names that
-# version only to build the plugin's redirect policy (`configure_client`); the plugin already
-# compiles it, so no new code is built.
-reqwest_updater = { package = "reqwest", version = "0.13", default-features = false }
 tauri-plugin-window-state = "2.4.1"
 tempfile = "3"
 thiserror = "2"
@@ -74,6 +72,9 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 url = "2"
 usage-core = { path = "crates/usage-core" }
 uuid = { version = "1", features = ["v4", "serde"] }
+# Mozilla's root certificates, the only ones the app's own requests trust (src/http.rs). The same
+# list tokio-tungstenite already pulls in.
+webpki-roots = "1"
 zeroize = { version = "1", features = ["derive", "serde"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -333,7 +333,9 @@ mod tests {
         for status in [307, 308] {
             // What the fix prevents: a default client sends the refresh token on.
             let (url, received) = redirecting_server(status).await;
-            reqwest::Client::new()
+            crate::http::client_builder()
+                .build()
+                .unwrap()
                 .post(&url)
                 .form(FORM)
                 .send()

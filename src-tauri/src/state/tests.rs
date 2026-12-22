@@ -693,7 +693,7 @@ async fn the_no_redirect_client_never_sends_a_key_header_to_a_redirect_target() 
 
     // Without the fix, a default client hands the key to the other origin.
     let (url, seen) = redirect_to_a_recording_server().await;
-    let default_client = reqwest::Client::new();
+    let default_client = crate::http::client_builder().build().unwrap();
     default_client
         .get(&url)
         .header("x-goog-api-key", "AIzaSyExampleKey")

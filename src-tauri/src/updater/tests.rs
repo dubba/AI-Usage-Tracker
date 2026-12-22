@@ -336,7 +336,7 @@ async fn update_download_client_refuses_a_redirect_off_github() {
     );
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
-    let client = reqwest::Client::builder()
+    let client = crate::http::client_builder()
         .redirect(super::release_download_redirects())
         .build()
         .unwrap();
@@ -364,7 +364,7 @@ async fn desktop_update_client_refuses_a_redirect_off_github() {
     // desktop updater hands it (`configure_client`). The plugin installs this
     // crypto provider itself before building a client.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = super::desktop::release_only_redirects_for_tests();
+    let client = super::desktop::updater_client_for_tests();
     let error = client
         .get(format!("http://{address}/"))
         .send()
@@ -745,7 +745,7 @@ async fn android_apk_download_size_and_zip_magic_guards() {
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
     let temp = tempfile::tempdir().unwrap();
-    let client = reqwest::Client::new();
+    let client = crate::http::client_builder().build().unwrap();
 
     // 1. Content-Length > MAX_APK_BYTES (250 MiB)
     let dest = temp.path().join("oversized-len.apk");

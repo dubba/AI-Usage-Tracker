@@ -10,6 +10,7 @@ mod diagnostics;
 #[cfg(test)]
 mod frontend_contract;
 mod history;
+mod http;
 // The data model and its rules live in `crates/usage-core`; these keep their old paths.
 use usage_core::{health, limits, model, refresh_backoff};
 mod migrations;

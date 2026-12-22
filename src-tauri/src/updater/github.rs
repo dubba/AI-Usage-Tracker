@@ -47,7 +47,7 @@ pub(super) fn is_release_download_host(url: &reqwest::Url) -> bool {
 
 /// Redirect policy for update downloads: at most 10 hops, each to a GitHub
 /// download host. A redirect anywhere else fails the download.
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(desktop, target_os = "android", test))]
 pub(super) fn release_download_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 10 {
@@ -222,7 +222,7 @@ pub(super) fn newest_release_in_listing<'a>(
 /// Fetches one of the repository's release endpoints as JSON, with the error wording the update
 /// window shows.
 pub(super) async fn fetch_github_json(url: &str) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::http::client_builder()
         .timeout(Duration::from_secs(8))
         // HTTPS only on every hop, like the provider clients.
         .redirect(crate::state::provider_redirects())

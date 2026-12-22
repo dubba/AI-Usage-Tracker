@@ -15,15 +15,9 @@ pub(super) fn updater_error_is_no_release(error: &tauri_plugin_updater::Error) -
 #[cfg(any(test, desktop))]
 pub(super) fn updater_failure(action: &str, error: &tauri_plugin_updater::Error) -> String {
     match error {
-        tauri_plugin_updater::Error::Reqwest(error) => crate::providers::request_failed_with(
-            action,
-            crate::providers::Transport {
-                timeout: error.is_timeout(),
-                connect: error.is_connect(),
-                unreadable: error.is_decode() || error.is_body(),
-            },
-            &error.to_string(),
-        ),
+        tauri_plugin_updater::Error::Reqwest(error) => {
+            crate::providers::request_failed(action, error)
+        }
         other => format!("{action}: {other}"),
     }
 }
@@ -58,30 +52,14 @@ pub(super) async fn desktop_updater(
 #[cfg(desktop)]
 fn release_only_updater(app: &AppHandle) -> tauri_plugin_updater::UpdaterBuilder {
     app.updater_builder()
-        .configure_client(|client| client.redirect(release_only_redirects()))
+        .configure_client(|client| client.redirect(release_download_redirects()))
 }
 
-/// [`release_download_redirects`] for the updater plugin's own copy of reqwest,
-/// which is a different version from the app's, so its `Policy` is a different
-/// type. The rule is the same: at most 10 hops, each to a GitHub download host.
-#[cfg(desktop)]
-fn release_only_redirects() -> reqwest_updater::redirect::Policy {
-    reqwest_updater::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= 10 {
-            attempt.error("too many redirects")
-        } else if is_release_download_host(attempt.url()) {
-            attempt.follow()
-        } else {
-            attempt.error("the update download was redirected away from GitHub")
-        }
-    })
-}
-
-/// A client with the desktop updater's redirect policy, for the tests.
+/// A client made the way the updater plugin makes its own, with the redirect rule above.
 #[cfg(all(test, desktop))]
-pub(super) fn release_only_redirects_for_tests() -> reqwest_updater::Client {
-    reqwest_updater::Client::builder()
-        .redirect(release_only_redirects())
+pub(super) fn updater_client_for_tests() -> reqwest::Client {
+    reqwest::Client::builder()
+        .redirect(release_download_redirects())
         .build()
         .unwrap()
 }
