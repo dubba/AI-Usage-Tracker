@@ -6,8 +6,10 @@ use super::{
 };
 use crate::{state::AppState, store::load_provider_secret};
 use chrono::Utc;
+use zeroize::Zeroizing;
 
-pub fn create_export_payload(state: &AppState) -> Result<Vec<u8>, String> {
+/// The payload as JSON. It holds sign-ins, so its buffer is wiped when dropped.
+pub fn create_export_payload(state: &AppState) -> Result<Zeroizing<Vec<u8>>, String> {
     let accounts = state.store.list();
     if accounts.len() > MAX_ACCOUNTS {
         return Err(format!(
@@ -21,7 +23,10 @@ pub fn create_export_payload(state: &AppState) -> Result<Vec<u8>, String> {
     for account in accounts {
         match load_provider_secret(&account.id) {
             Ok(secret) => {
-                entries.push(SyncAccountEntry { account, secret });
+                entries.push(SyncAccountEntry {
+                    account,
+                    secret: Zeroizing::new(secret),
+                });
             }
             Err(e) => {
                 // If an individual account has no stored secret, skip it cleanly
@@ -111,8 +116,6 @@ pub fn create_export_payload(state: &AppState) -> Result<Vec<u8>, String> {
         ui_state,
     };
 
-    let serialized = serde_json::to_vec(&payload)
-        .map_err(|e| format!("Failed to serialize sync payload: {e}"))?;
-
-    Ok(serialized)
+    crate::secret_json::to_vec(&payload)
+        .map_err(|e| format!("Failed to serialize sync payload: {e}"))
 }

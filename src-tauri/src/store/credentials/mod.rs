@@ -98,8 +98,8 @@ pub(crate) fn persist_provider_secret(
     account_id: &str,
     secret: &ProviderSecret,
 ) -> Result<(), StoreError> {
-    let payload =
-        serde_json::to_vec(secret).map_err(|error| StoreError::Invalid(error.to_string()))?;
+    let payload = crate::secret_json::to_vec(secret)
+        .map_err(|error| StoreError::Invalid(error.to_string()))?;
     for _ in 0..3 {
         let dir = match current_credentials_dir() {
             Ok(d) => d,
@@ -126,10 +126,12 @@ pub(crate) fn persist_provider_secret(
     account_id: &str,
     secret: &ProviderSecret,
 ) -> Result<(), StoreError> {
+    let payload = crate::secret_json::to_vec(secret)
+        .map_err(|error| StoreError::Invalid(error.to_string()))?;
     let payload =
-        serde_json::to_string(secret).map_err(|error| StoreError::Invalid(error.to_string()))?;
+        std::str::from_utf8(&payload).map_err(|error| StoreError::Invalid(error.to_string()))?;
     account_credential_entry(account_id)?
-        .set_password(&payload)
+        .set_password(payload)
         .map_err(|error| StoreError::Credential(error.to_string()))?;
     // A new item starts readable only while the phone is unlocked.
     #[cfg(target_os = "ios")]
@@ -152,9 +154,11 @@ pub(crate) fn persist_provider_secret(
     account_id: &str,
     secret: &ProviderSecret,
 ) -> Result<(), StoreError> {
+    let payload = crate::secret_json::to_vec(secret)
+        .map_err(|error| StoreError::Invalid(error.to_string()))?;
     let payload =
-        serde_json::to_string(secret).map_err(|error| StoreError::Invalid(error.to_string()))?;
-    let chunks = split_utf16_chunks(&payload, CREDENTIAL_CHUNK_UTF16_UNITS);
+        std::str::from_utf8(&payload).map_err(|error| StoreError::Invalid(error.to_string()))?;
+    let chunks = split_utf16_chunks(payload, CREDENTIAL_CHUNK_UTF16_UNITS);
     if chunks.is_empty() || chunks.len() > MAX_CREDENTIAL_CHUNKS {
         return Err(StoreError::Invalid(format!(
             "provider credentials require {} keyring chunks; supported range is 1-{MAX_CREDENTIAL_CHUNKS}",

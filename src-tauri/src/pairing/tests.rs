@@ -43,7 +43,7 @@ fn test_payload_encryption_and_tamper_detection() {
 
     // Decrypt with correct key & transcript
     let decrypted = decrypt_payload(&key, transcript, &ciphertext).unwrap();
-    assert_eq!(decrypted, plaintext);
+    assert_eq!(*decrypted, plaintext);
 
     // Tampered ciphertext fails Poly1305 MAC
     let mut tampered_cipher = ciphertext.clone();
@@ -1077,7 +1077,7 @@ async fn export_everything() -> (tempfile::TempDir, Vec<u8>) {
         .unwrap();
     state_sender.pairing_options.write().include_settings = true;
     let bytes = create_export_payload(&state_sender).unwrap();
-    (dir_sender, bytes)
+    (dir_sender, bytes.to_vec())
 }
 
 #[tokio::test]
@@ -2507,7 +2507,7 @@ async fn export_with_secret(id: &str, refresh_token: &str) -> Vec<u8> {
         .persist_connected_account(account, &secret)
         .await
         .unwrap();
-    create_export_payload(&sender).unwrap()
+    create_export_payload(&sender).unwrap().to_vec()
 }
 
 /// Two imports of the same account with different sign-ins, at the same
@@ -2599,12 +2599,12 @@ fn full_sync_payload() -> super::payload::SyncPayload {
                 }),
                 ..Account::for_test()
             },
-            secret: ProviderSecret::Anthropic(OAuthSecret {
+            secret: zeroize::Zeroizing::new(ProviderSecret::Anthropic(OAuthSecret {
                 access_token: "access".into(),
                 refresh_token: "refresh".into(),
                 id_token: Some("id".into()),
                 expires_at: 1_790_000_000,
-            }),
+            })),
         }],
         buckets: vec![AccountBucket {
             id: "bucket-1".into(),

@@ -20,7 +20,7 @@ use tokio::{
     net::TcpStream,
     sync::{mpsc, oneshot},
 };
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 pub const SESSION_TIMEOUT_SECS: u64 = 300; // 5 minutes
 pub const SOCKET_TIMEOUT_SECS: u64 = 30; // 30 seconds
@@ -69,20 +69,14 @@ async fn send_abort<W: AsyncWrite + Unpin>(writer: &mut W, reason: AbortReason) 
 }
 
 /// A connection whose peer proved it knows the link code. `encryption_key`
-/// is shared with that peer only.
+/// is shared with that peer only, and wiped when the connection ends.
 pub struct AuthenticatedPeer {
     stream: TcpStream,
-    encryption_key: [u8; 32],
+    encryption_key: Zeroizing<[u8; 32]>,
     transcript: Vec<u8>,
     /// How many accounts the role exchange told both screens this transfer
     /// holds. The receiver refuses a payload with more than this.
     shown_account_count: usize,
-}
-
-impl Drop for AuthenticatedPeer {
-    fn drop(&mut self) {
-        self.encryption_key.zeroize();
-    }
 }
 
 /// The channels between one running session and the rest of the app, the same

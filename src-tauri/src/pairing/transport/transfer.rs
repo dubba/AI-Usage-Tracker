@@ -26,7 +26,7 @@ use tokio::{
     sync::{mpsc, oneshot},
     time::timeout,
 };
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 /// Shared transfer confirmation and authenticated data transfer for both Host and Client
 pub(super) async fn run_authenticated_transfer<E>(
@@ -75,7 +75,7 @@ async fn exchange_confirmations(
     } else {
         (CONFIRM_RECEIVER_INFO, CONFIRM_SENDER_INFO)
     };
-    let encryption_key = peer.encryption_key;
+    let encryption_key = peer.encryption_key.clone();
     let transcript = peer.transcript.clone();
     let my_tag = compute_confirmation_tag(&encryption_key, &transcript, my_tag_info);
     let mut confirm_payload = Vec::with_capacity(TRANSFER_CONFIRM_LEN);
@@ -161,14 +161,13 @@ async fn send_accounts(
     let encryption_key = &peer.encryption_key;
     let transcript = &peer.transcript;
     let mut stream = &mut peer.stream;
-    let mut export_bytes = create_export_payload(state)?;
+    let export_bytes = create_export_payload(state)?;
     // Clear the confirm-time snapshot and the live flags after
     // snapshotting, so this transfer's choices do not leak into the next one.
     state.pairing_options.write().clear_after_export();
 
-    let encrypted = encrypt_payload(encryption_key, transcript, &export_bytes);
-    export_bytes.zeroize();
-    let encrypted = encrypted?;
+    let encrypted = encrypt_payload(encryption_key, transcript, &export_bytes)?;
+    drop(export_bytes);
 
     write_frame(&mut stream, MSG_ENCRYPTED_PAYLOAD, &encrypted).await?;
 
@@ -222,7 +221,7 @@ async fn receive_accounts(
     let mut stream = &mut peer.stream;
     // This is the only large frame in the protocol and it is accepted
     // solely after both sides confirmed the transfer.
-    let payload_res: Result<Result<Vec<u8>, String>, _> =
+    let payload_res: Result<Result<Zeroizing<Vec<u8>>, String>, _> =
         timeout(Duration::from_secs(SOCKET_TIMEOUT_SECS), async {
             let (msg_type, payload) = read_frame_limited(&mut stream, MAX_FRAME_SIZE).await?;
             if msg_type != MSG_ENCRYPTED_PAYLOAD {
@@ -233,7 +232,7 @@ async fn receive_accounts(
         })
         .await;
 
-    let mut decrypted_bytes = match payload_res {
+    let decrypted_bytes = match payload_res {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(e)) => {
             send_abort(&mut stream, AbortReason::PayloadInvalid).await;
@@ -251,7 +250,7 @@ async fn receive_accounts(
     // saved sign-in is left out of an honest export.
     let shown = peer.shown_account_count;
     if let Err(error) = account_count_within_shown(&decrypted_bytes, shown) {
-        decrypted_bytes.zeroize();
+        drop(decrypted_bytes);
         send_abort(&mut stream, AbortReason::PayloadInvalid).await;
         return Err(error);
     }
@@ -260,7 +259,7 @@ async fn receive_accounts(
     // Settings, order, alerts and layout are taken only if this device's user asked for them.
     let accept_settings = state.pairing_options.read().accept_incoming_settings;
     let imported = import_sync_payload(state, &decrypted_bytes, accept_settings).await;
-    decrypted_bytes.zeroize();
+    drop(decrypted_bytes);
     let summary = match imported {
         Ok(s) => s,
         Err(e) => {

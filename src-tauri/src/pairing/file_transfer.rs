@@ -30,7 +30,7 @@ use crate::state::AppState;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::RngCore;
 use std::sync::Arc;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// The first bytes of a transfer file.
 const MAGIC: &[u8; 8] = b"AIUTPAIR";
@@ -170,10 +170,8 @@ pub fn build(code: &str, payload: &[u8], account_count: usize) -> Result<Vec<u8>
     header.extend_from_slice(&account_count.to_be_bytes());
 
     let key = derive_key(code, &salt)?;
-    let mut compressed = miniz_oxide::deflate::compress_to_vec(payload, 6);
-    let ciphertext = encrypt_payload(&key, &aad(&header), &compressed);
-    compressed.zeroize();
-    let ciphertext = ciphertext?;
+    let compressed = Zeroizing::new(miniz_oxide::deflate::compress_to_vec(payload, 6));
+    let ciphertext = encrypt_payload(&key, &aad(&header), &compressed)?;
     header.extend_from_slice(&ciphertext);
     Ok(header)
 }
@@ -183,10 +181,8 @@ pub fn build(code: &str, payload: &[u8], account_count: usize) -> Result<Vec<u8>
 fn decrypt(code: &str, file: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
     let parsed = parse(file)?;
     let key = derive_key(code, parsed.salt)?;
-    let compressed = Zeroizing::new(
-        decrypt_payload(&key, &aad(parsed.header), parsed.ciphertext)
-            .map_err(|_| FILE_DOES_NOT_OPEN.to_string())?,
-    );
+    let compressed = decrypt_payload(&key, &aad(parsed.header), parsed.ciphertext)
+        .map_err(|_| FILE_DOES_NOT_OPEN.to_string())?;
     let payload = Zeroizing::new(
         miniz_oxide::inflate::decompress_to_vec_with_limit(&compressed, MAX_PAYLOAD_LEN)
             .map_err(|_| FILE_DOES_NOT_OPEN.to_string())?,
@@ -205,7 +201,7 @@ pub async fn seal(state: &AppState, code: &str) -> Result<Vec<u8>, String> {
     if !is_link_code(&code) {
         return Err(INVALID_CODE.into());
     }
-    let payload = Zeroizing::new(create_export_payload(state)?);
+    let payload = create_export_payload(state)?;
     // Like the Wi-Fi sender: this transfer's choices do not carry into the next one.
     state.pairing_options.write().clear_after_export();
     let account_count = validate_payload(&payload)?.accounts.len();

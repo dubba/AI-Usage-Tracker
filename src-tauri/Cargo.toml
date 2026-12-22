@@ -74,7 +74,7 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 url = "2"
 usage-core = { path = "crates/usage-core" }
 uuid = { version = "1", features = ["v4", "serde"] }
-zeroize = { version = "1", features = ["derive"] }
+zeroize = { version = "1", features = ["derive", "serde"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

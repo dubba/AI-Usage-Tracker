@@ -263,3 +263,21 @@ fn a_try_at_a_code_costs_64_mib_and_three_passes() {
     assert!(source.contains("const ARGON2_MEMORY_KIB: u32 = 64 * 1024;"));
     assert!(source.contains("const ARGON2_PASSES: u32 = 3;"));
 }
+
+/// A file made by an earlier version keeps opening (this one has the tests' cheap key cost; the real
+/// cost is pinned above). Do not replace it to make this pass: a changed format needs a new
+/// `FORMAT_VERSION`.
+#[test]
+fn a_file_from_an_earlier_version_still_opens() {
+    const PAYLOAD: &[u8] = br#"{"format":"ai-usage-tracker-pairing-v1","exported_at":"2026-12-22T00:00:00Z","accounts":[],"buckets":[]}"#;
+    const FILE: &str = "41495554504149520201cc2d4ab6dedc75bd8b889d114a8bc0b400008c5c2eb0870ae5d5175bc481d2a8942c148b022ef0a389b8213890f8de37fc6c72a6eaba3505f96ad44be145d9d64d4081fe0ee57ef3145c6752007407a36cb0a4ed36b89592de408f34f03d5c7816903aeec2aad5738498be9b246e1a393eed8047187588ed4a7e823885c747c32843f1b7922fa462016b424b7f5d938e750c5b57eca6";
+    let file: Vec<u8> = (0..FILE.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&FILE[at..at + 2], 16).unwrap())
+        .collect();
+    assert_eq!(*decrypt(CODE, &file).unwrap(), PAYLOAD);
+    assert_eq!(
+        decrypt("KTQMPRXDHWAC", &file).unwrap_err(),
+        FILE_DOES_NOT_OPEN
+    );
+}

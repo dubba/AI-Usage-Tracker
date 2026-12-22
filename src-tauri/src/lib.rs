@@ -20,6 +20,7 @@ mod platform;
 mod providers;
 mod refresh_loop;
 mod secret_echo;
+mod secret_json;
 mod startup;
 mod state;
 mod store;

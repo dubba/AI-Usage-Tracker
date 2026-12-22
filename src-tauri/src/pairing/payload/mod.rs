@@ -23,7 +23,8 @@ pub const MAX_SECRET_BYTES: usize = 256 * 1024; // 256 KB
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SyncAccountEntry {
     pub account: Account,
-    pub secret: ProviderSecret,
+    /// Wiped when the entry is dropped; the JSON is the same as without the wrapper.
+    pub secret: zeroize::Zeroizing<ProviderSecret>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

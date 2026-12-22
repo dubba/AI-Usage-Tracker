@@ -3,11 +3,11 @@ use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
 };
 use hkdf::Hkdf;
-use rand::RngCore;
+use rand::{CryptoRng, RngCore};
 use sha2::{Digest, Sha256};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use subtle::ConstantTimeEq;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const KEY_INFO: &[u8] = b"ai-usage-tracker-pairing-v2";
 /// Proves the joiner derived the same key, so it knew the link code.
@@ -33,36 +33,46 @@ pub struct PakeExchange {
 impl PakeExchange {
     /// The device that typed the code. Returns the message to send to the host.
     pub fn start_joiner(code: &str) -> (Self, Vec<u8>) {
-        let (state, message) = Spake2::<Ed25519Group>::start_a(
+        Self::start_joiner_with(code, rand::rngs::OsRng)
+    }
+
+    fn start_joiner_with(code: &str, random: impl RngCore + CryptoRng) -> (Self, Vec<u8>) {
+        let (state, message) = Spake2::<Ed25519Group>::start_a_with_rng(
             &Password::new(code.as_bytes()),
             &Identity::new(JOINER_IDENTITY),
             &Identity::new(HOST_IDENTITY),
+            random,
         );
         (Self { state }, message)
     }
 
     /// The device that shows the code. Returns the message to send to the joiner.
     pub fn start_host(code: &str) -> (Self, Vec<u8>) {
-        let (state, message) = Spake2::<Ed25519Group>::start_b(
+        Self::start_host_with(code, rand::rngs::OsRng)
+    }
+
+    fn start_host_with(code: &str, random: impl RngCore + CryptoRng) -> (Self, Vec<u8>) {
+        let (state, message) = Spake2::<Ed25519Group>::start_b_with_rng(
             &Password::new(code.as_bytes()),
             &Identity::new(JOINER_IDENTITY),
             &Identity::new(HOST_IDENTITY),
+            random,
         );
         (Self { state }, message)
     }
 
     /// Derives the session key from the peer's message. `salt` is the host's
     /// session nonce. A malformed message is an error; a wrong code is not: it
-    /// yields a key the peer does not share.
-    pub fn finish(self, peer_message: &[u8], salt: &[u8]) -> Result<[u8; 32], String> {
+    /// yields a key the peer does not share. The key is wiped when dropped.
+    pub fn finish(self, peer_message: &[u8], salt: &[u8]) -> Result<Zeroizing<[u8; 32]>, String> {
         let mut shared = self
             .state
             .finish(peer_message)
             .map_err(|_| "The other device sent an invalid key exchange message.".to_string())?;
         let hk = Hkdf::<Sha256>::new(Some(salt), &shared);
         shared.zeroize();
-        let mut key = [0u8; 32];
-        hk.expand(KEY_INFO, &mut key)
+        let mut key = Zeroizing::new([0u8; 32]);
+        hk.expand(KEY_INFO, key.as_mut())
             .map_err(|_| "Failed to derive the pairing key".to_string())?;
         Ok(key)
     }
@@ -142,11 +152,12 @@ pub fn encrypt_payload(
 
 /// Decrypts payload using XChaCha20-Poly1305.
 /// Input must be at least 24 bytes (nonce) + 16 bytes (Poly1305 tag).
+/// What comes out holds sign-ins, so it is wiped when dropped.
 pub fn decrypt_payload(
     encryption_key: &[u8; 32],
     aad: &[u8],
     ciphertext_with_nonce: &[u8],
-) -> Result<Vec<u8>, String> {
+) -> Result<Zeroizing<Vec<u8>>, String> {
     if ciphertext_with_nonce.len() < 40 {
         return Err("Ciphertext too short".into());
     }
@@ -162,5 +173,76 @@ pub fn decrypt_payload(
 
     cipher
         .decrypt(nonce, payload)
+        .map(Zeroizing::new)
         .map_err(|_| "Decryption or authentication tag failure".to_string())
+}
+
+/// What two app versions must agree on, byte for byte. A library upgrade that changes any of these
+/// values would leave devices on the old and new versions unable to sync: do not update them to
+/// make a test pass, but add a protocol version instead.
+#[cfg(test)]
+mod wire_format {
+    use super::*;
+
+    const CODE: &str = "KTQMPRXDHWAB";
+    const SALT: &[u8] = b"0123456789abcdef";
+
+    /// "Random" bytes that are always the same.
+    struct Fixed(u8);
+
+    impl RngCore for Fixed {
+        fn next_u32(&mut self) -> u32 {
+            let mut bytes = [0; 4];
+            self.fill_bytes(&mut bytes);
+            u32::from_le_bytes(bytes)
+        }
+        fn next_u64(&mut self) -> u64 {
+            let mut bytes = [0; 8];
+            self.fill_bytes(&mut bytes);
+            u64::from_le_bytes(bytes)
+        }
+        fn fill_bytes(&mut self, dest: &mut [u8]) {
+            for byte in dest {
+                *byte = self.0;
+                self.0 = self.0.wrapping_mul(5).wrapping_add(1);
+            }
+        }
+        fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand::Error> {
+            self.fill_bytes(dest);
+            Ok(())
+        }
+    }
+
+    impl CryptoRng for Fixed {}
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    #[test]
+    fn the_key_exchange_is_unchanged() {
+        let (joiner, joiner_message) = PakeExchange::start_joiner_with(CODE, Fixed(1));
+        let (host, host_message) = PakeExchange::start_host_with(CODE, Fixed(2));
+        assert_eq!(
+            hex(&joiner_message),
+            "41201a008d6f991d710d450610fe23946b0109ab41a99e7b5331737d592ba4abc5"
+        );
+        assert_eq!(
+            hex(&host_message),
+            "42ffb5c987fd09d7ad17f6be2614175fd4f591004f1a830b2b2478a409d56415b7"
+        );
+        let key = joiner.finish(&host_message, SALT).unwrap();
+        assert_eq!(*key, *host.finish(&joiner_message, SALT).unwrap());
+        assert_eq!(
+            hex(&*key),
+            "ab3db93fa12f516bb141c456724cde9811ec89f4a6a40d4f34ed966ce1276104"
+        );
+
+        let transcript = build_transcript(&[7; 16], SALT, &joiner_message, &host_message);
+        let tag = compute_confirmation_tag(&key, &transcript, KEY_CONFIRM_JOINER_INFO);
+        assert_eq!(
+            hex(&tag),
+            "30eec03d9ab672fdba99ad1d8e87b75ab55166a11ebe9e91052ef099b6299bf9"
+        );
+    }
 }

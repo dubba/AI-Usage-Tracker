@@ -105,9 +105,9 @@ fn plan_account_ids(
         usage_core::legacy::normalize_account(&mut entry.account);
 
         // Enforce per-secret serialized size limit
-        let secret_bytes = serde_json::to_vec(&entry.secret)
+        let secret_length = crate::secret_json::length(&entry.secret)
             .map_err(|e| format!("Failed to serialize secret for size check: {e}"))?;
-        if secret_bytes.len() > MAX_SECRET_BYTES {
+        if secret_length > MAX_SECRET_BYTES {
             summary.skipped += 1;
             continue;
         }
