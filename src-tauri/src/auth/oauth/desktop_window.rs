@@ -300,11 +300,10 @@ pub(crate) fn open_provider_login_window(
         if matches!(event, WindowEvent::Destroyed) {
             crate::auth::login_profile::remove_profile(profile_dir.clone());
         }
-        if matches!(event, WindowEvent::CloseRequested { .. }) {
-            if !close_seen.load(Ordering::SeqCst) {
-                close_state.fail_login_if_waiting(&close_attempt, "Sign-in was canceled.".into());
-                close_state.abort_login_resources(&close_attempt);
-            }
+        if matches!(event, WindowEvent::CloseRequested { .. }) && !close_seen.load(Ordering::SeqCst)
+        {
+            close_state.fail_login_if_waiting(&close_attempt, "Sign-in was canceled.".into());
+            close_state.abort_login_resources(&close_attempt);
         }
     });
     Ok(())
