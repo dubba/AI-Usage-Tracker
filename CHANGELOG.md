@@ -20,7 +20,7 @@
 - Opening an older week in Usage no longer holds up a refresh that is saving new readings.
 - The app has less to load before its first screen: Settings, Usage and the windows for adding, syncing and changing accounts are loaded right after it.
 - Refreshing uses less data and fewer connections, and on Mac and Windows it now follows the computer's proxy settings.
-- The Android download is about 3 MB smaller.
+- The Android download is about a quarter smaller (14 MB instead of 19), and the Windows installer too.
 
 ### Fixed (7)
 
