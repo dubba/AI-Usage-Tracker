@@ -34,6 +34,14 @@ pub const SERVICE_TYPE: &str = "_aiut-pair._tcp.local.";
 /// The service type without its domain, as DNS-SD registers and resolves it.
 #[cfg_attr(not(any(target_os = "ios", target_os = "macos")), allow(dead_code))]
 pub(crate) const DNSSD_REGTYPE: &str = "_aiut-pair._tcp";
+/// How `dnssd` words `kDNSServiceErr_PolicyDenied`: local network access is off for the app, or its
+/// user has not answered macOS's or iOS's question about it yet.
+const NETWORK_ACCESS_REFUSED: &str = "DNS-SD -65570";
+
+pub(crate) fn is_network_access_refusal(error: &str) -> bool {
+    error.contains(NETWORK_ACCESS_REFUSED)
+}
+
 pub const NOT_FOUND: &str = "No device is showing a link code on this Wi-Fi network. Check that both devices are on the same Wi-Fi and that the other device is showing its code. If a VPN is on, turn it off on both devices and try again.";
 pub const INVALID_CODE: &str =
     "Enter the 12-letter code shown on the other device. If it shows 6 digits, update the app on that device first.";

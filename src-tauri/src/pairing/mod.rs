@@ -138,6 +138,39 @@ const MIN_REACHABLE_TIMEOUT: std::time::Duration = std::time::Duration::from_mil
 /// The pause before searching again when every device found was gone.
 const SEARCH_AGAIN_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 
+/// The pause before asking again to announce a code that macOS or iOS did not allow yet.
+const ANNOUNCE_AGAIN_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Announces a code with `attempt`, again every `pause` while the system refuses only because its
+/// user has not allowed local network access (macOS asks at the first try, and that try fails).
+/// `None` once `still_shown` says the code is gone.
+pub(crate) async fn announce_once_allowed<T, A, S>(
+    pause: std::time::Duration,
+    mut attempt: impl FnMut() -> A,
+    mut still_shown: impl FnMut() -> S,
+) -> Option<Result<T, String>>
+where
+    A: std::future::Future<Output = Result<T, String>>,
+    S: std::future::Future<Output = bool>,
+{
+    let mut noted = false;
+    loop {
+        match attempt().await {
+            Err(error) if discovery::is_network_access_refusal(&error) => {
+                if !noted {
+                    noted = true;
+                    sync_log::note("link code: not announced yet, the system has not allowed local network access; trying again while the code shows");
+                }
+            }
+            done => return Some(done),
+        }
+        tokio::time::sleep(pause).await;
+        if !still_shown().await {
+            return None;
+        }
+    }
+}
+
 pub(crate) fn failure(detail: String) -> CommandError {
     use transport::*;
     let code = match detail.as_str() {
@@ -558,32 +591,42 @@ impl PairingSessionManager {
             if !on_network {
                 return;
             }
-            let advertised = tokio::task::spawn_blocking(move || {
-                discovery::advertise(
-                    &discovery::connect_instance_name(&advertise_ip, port, session_id),
-                    &advertise_ip,
-                    port,
-                    session_id,
-                    &advertise_nonce,
-                )
-            })
-            .await;
+            let attempt = || {
+                let (ip, nonce) = (advertise_ip.clone(), advertise_nonce.clone());
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        discovery::advertise(
+                            &discovery::connect_instance_name(&ip, port, session_id),
+                            &ip,
+                            port,
+                            session_id,
+                            &nonce,
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err("the announcement task stopped".into()))
+                }
+            };
+            let still_shown = || async {
+                let active = advertise_active.read().await;
+                active
+                    .as_ref()
+                    .is_some_and(|session| session.session_id == advertise_sid)
+            };
+            let Some(advertised) =
+                announce_once_allowed(ANNOUNCE_AGAIN_DELAY, attempt, still_shown).await
+            else {
+                return;
+            };
             // Logged either way: a code never announced and one announced but not heard look the
             // same from the other device ("not found").
             let adv = match advertised {
-                Ok(Ok(adv)) => {
+                Ok(adv) => {
                     sync_log::note("link code: announced on the local network");
                     adv
                 }
-                Ok(Err(error)) => {
+                Err(error) => {
                     sync_log::failed_text("link code: announcing on the local network", &error);
-                    return;
-                }
-                Err(_) => {
-                    sync_log::failed_text(
-                        "link code: announcing on the local network",
-                        "the announcement task stopped",
-                    );
                     return;
                 }
             };

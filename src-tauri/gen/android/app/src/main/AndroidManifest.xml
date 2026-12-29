@@ -66,9 +66,9 @@
             </intent-filter>
             <!-- A Sync Devices transfer file tapped in Quick Share, offered by its own type only
                  (TransferFiles.MIME_TYPE), so the app is not listed under "Open with" for other
-                 files. Samsung's Quick Share keeps the type; a Pixel's saves the file as a generic
-                 binary, which this leaves to the in-app Open buttons. Sync Devices opens it
-                 (TransferFiles.keepTapped), and Rust checks the file's header before using it. -->
+                 files. Where Quick Share does not keep the type, see ReceivedFileActivity below.
+                 Sync Devices opens it (TransferFiles.keepTapped), and Rust checks the file's
+                 header before using it. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -77,6 +77,23 @@
                 <data android:mimeType="application/vnd.aiut.pair" />
             </intent-filter>
         </activity>
+        <!-- The same for a transfer file that arrived as a generic one, which Quick Share often makes
+             of it. This claims every type, so it is off except while Sync Devices waits for a file
+             (TransferFiles.offerForAnyFile): the app is not under "Open with" the rest of the time. -->
+        <activity-alias
+            android:name=".ReceivedFileActivity"
+            android:targetActivity=".MainActivity"
+            android:label="@string/main_activity_title"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
           android:name="androidx.core.content.FileProvider"

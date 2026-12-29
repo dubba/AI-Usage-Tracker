@@ -394,6 +394,24 @@ fn nothing_in_the_app_starts_at_boot() {
     assert!(!manifest.contains("BootReceiver"));
 }
 
+/// The app claims files of any type only while Sync Devices waits for one, so it is not under
+/// "Open with" for every file on the phone.
+#[test]
+fn files_of_any_type_are_claimed_only_by_the_alias_that_starts_off() {
+    let manifest = fs::read_to_string(manifest_path(
+        "gen/android/app/src/main/AndroidManifest.xml",
+    ))
+    .expect("AndroidManifest.xml");
+    let (before, alias) = manifest.split_once("<activity-alias").expect("alias");
+    let (alias, after) = alias.split_once("</activity-alias>").expect("alias end");
+    let any_type = "android:mimeType=\"*/*\"";
+    assert!(alias.contains(any_type) && alias.contains("android:enabled=\"false\""));
+    assert!(alias.contains("android:name=\".ReceivedFileActivity\""));
+    assert!(!before.contains(any_type) && !after.contains(any_type));
+    assert!(kotlin("TransferFiles").contains(".ReceivedFileActivity\""));
+    assert!(kotlin("MainActivity").contains("transferFiles.offerForAnyFile(false)"));
+}
+
 /// Leaving the pairing screen by closing the app must not keep Wi-Fi multicast on.
 #[test]
 fn a_destroyed_activity_releases_what_pairing_held() {

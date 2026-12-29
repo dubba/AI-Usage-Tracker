@@ -71,6 +71,13 @@ pub fn delete(uri: &str) {
     );
 }
 
+/// Has Android offer this app for a file of any type, or no longer: on while Sync Devices waits for
+/// a transfer file, which Quick Share may save as a generic one. Best effort: without it the file
+/// is still picked up from Downloads.
+pub fn offer_for_any_file(offered: bool) {
+    let _ = call::<()>(UNREPORTED, "offerForAnyFile", "(Z)V", &[Arg::Bool(offered)]);
+}
+
 /// Whether Sync Devices may read what Quick Share saves into Downloads (All files access, or
 /// storage read before Android 11). False if the check fails.
 pub fn downloads_access() -> bool {

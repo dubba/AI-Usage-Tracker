@@ -2588,3 +2588,40 @@ async fn every_status_change_is_announced_whoever_makes_it() {
     assert_ne!(*status.borrow_and_update(), super::PairingStatus::Idle);
     state.pairing.cancel().await;
 }
+
+/// macOS asks about local network access at the first announcement, which fails; the code is
+/// announced once its user allows it, and not after the code is gone.
+#[tokio::test]
+async fn a_code_is_announced_once_local_network_access_is_allowed() {
+    const REFUSED: &str = "Failed to advertise pairing service (DNS-SD -65570)";
+    let pause = Duration::from_millis(1);
+    let mut answers = vec![Ok(7), Err(REFUSED.to_string()), Err(REFUSED.to_string())];
+    let announced = super::announce_once_allowed(
+        pause,
+        || std::future::ready(answers.pop().unwrap()),
+        || std::future::ready(true),
+    )
+    .await;
+    assert_eq!(announced, Some(Ok(7)));
+
+    let gone = super::announce_once_allowed(
+        pause,
+        || std::future::ready(Err::<(), _>(REFUSED.to_string())),
+        || std::future::ready(false),
+    )
+    .await;
+    assert_eq!(gone, None);
+
+    let mut tries = 0;
+    let other = super::announce_once_allowed(
+        pause,
+        || {
+            tries += 1;
+            std::future::ready(Err::<(), _>("DNS-SD -65537".to_string()))
+        },
+        || std::future::ready(true),
+    )
+    .await;
+    assert_eq!(other, Some(Err("DNS-SD -65537".into())));
+    assert_eq!(tries, 1, "any other failure is final");
+}

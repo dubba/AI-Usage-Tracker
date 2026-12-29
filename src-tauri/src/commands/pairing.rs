@@ -96,6 +96,12 @@ pub async fn pairing_cancel(state: State<'_, Arc<AppState>>) -> CommandResult<()
     // A transfer file that opened but was not added: its accounts go too.
     *state.pairing_file_received.lock() = None;
     crate::platform::lan_binding::configure_pairing_network(false);
+    // Not already when the file opens: its user may only then press Open in Quick Share.
+    #[cfg(target_os = "android")]
+    let _ = tauri::async_runtime::spawn_blocking(|| {
+        crate::platform::android_files::offer_for_any_file(false)
+    })
+    .await;
     Ok(())
 }
 
@@ -553,10 +559,13 @@ pub async fn pairing_file_watch(
     use pairing::incoming_files::IncomingWatch;
     #[cfg(target_os = "android")]
     {
-        let allowed =
-            tauri::async_runtime::spawn_blocking(crate::platform::android_files::downloads_access)
-                .await
-                .unwrap_or(false);
+        let allowed = tauri::async_runtime::spawn_blocking(|| {
+            // For a user who opens the file from Quick Share, with or without file access.
+            crate::platform::android_files::offer_for_any_file(true);
+            crate::platform::android_files::downloads_access()
+        })
+        .await
+        .unwrap_or(false);
         if !allowed {
             *state.pairing_incoming.lock() = None;
             return Ok(IncomingWatchInfo {

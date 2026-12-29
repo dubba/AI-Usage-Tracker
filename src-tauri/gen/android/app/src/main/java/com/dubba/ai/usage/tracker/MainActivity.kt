@@ -421,6 +421,8 @@ class MainActivity : TauriActivity() {
 
     handleUpdateIntent(intent)
     transferFiles.keepTapped(intent)
+    // Left on if Android ended the app while Sync Devices was waiting for a file.
+    transferFiles.offerForAnyFile(false)
     pendingUpdateNoticeMemory?.let { ver ->
       try {
         setPendingUpdateNotice(ver)
@@ -465,6 +467,8 @@ class MainActivity : TauriActivity() {
   fun deleteTransferFile(uri: String) = transferFiles.delete(uri)
 
   fun writeTransferFile(uri: String, data: ByteArray) = transferFiles.write(uri, data)
+
+  fun offerForAnyFile(offered: Boolean) = transferFiles.offerForAnyFile(offered)
 
   /** Whether Sync Devices may pick up transfer files from Downloads by itself. */
   fun hasDownloadsAccess(): Boolean = transferFiles.hasDownloadsAccess()

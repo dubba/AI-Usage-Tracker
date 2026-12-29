@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -99,6 +100,27 @@ internal class TransferFiles(
         return true
       }
       target == base || target.startsWith(base + File.separator)
+    }
+  }
+
+  /**
+   * Whether Android offers this app for a file of any type (`ReceivedFileActivity` in
+   * `AndroidManifest.xml`): only while Sync Devices waits for a transfer file, which Quick Share
+   * may save as a generic binary. Changing it does not restart the app.
+   */
+  fun offerForAnyFile(offered: Boolean) {
+    val alias = ComponentName(activity, "${MainActivity::class.java.name.substringBeforeLast('.')}.ReceivedFileActivity")
+    val wanted = if (offered) {
+      PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    } else {
+      PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+    }
+    try {
+      val packages = activity.packageManager
+      if (packages.getComponentEnabledSetting(alias) == wanted) return
+      packages.setComponentEnabledSetting(alias, wanted, PackageManager.DONT_KILL_APP)
+    } catch (e: Throwable) {
+      android.util.Log.w(LOG_TAG, "Offering the app for received files failed: ${e.javaClass.simpleName}")
     }
   }
 
@@ -262,9 +284,9 @@ internal class TransferFiles(
     /**
      * The files' own type (the same in `AndroidManifest.xml`'s VIEW filter). Quick Share sends it
      * with the file; if the receiving phone keeps it (Samsung), tapping the file opens this app
-     * and no other. Android has no extension registry, so `.aiutpair` alone gives it no type
-     * there: a Pixel saves it as a generic binary file, which is left to the in-app Open buttons so
-     * the app is not offered for every unknown file.
+     * and no other. Android has no extension registry, so `.aiutpair` alone gives it no type:
+     * a file saved as a generic binary is offered to this app only while it waits for one
+     * ([offerForAnyFile]).
      */
     const val MIME_TYPE = "application/vnd.aiut.pair"
     private const val BUFFER_BYTES = 64 * 1024

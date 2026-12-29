@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased (4 changes)
+## Unreleased (6 changes)
 
-### Fixed (1)
+### Fixed (3)
 
 - Sync Devices no longer gets stuck when accounts arrive by Quick Share or AirDrop: the file was opened, but Add Accounts did not always appear.
+- On Android, while Sync Devices shows its link code, the app is now offered when you open the received file from Quick Share, also on phones that didn't list it. The rest of the time it still isn't offered for other files.
+- On Mac and iPhone, Sync Devices now uses Wi-Fi as soon as you allow local network access, instead of only the next time you show a link code.
 
 ### Improved (3)
 
