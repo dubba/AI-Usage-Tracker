@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   startHost: vi.fn(),
@@ -81,11 +81,6 @@ const hostInit = { sessionId: "s1", joinCode: "KTQMPRXDHWAB", expiresAt: 1_790_0
 beforeEach(() => {
   for (const spy of [...Object.values(api), ...Object.values(spies)]) spy.mockReset();
   for (const call of Object.values(api)) call.mockResolvedValue(undefined);
-});
-
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
 });
 
 describe("usePairingSession: showing a link code", () => {

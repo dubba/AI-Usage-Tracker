@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useState } from "react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { click, mount } from "../../test-utils/react";
 import type { Account } from "../../types";
 import { AccountCardMenu } from "./AccountCardMenu";
 import { rect } from "../../test-utils/dom";
@@ -36,7 +36,6 @@ function Harness({ handlers, ...props }: { handlers: Handlers } & Partial<Parame
   );
 }
 
-let mounted: Mounted | null = null;
 const handlers = (): Handlers => ({ onMove: vi.fn<(delta: -1 | 1) => void>(), onRefresh: vi.fn<() => void>(), onNotifications: vi.fn<() => void>(), onRemove: vi.fn<() => void>() });
 const toggle = () => document.querySelector<HTMLButtonElement>(".mobile-dropdown-toggle")!;
 const menu = () => document.querySelector<HTMLElement>(".mobile-dropdown-menu");
@@ -45,15 +44,11 @@ const key = (name: string) => act(() => {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
 });
 
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-  vi.useRealTimers();
-});
+afterEach(() => { vi.useRealTimers(); });
 
 describe("AccountCardMenu", () => {
   it("is closed until the toggle is pressed, and describes itself", () => {
-    mounted = mount(<Harness handlers={handlers()} />);
+    mount(<Harness handlers={handlers()} />);
     expect(menu()).toBeNull();
     expect(toggle().getAttribute("aria-haspopup")).toBe("menu");
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
@@ -67,7 +62,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("lists Move only when the page allows moving", () => {
-    mounted = mount(<Harness handlers={handlers()} />);
+    const mounted = mount(<Harness handlers={handlers()} />);
     click(toggle());
     expect(items().map((item) => item.textContent?.trim())).toEqual(["Move up", "Move down", "Refresh", "Notifications", "Remove"]);
     mounted.rerender(<Harness handlers={handlers()} hasMove={false} />);
@@ -76,7 +71,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("focuses the first enabled item and moves between enabled items with the arrow keys", () => {
-    mounted = mount(<Harness handlers={handlers()} canMoveUp={false} />);
+    mount(<Harness handlers={handlers()} canMoveUp={false} />);
     click(toggle());
     // "Move up" is disabled, so the first enabled item is "Move down".
     expect(document.activeElement).toBe(items()[1]);
@@ -97,7 +92,7 @@ describe("AccountCardMenu", () => {
   it("runs an action and closes, giving focus back to the toggle", () => {
     vi.useFakeTimers();
     const h = handlers();
-    mounted = mount(<Harness handlers={h} />);
+    mount(<Harness handlers={h} />);
     click(toggle());
     click(items()[2]);
     expect(h.onRefresh).toHaveBeenCalledTimes(1);
@@ -118,7 +113,7 @@ describe("AccountCardMenu", () => {
       document.body.appendChild(dialog);
       dialog.focus();
     });
-    mounted = mount(<Harness handlers={h} />);
+    mount(<Harness handlers={h} />);
     click(toggle());
     click(items().find((item) => item.classList.contains("notify-action"))!);
     expect(h.onNotifications).toHaveBeenCalledTimes(1);
@@ -131,7 +126,7 @@ describe("AccountCardMenu", () => {
 
   it("moves with a direction", () => {
     const h = handlers();
-    mounted = mount(<Harness handlers={h} />);
+    mount(<Harness handlers={h} />);
     click(toggle());
     click(items()[0]);
     expect(h.onMove).toHaveBeenLastCalledWith(-1);
@@ -141,7 +136,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("disables what the card cannot do right now", () => {
-    mounted = mount(<Harness handlers={handlers()} canMoveDown={false} refreshDisabled />);
+    const mounted = mount(<Harness handlers={handlers()} canMoveDown={false} refreshDisabled />);
     click(toggle());
     expect(items().map((item) => item.disabled)).toEqual([false, true, true, false, false]);
     mounted.rerender(<Harness handlers={handlers()} cardBusy />);
@@ -150,7 +145,7 @@ describe("AccountCardMenu", () => {
 
   it("closes on Escape and returns focus to the toggle", () => {
     vi.useFakeTimers();
-    mounted = mount(<Harness handlers={handlers()} />);
+    mount(<Harness handlers={handlers()} />);
     click(toggle());
     key("Escape");
     expect(menu()).toBeNull();
@@ -161,7 +156,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("closes on a press outside, without taking focus", () => {
-    mounted = mount(<Harness handlers={handlers()} />);
+    mount(<Harness handlers={handlers()} />);
     click(toggle());
     act(() => {
       document.getElementById("outside")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
@@ -176,7 +171,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("closes on a press outside that sends no mousedown, as on a card the reorder gesture holds", () => {
-    mounted = mount(<Harness handlers={handlers()} />);
+    mount(<Harness handlers={handlers()} />);
     click(toggle());
     act(() => {
       document.getElementById("outside")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
@@ -185,7 +180,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("closes on a touch outside too, and from the toggle itself", () => {
-    mounted = mount(<Harness handlers={handlers()} />);
+    mount(<Harness handlers={handlers()} />);
     click(toggle());
     act(() => {
       document.getElementById("outside")!.dispatchEvent(new Event("touchstart", { bubbles: true }));
@@ -197,7 +192,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("opens upward when there is no room below the toggle", () => {
-    mounted = mount(<Harness handlers={handlers()} />);
+    mount(<Harness handlers={handlers()} />);
     toggle().getBoundingClientRect = () => rect(0, 730, 32, 32);
     click(toggle());
     expect(menu()!.classList.contains("upward")).toBe(true);
@@ -206,7 +201,7 @@ describe("AccountCardMenu", () => {
   it("renders collapse, rename, and separator when provided on mobile", () => {
     const onToggleCollapse = vi.fn();
     const onRename = vi.fn();
-    mounted = mount(
+    mount(
       <Harness
         handlers={handlers()}
         onToggleCollapse={onToggleCollapse}
@@ -235,7 +230,7 @@ describe("AccountCardMenu", () => {
 
   it("shows Expand card when collapsed is true on mobile", () => {
     const onToggleCollapse = vi.fn();
-    mounted = mount(
+    mount(
       <Harness
         handlers={handlers()}
         collapsed
@@ -247,7 +242,7 @@ describe("AccountCardMenu", () => {
   });
 
   it("portals the menu into document.body with fixed viewport positioning and keeps it open when pressed inside", () => {
-    mounted = mount(<Harness handlers={handlers()} />);
+    const mounted = mount(<Harness handlers={handlers()} />);
     toggle().getBoundingClientRect = () => rect(300, 100, 32, 32);
     click(toggle());
 

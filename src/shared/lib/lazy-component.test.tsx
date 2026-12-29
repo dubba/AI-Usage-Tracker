@@ -1,14 +1,8 @@
 // @vitest-environment happy-dom
 import { act, Suspense, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it, vi } from "vitest";
+import { mount } from "../../test-utils/react";
 import { lazyComponent } from "./lazy-component";
-
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
 
 function Counter({ label }: { label: string }) {
   const [count, setCount] = useState(0);
@@ -27,7 +21,7 @@ describe("lazyComponent", () => {
     const Lazy = lazyComponent(load);
     await Lazy.preload();
     await Lazy.preload();
-    mounted = mount(shown(Lazy));
+    mount(shown(Lazy));
     expect(document.body.textContent).toBe("a 0");
     expect(load).toHaveBeenCalledTimes(1);
   });
@@ -35,7 +29,7 @@ describe("lazyComponent", () => {
   it("shows the fallback until its code arrives, then keeps its state when it renders again", async () => {
     let arrive!: (component: typeof Counter) => void;
     const Lazy = lazyComponent<{ label: string }>(() => new Promise((done) => (arrive = done)));
-    mounted = mount(shown(Lazy));
+    const mounted = mount(shown(Lazy));
     expect(document.body.textContent).toBe("waiting");
     await act(async () => arrive(Counter));
     await vi.waitFor(() => expect(document.body.textContent).toBe("a 0"));

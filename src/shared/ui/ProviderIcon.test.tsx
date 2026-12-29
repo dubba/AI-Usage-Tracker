@@ -1,17 +1,11 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it } from "vitest";
+import { mount } from "../../test-utils/react";
 import { ProviderIcon } from "./ProviderIcon";
-
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
 
 describe("ProviderIcon", () => {
   it("uses the official Antigravity mark and keeps the Google G for AI Studio", () => {
-    mounted = mount(
+    mount(
       <>
         <ProviderIcon provider="antigravity" />
         <ProviderIcon provider="google_ai_studio" />

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it } from "vitest";
+import { mount } from "../../test-utils/react";
 import { useLatestRequest } from "./useLatestRequest";
 
 let request: ReturnType<typeof useLatestRequest>;
@@ -14,15 +14,9 @@ function Probe() {
   return null;
 }
 
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 describe("useLatestRequest", () => {
   it("only the newest ticket is current", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     const first = request.begin();
     expect(request.isLatest(first)).toBe(true);
     const second = request.begin();
@@ -31,7 +25,7 @@ describe("useLatestRequest", () => {
   });
 
   it("cancel makes every ticket stale, and a later request is current again", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     const ticket = request.begin();
     request.cancel();
     expect(request.isLatest(ticket)).toBe(false);
@@ -39,7 +33,7 @@ describe("useLatestRequest", () => {
   });
 
   it("keeps the same object between renders, so it can be a dependency", () => {
-    mounted = mount(<Probe />);
+    const mounted = mount(<Probe />);
     const first = request;
     mounted.rerender(<Probe />);
     expect(request).toBe(first);

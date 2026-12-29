@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, useRef } from "react";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { usePullToRefresh } from "./usePullToRefresh";
 import { PullToRefreshIndicator } from "./PullToRefreshIndicator";
 import * as reorderActivity from "../../shared/lib/reorder-activity";
@@ -34,18 +34,12 @@ function TestPullComponent({
 }
 
 describe("usePullToRefresh and PullToRefreshIndicator", () => {
-  let app: Mounted | null = null;
-
   beforeEach(() => {
     Object.defineProperty(window, "innerWidth", { value: 400, writable: true, configurable: true });
     Object.defineProperty(window, "ontouchstart", { value: {}, writable: true, configurable: true });
   });
 
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    vi.restoreAllMocks();
-  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   function createTouchEvent(type: string, target: Element, clientX: number, clientY: number) {
     const touch = {
@@ -64,12 +58,12 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
   }
 
   it("does not show indicator initially in idle state", () => {
-    app = mount(<TestPullComponent onRefresh={vi.fn()} />);
+    mount(<TestPullComponent onRefresh={vi.fn()} />);
     expect(document.querySelector(".pull-to-refresh-indicator")).toBeNull();
   });
 
   it("does not engage if scroll element is not at top (scrollTop > 0)", () => {
-    app = mount(<TestPullComponent onRefresh={vi.fn()} />);
+    mount(<TestPullComponent onRefresh={vi.fn()} />);
     const container = document.querySelector(".test-container")!;
     const scrollEl = document.querySelector(".test-scroll")!;
     scrollEl.scrollTop = 50;
@@ -84,7 +78,7 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
 
   it("does not engage if reordering is active", () => {
     vi.spyOn(reorderActivity, "isReordering").mockReturnValue(true);
-    app = mount(<TestPullComponent onRefresh={vi.fn()} />);
+    mount(<TestPullComponent onRefresh={vi.fn()} />);
     const container = document.querySelector(".test-container")!;
 
     act(() => {
@@ -96,7 +90,7 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
   });
 
   it("shows indicator on downward pull and primes on long pull down", () => {
-    app = mount(<TestPullComponent onRefresh={vi.fn()} />);
+    mount(<TestPullComponent onRefresh={vi.fn()} />);
     const container = document.querySelector(".test-container")!;
 
     // Partial pull
@@ -121,7 +115,7 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
     vi.useFakeTimers();
     const onRefresh = vi.fn().mockResolvedValue(undefined);
     const onTriggered = vi.fn();
-    app = mount(<TestPullComponent onRefresh={onRefresh} onTriggered={onTriggered} />);
+    mount(<TestPullComponent onRefresh={onRefresh} onTriggered={onTriggered} />);
     const container = document.querySelector(".test-container")!;
 
     act(() => {
@@ -154,7 +148,7 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
     vi.useFakeTimers();
     const onRefresh = vi.fn();
     const onTriggered = vi.fn();
-    app = mount(<TestPullComponent onRefresh={onRefresh} onTriggered={onTriggered} />);
+    mount(<TestPullComponent onRefresh={onRefresh} onTriggered={onTriggered} />);
     const container = document.querySelector(".test-container")!;
 
     act(() => {

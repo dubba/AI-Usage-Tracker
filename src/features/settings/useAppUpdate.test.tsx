@@ -101,8 +101,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   setVisibility("visible");
   vi.useRealTimers();
 });

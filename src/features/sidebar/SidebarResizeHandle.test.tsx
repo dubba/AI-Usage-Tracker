@@ -2,13 +2,12 @@
 import { act, createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginReordering, endReordering, resetReorderingForTests, DROP_COOLDOWN_MS } from "../../shared/lib/reorder-activity";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
 
 const keepWide = vi.hoisted(() => vi.fn());
 vi.mock("../dashboard/window-min-width", () => ({ keepWindowWideEnough: keepWide }));
 
-let mounted: Mounted | null = null;
 let shell: HTMLElement;
 let card: HTMLElement;
 
@@ -34,14 +33,12 @@ beforeEach(() => {
   const sidebarRef = createRef<HTMLElement>() as { current: HTMLElement | null };
   shellRef.current = shell;
   sidebarRef.current = sidebar;
-  mounted = mount(<SidebarResizeHandle shellRef={shellRef} sidebarRef={sidebarRef} />);
+  mount(<SidebarResizeHandle shellRef={shellRef} sidebarRef={sidebarRef} />);
   flushFrames();
   keepWide.mockClear();
 });
 
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   shell.remove();
   resetReorderingForTests();
   vi.useRealTimers();

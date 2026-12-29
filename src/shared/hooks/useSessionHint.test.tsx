@@ -1,21 +1,14 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { mount } from "../../test-utils/react";
 import { hintStorageKeys, storageGet, storageSet, type HintKind, type HintPage } from "../lib/storage";
 import { countHintSession, isHintEligible, MAX_HINT_SESSIONS, useSessionHint } from "./useSessionHint";
-
-let mounted: Mounted | null = null;
 
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
 });
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 describe.each<HintKind>(["reorder", "pull-refresh"])("the %s hint", (kind) => {
   const keys = hintStorageKeys(kind, "accounts");
   const activityKeys = hintStorageKeys(kind, "activity");
@@ -77,7 +70,7 @@ describe.each<HintKind>(["reorder", "pull-refresh"])("the %s hint", (kind) => {
 
   describe("useSessionHint", () => {
     it("shows the hint when available, and counts the session after rendering", () => {
-      mounted = mount(<Probe available />);
+      const mounted = mount(<Probe available />);
       expect(latest.show).toBe(true);
       expect(opens()).toBe("1");
       mounted.rerender(<Probe available />);
@@ -85,7 +78,7 @@ describe.each<HintKind>(["reorder", "pull-refresh"])("the %s hint", (kind) => {
     });
 
     it("does not show, or count, while unavailable", () => {
-      mounted = mount(<Probe available={false} />);
+      const mounted = mount(<Probe available={false} />);
       expect(latest.show).toBe(false);
       expect(opens()).toBeNull();
       mounted.rerender(<Probe available />);
@@ -95,13 +88,13 @@ describe.each<HintKind>(["reorder", "pull-refresh"])("the %s hint", (kind) => {
 
     it("stays hidden once it has been shown in enough earlier sessions", () => {
       storageSet(keys.openCount, String(MAX_HINT_SESSIONS));
-      mounted = mount(<Probe available />);
+      mount(<Probe available />);
       expect(latest.show).toBe(false);
       expect(opens()).toBe(String(MAX_HINT_SESSIONS + 1));
     });
 
     it("can be dismissed for the session, which survives a remount", () => {
-      mounted = mount(<Probe available />);
+      let mounted = mount(<Probe available />);
       act(() => latest.dismiss());
       expect(latest.show).toBe(false);
       mounted.unmount();
@@ -110,7 +103,7 @@ describe.each<HintKind>(["reorder", "pull-refresh"])("the %s hint", (kind) => {
     });
 
     it("is done for good once completed", () => {
-      mounted = mount(<Probe available />);
+      let mounted = mount(<Probe available />);
       act(() => latest.complete());
       expect(latest.show).toBe(false);
       expect(storageGet(keys.seen)).toBe("1");
@@ -122,7 +115,7 @@ describe.each<HintKind>(["reorder", "pull-refresh"])("the %s hint", (kind) => {
 
     it("counts and dismisses each page on its own", () => {
       storageSet(keys.openCount, String(MAX_HINT_SESSIONS));
-      mounted = mount(<><Probe available page="accounts" /><Probe available page="activity" /></>);
+      mount(<><Probe available page="accounts" /><Probe available page="activity" /></>);
       expect(latest.show).toBe(false);
       expect(latestActivity.show).toBe(true);
       expect(storageGet(activityKeys.openCount)).toBe("1");

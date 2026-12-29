@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it, vi } from "vitest";
+import { mount } from "../../test-utils/react";
 import type { Account } from "../../types";
 import { useInlineAccountRename } from "./useInlineAccountRename";
 
@@ -17,12 +17,6 @@ function Probe({ account, onRename }: { account: Account; onRename: (label: stri
   return null;
 }
 
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 async function commit() {
   await act(async () => {
     await latest.commit();
@@ -31,14 +25,14 @@ async function commit() {
 
 describe("useInlineAccountRename", () => {
   it("starts showing the saved label, not editing", () => {
-    mounted = mount(<Probe account={account} onRename={vi.fn()} />);
+    mount(<Probe account={account} onRename={vi.fn()} />);
     expect(latest.editing).toBe(false);
     expect(latest.label).toBe("Work");
   });
 
   it("saves the trimmed label and leaves editing", async () => {
     const onRename = vi.fn(async () => {});
-    mounted = mount(<Probe account={account} onRename={onRename} />);
+    mount(<Probe account={account} onRename={onRename} />);
     act(() => latest.startEditing());
     act(() => latest.setLabel("  Personal  "));
     await commit();
@@ -49,7 +43,7 @@ describe("useInlineAccountRename", () => {
 
   it("asks for a name when the field is empty and does not save", async () => {
     const onRename = vi.fn(async () => {});
-    mounted = mount(<Probe account={account} onRename={onRename} />);
+    mount(<Probe account={account} onRename={onRename} />);
     act(() => latest.startEditing());
     act(() => latest.setLabel("   "));
     await commit();
@@ -63,7 +57,7 @@ describe("useInlineAccountRename", () => {
 
   it("leaves editing without saving when the name did not change", async () => {
     const onRename = vi.fn(async () => {});
-    mounted = mount(<Probe account={account} onRename={onRename} />);
+    mount(<Probe account={account} onRename={onRename} />);
     act(() => latest.startEditing());
     act(() => latest.setLabel(" Work "));
     await commit();
@@ -75,7 +69,7 @@ describe("useInlineAccountRename", () => {
     const onRename = vi.fn(async () => {
       throw new Error("That name is taken.");
     });
-    mounted = mount(<Probe account={account} onRename={onRename} />);
+    mount(<Probe account={account} onRename={onRename} />);
     act(() => latest.startEditing());
     act(() => latest.setLabel("Taken"));
     await commit();
@@ -86,7 +80,7 @@ describe("useInlineAccountRename", () => {
   it("ignores a second save while one is running", async () => {
     let finish!: () => void;
     const onRename = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-    mounted = mount(<Probe account={account} onRename={onRename} />);
+    mount(<Probe account={account} onRename={onRename} />);
     act(() => latest.startEditing());
     act(() => latest.setLabel("New"));
     let first!: Promise<void>;
@@ -103,7 +97,7 @@ describe("useInlineAccountRename", () => {
   });
 
   it("cancel restores the saved label and clears the error", async () => {
-    mounted = mount(<Probe account={account} onRename={vi.fn()} />);
+    mount(<Probe account={account} onRename={vi.fn()} />);
     act(() => latest.startEditing());
     act(() => latest.setLabel(""));
     await commit();
@@ -114,7 +108,7 @@ describe("useInlineAccountRename", () => {
   });
 
   it("cancels on Escape pressed anywhere on the page, and keeps the app from also handling it", () => {
-    mounted = mount(<Probe account={account} onRename={vi.fn()} />);
+    mount(<Probe account={account} onRename={vi.fn()} />);
     act(() => latest.startEditing());
     act(() => latest.setLabel("Draft"));
     const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
@@ -127,7 +121,7 @@ describe("useInlineAccountRename", () => {
   });
 
   it("leaves Escape to an open menu or dialog, and ignores it when not editing", () => {
-    mounted = mount(<Probe account={account} onRename={vi.fn()} />);
+    mount(<Probe account={account} onRename={vi.fn()} />);
     const idle = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     document.body.dispatchEvent(idle);
     expect(idle.defaultPrevented).toBe(false);
@@ -147,7 +141,7 @@ describe("useInlineAccountRename", () => {
   });
 
   it("follows a label changed elsewhere, unless the user is typing", () => {
-    mounted = mount(<Probe account={account} onRename={vi.fn()} />);
+    const mounted = mount(<Probe account={account} onRename={vi.fn()} />);
     mounted.rerender(<Probe account={{ ...account, label: "Renamed" }} onRename={vi.fn()} />);
     expect(latest.label).toBe("Renamed");
     act(() => latest.startEditing());

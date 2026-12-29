@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import type { ShortcutAction } from "./shortcuts";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 
@@ -29,16 +29,11 @@ function press(key: string, init: KeyboardEventInit = { ctrlKey: true }): Keyboa
 }
 
 describe("useKeyboardShortcuts", () => {
-  let mounted: Mounted | null = null;
-  afterEach(() => {
-    mounted?.unmount();
-    mounted = null;
-    document.body.innerHTML = "";
-  });
+  afterEach(() => { document.body.innerHTML = ""; });
 
   it("runs the action and stops the browser default", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     const event = press("r");
     expect(handlers.refreshAll).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
@@ -52,7 +47,7 @@ describe("useKeyboardShortcuts", () => {
 
   it("does nothing when disabled", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled={false} handlers={handlers} />);
+    mount(<Probe enabled={false} handlers={handlers} />);
     const event = press("r");
     expect(handlers.refreshAll).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
@@ -60,7 +55,7 @@ describe("useKeyboardShortcuts", () => {
 
   it("does nothing while a dialog is open", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     const dialog = document.createElement("div");
     dialog.setAttribute("aria-modal", "true");
     document.body.appendChild(dialog);
@@ -75,7 +70,7 @@ describe("useKeyboardShortcuts", () => {
 
   it("does nothing while a menu or a dropdown list is open", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     for (const role of ["menu", "listbox"]) {
       const open = document.createElement("div");
       open.setAttribute("role", role);
@@ -92,7 +87,7 @@ describe("useKeyboardShortcuts", () => {
   it("always calls the latest handlers", () => {
     const first = makeHandlers();
     const second = makeHandlers();
-    mounted = mount(<Probe enabled handlers={first} />);
+    const mounted = mount(<Probe enabled handlers={first} />);
     mounted.rerender(<Probe enabled handlers={second} />);
     press("r");
     expect(first.refreshAll).not.toHaveBeenCalled();
@@ -101,14 +96,14 @@ describe("useKeyboardShortcuts", () => {
 
   it("ignores keys without the modifier", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     press("r", {});
     expect(handlers.refreshAll).not.toHaveBeenCalled();
   });
 
   it("adds an account on 'n' and 'a'; 'd' does nothing", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     press("n");
     expect(handlers.addAccount).toHaveBeenCalledTimes(1);
     const eventA = press("a");
@@ -121,7 +116,7 @@ describe("useKeyboardShortcuts", () => {
 
   it("uses ',' for Settings and 's' to cycle the pages", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     press(",");
     expect(handlers.openSettings).toHaveBeenCalledTimes(1);
     press("s");
@@ -134,7 +129,7 @@ describe("useKeyboardShortcuts", () => {
 
   it("goes to the Dashboard, Usage and Settings on 1, 2 and 3, and leaves U alone", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     expect(press("u").defaultPrevented).toBe(false);
     const one = press("1");
     press("2");
@@ -147,7 +142,7 @@ describe("useKeyboardShortcuts", () => {
 
   it("does not intercept shortcuts while typing in editable fields", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     const input = document.createElement("input");
     document.body.appendChild(input);
     input.focus();
@@ -165,7 +160,7 @@ describe("useKeyboardShortcuts", () => {
 
   it("does not intercept shortcuts while focused in a child of contenteditable", () => {
     const handlers = makeHandlers();
-    mounted = mount(<Probe enabled handlers={handlers} />);
+    mount(<Probe enabled handlers={handlers} />);
     const editable = document.createElement("div");
     editable.contentEditable = "true";
     const span = document.createElement("span");

@@ -83,15 +83,8 @@ function makeBucketGroup(accounts: Account[]): SidebarGroup {
 }
 
 describe("SidebarGroupRow bucket composite icons", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   const renderGroup = (accounts: Account[]) => {
-    app = mount(
+    mount(
       <SidebarGroupRow
         group={makeBucketGroup(accounts)}
         selected={false}
@@ -171,7 +164,7 @@ describe("SidebarGroupRow bucket composite icons", () => {
   });
 
   it("never composites provider rows or the All row", () => {
-    app = mount(
+    mount(
       <SidebarGroupRow
         group={makeGroup([makeAccount({ id: "a1" }), makeAccount({ id: "a2" })])}
         selected={false}
@@ -198,15 +191,8 @@ function meters() {
 }
 
 describe("SidebarGroupRow meters and tone matching", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   const mountRow = (account: Account) => {
-    app = mount(<SidebarGroupRow group={makeGroup([account])} selected={false} onSelect={vi.fn()} />);
+    mount(<SidebarGroupRow group={makeGroup([account])} selected={false} onSelect={vi.fn()} />);
   };
 
   it("colors the percentage critical when the 5-hour window is at 9%", () => {
@@ -244,7 +230,7 @@ describe("SidebarGroupRow meters and tone matching", () => {
   });
 
   it("has no tooltip on the row or its meters, only on the drag dots", () => {
-    app = mount(<SidebarGroupRow group={makeGroup([makeAccount({ fiveRemaining: 50 })])} selected={false} onSelect={vi.fn()} />);
+    mount(<SidebarGroupRow group={makeGroup([makeAccount({ fiveRemaining: 50 })])} selected={false} onSelect={vi.fn()} />);
     const tooltips = Array.from(document.querySelectorAll("[data-tooltip]"));
     expect(tooltips.map((el) => el.className)).toEqual(["reorder-grip"]);
     expect(tooltips[0].getAttribute("data-tooltip")).toBe("Drag to reorder");
@@ -252,14 +238,14 @@ describe("SidebarGroupRow meters and tone matching", () => {
   });
 
   it("shows no meters for an empty group", () => {
-    app = mount(<SidebarGroupRow group={makeGroup([])} selected={false} onSelect={vi.fn()} />);
+    mount(<SidebarGroupRow group={makeGroup([])} selected={false} onSelect={vi.fn()} />);
     expect(document.querySelector(".sidebar-meter")).toBeNull();
     expect(document.querySelector(".sidebar-group-empty")?.textContent).toBe("No accounts yet");
   });
 
   it("calls onSelect when clicked", () => {
     const onSelect = vi.fn();
-    app = mount(<SidebarGroupRow group={makeGroup([makeAccount({ fiveRemaining: 50 })])} selected={false} onSelect={onSelect} />);
+    mount(<SidebarGroupRow group={makeGroup([makeAccount({ fiveRemaining: 50 })])} selected={false} onSelect={onSelect} />);
 
     const button = document.querySelector<HTMLButtonElement>(".provider-summary-row");
     expect(button).not.toBeNull();
@@ -269,17 +255,11 @@ describe("SidebarGroupRow meters and tone matching", () => {
 });
 
 describe("SidebarGroupRow usage display mode", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    setUsageDisplayMode("left");
-  });
+  afterEach(() => { setUsageDisplayMode("left"); });
 
   it("shows the percentage used, and fills the bars to match, in used mode", () => {
     setUsageDisplayMode("used");
-    app = mount(
+    mount(
       <SidebarGroupRow
         group={makeGroup([makeAccount({ fiveRemaining: 80, weeklyRemaining: 9 })])}
         selected={false}
@@ -296,7 +276,7 @@ describe("SidebarGroupRow usage display mode", () => {
 
   it("switches back to the percentage left", () => {
     setUsageDisplayMode("used");
-    app = mount(
+    mount(
       <SidebarGroupRow
         group={makeGroup([makeAccount({ fiveRemaining: 80, weeklyRemaining: 9 })])}
         selected={false}
@@ -309,13 +289,6 @@ describe("SidebarGroupRow usage display mode", () => {
 });
 
 describe("SidebarGroupRow Grok Bot limit", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   function grokAccount(id: string, weeklyRemaining: number, botRemaining: number | null): Account {
     const account = makeAccount({ id, provider: "grok", weeklyRemaining });
     if (botRemaining !== null) {
@@ -343,30 +316,23 @@ describe("SidebarGroupRow Grok Bot limit", () => {
     );
 
   it("shows the Grok Bot limit before the Grok limit on a Grok-only row", () => {
-    app = row([grokAccount("g1", 16, 62)]);
+    row([grokAccount("g1", 16, 62)]);
     expect(meters().map((meter) => [meter.label, meter.text])).toEqual([["7D Bot", "62%"], ["7D Grok", "16%"]]);
     expect(document.querySelector(".provider-summary-row")?.getAttribute("aria-label")).toContain("7D Bot 62%, 7D Grok 16%");
   });
 
   it("shows a dash for the Grok Bot limit when no account reports one", () => {
-    app = row([grokAccount("g1", 16, null)]);
+    row([grokAccount("g1", 16, null)]);
     expect(meters().map((meter) => meter.text)).toEqual(["—", "16%"]);
   });
 
   it("leaves rows that mix providers on 5-hour and 7-day", () => {
-    app = row([grokAccount("g1", 16, 62), makeAccount({ id: "a1", fiveRemaining: 80, weeklyRemaining: 50 })], "anthropic");
+    row([grokAccount("g1", 16, 62), makeAccount({ id: "a1", fiveRemaining: 80, weeklyRemaining: 50 })], "anthropic");
     expect(meters().map((meter) => [meter.label, meter.text])).toEqual([["5h", "80%"], ["7d", "33%"]]);
   });
 });
 
 describe("SidebarGroupRow monthly limit (e.g. ChatGPT Free)", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   function monthlyAccount(id: string, remainingPercent: number): Account {
     return {
       id,
@@ -408,7 +374,7 @@ describe("SidebarGroupRow monthly limit (e.g. ChatGPT Free)", () => {
     );
 
   it("labels the second meter 30d and includes 30d in aria-label for an account with a 30-day limit", () => {
-    app = row([monthlyAccount("gpt1", 98)]);
+    row([monthlyAccount("gpt1", 98)]);
     expect(meters().map((meter) => [meter.label, meter.text])).toEqual([["5h", "—"], ["30d", "98%"]]);
     expect(document.querySelector(".provider-summary-row")?.getAttribute("aria-label")).toContain("5h —, 30d 98%");
   });
@@ -417,11 +383,7 @@ describe("SidebarGroupRow monthly limit (e.g. ChatGPT Free)", () => {
 describe("SidebarGroupRow averages and account problems", () => {
   let app: Mounted | null = null;
 
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    setUsageDisplayMode("left");
-  });
+  afterEach(() => { setUsageDisplayMode("left"); });
 
   const render = (accounts: Account[]) => {
     app = mount(<SidebarGroupRow group={makeGroup(accounts)} selected={false} onSelect={vi.fn()} />);
@@ -509,15 +471,8 @@ describe("SidebarGroupRow averages and account problems", () => {
 });
 
 describe("SidebarGroupRow custom group", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   it("carries no Group pill, since it already sits under the Groups heading", () => {
-    app = mount(
+    const app = mount(
       <SidebarGroupRow group={makeBucketGroup([makeAccount({ id: "a1", fiveRemaining: 50 })])} selected={false} onSelect={vi.fn()} />,
     );
     expect(app.container.querySelector(".provider-summary-row.is-bucket-row")).not.toBeNull();
@@ -540,7 +495,7 @@ describe("SidebarGroupRow custom group", () => {
     const onMove = vi.fn();
     const bucketGroup: SidebarGroup = { ...makeBucketGroup([makeAccount({ id: "a1", fiveRemaining: 50 })]), bucket };
 
-    app = mount(
+    const app = mount(
       <SidebarGroupRow
         group={bucketGroup}
         selected={false}
@@ -581,7 +536,7 @@ describe("SidebarGroupRow custom group", () => {
 
   it("never renders an edit pen button on provider rows or All Accounts", () => {
     const onEditBucket = vi.fn();
-    app = mount(
+    const app = mount(
       <SidebarGroupRow
         group={makeGroup([makeAccount({ id: "a1", fiveRemaining: 50 })])}
         selected={false}

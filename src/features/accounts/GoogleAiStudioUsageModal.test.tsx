@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, CloudProjectOption, LoginStatus } from "../../types";
 
 const api = vi.hoisted(() => ({
@@ -30,7 +30,7 @@ vi.mock("../../shared/lib/login-status", () => ({
 const openSafeUrl = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../../shared/lib/safeUrl", () => ({ openSafeUrl }));
 
-import { click, mount, settle, type Mounted } from "../../test-utils/react";
+import { click, mount, settle } from "../../test-utils/react";
 import { GoogleAiStudioUsageModal } from "./GoogleAiStudioUsageModal";
 
 const ACCOUNT = { id: "acc-1", label: "Key", provider: "google_ai_studio" } as unknown as Account;
@@ -41,10 +41,8 @@ const PROJECTS: CloudProjectOption[] = [
 
 const onClose = vi.fn();
 const onConnected = vi.fn();
-let mounted: Mounted | null = null;
-
 function render(account: Account | null = ACCOUNT) {
-  mounted = mount(<GoogleAiStudioUsageModal account={account} onClose={onClose} onConnected={onConnected} />);
+  mount(<GoogleAiStudioUsageModal account={account} onClose={onClose} onConnected={onConnected} />);
 }
 
 const button = (text: string) =>
@@ -75,11 +73,6 @@ beforeEach(() => {
   openSafeUrl.mockClear();
   onClose.mockClear();
   onConnected.mockClear();
-});
-
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
 });
 
 describe("GoogleAiStudioUsageModal", () => {

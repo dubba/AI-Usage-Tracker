@@ -1,5 +1,6 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { onTestFinished } from "vitest";
 
 // Tells React that state updates in tests are wrapped in act(), which silences its warning.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -10,19 +11,24 @@ export type Mounted = {
   unmount: () => void;
 };
 
-/** Renders into the happy-dom document and returns helpers; call `unmount` when done. */
+/** Renders into the happy-dom document. It is unmounted when the test ends, or before with `unmount`. */
 export function mount(element: ReactElement): Mounted {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root: Root = createRoot(container);
   act(() => root.render(element));
+  let mounted = true;
+  const unmount = () => {
+    if (!mounted) return;
+    mounted = false;
+    act(() => root.unmount());
+    container.remove();
+  };
+  onTestFinished(unmount);
   return {
     container,
     rerender: (next) => act(() => root.render(next)),
-    unmount: () => {
-      act(() => root.unmount());
-      container.remove();
-    },
+    unmount,
   };
 }
 

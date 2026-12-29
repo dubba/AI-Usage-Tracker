@@ -24,7 +24,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-import { click, mount, settle, type Mounted } from "../../test-utils/react";
+import { click, mount, settle } from "../../test-utils/react";
 import { UsageAlertToasts } from "./UsageAlertToasts";
 import { ALERT_AUTO_DISMISS_MS, useUsageAlerts } from "./useUsageAlerts";
 import type { UsageAlertToast } from "./usage-alerts";
@@ -78,23 +78,17 @@ function emitAlert(payload: unknown) {
   });
 }
 
-let mounted: Mounted | null = null;
-
 beforeEach(() => {
   eventState.listeners.clear();
   eventState.listen.mockClear();
   eventState.unlisten.mockClear();
 });
 
-afterEach(() => {
-  vi.useRealTimers();
-  mounted?.unmount();
-  mounted = null;
-});
+afterEach(() => { vi.useRealTimers(); });
 
 describe("useUsageAlerts", () => {
   it("subscribes on desktop, renders incoming alerts, and dismisses them", async () => {
-    mounted = mount(<AlertHost enabled />);
+    const mounted = mount(<AlertHost enabled />);
     await settle();
 
     expect(eventState.listen).toHaveBeenCalledWith("usage-alert");
@@ -110,7 +104,7 @@ describe("useUsageAlerts", () => {
   });
 
   it("does not subscribe or render when disabled (mobile)", async () => {
-    mounted = mount(<AlertHost enabled={false} />);
+    const mounted = mount(<AlertHost enabled={false} />);
     await settle();
 
     expect(eventState.listen).not.toHaveBeenCalled();
@@ -119,7 +113,7 @@ describe("useUsageAlerts", () => {
 
   it("pauses auto-dismiss while hovered or touched and resumes afterward", async () => {
     vi.useFakeTimers();
-    mounted = mount(<AlertHost enabled />);
+    const mounted = mount(<AlertHost enabled />);
     await settle();
 
     emitAlert(SAMPLE_ALERT);
@@ -168,7 +162,7 @@ describe("useUsageAlerts", () => {
 
   it("does not stay paused after the hovered alert is closed", async () => {
     vi.useFakeTimers();
-    mounted = mount(<AlertHost enabled />);
+    const mounted = mount(<AlertHost enabled />);
     await settle();
 
     emitAlert(SAMPLE_ALERT);
@@ -189,7 +183,7 @@ describe("useUsageAlerts", () => {
   it("collapses multiple alerts into one '2 alerts' banner and stays open until dismissed", async () => {
     vi.useFakeTimers();
     const onSelectAlert = vi.fn();
-    mounted = mount(<AlertHost enabled onSelectAlert={onSelectAlert} />);
+    const mounted = mount(<AlertHost enabled onSelectAlert={onSelectAlert} />);
     await settle();
 
     emitAlert(SAMPLE_ALERT);

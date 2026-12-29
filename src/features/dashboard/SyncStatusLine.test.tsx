@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it, vi } from "vitest";
+import { click, mount } from "../../test-utils/react";
 import { SyncStatusLine } from "./SyncStatusLine";
 import { REFRESH_ALL_KEY } from "../../shared/lib/busy";
 import type { Account, UsageSnapshot } from "../../types";
@@ -21,15 +21,8 @@ const fakeAccount = {
 } as Account;
 
 describe("SyncStatusLine", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   it("renders status label", () => {
-    app = mount(
+    mount(
       <SyncStatusLine
         accounts={[fakeAccount]}
         refreshMinutes={15}
@@ -41,7 +34,7 @@ describe("SyncStatusLine", () => {
   });
 
   it("puts the title and the elapsed time in their own elements, so the time sits on its own line", () => {
-    app = mount(
+    mount(
       <SyncStatusLine
         accounts={[fakeAccount]}
         refreshMinutes={15}
@@ -55,7 +48,7 @@ describe("SyncStatusLine", () => {
   });
 
   it("shows syncing state when a refresh is in progress", () => {
-    app = mount(
+    mount(
       <SyncStatusLine
         accounts={[fakeAccount]}
         refreshMinutes={15}
@@ -68,7 +61,7 @@ describe("SyncStatusLine", () => {
 
   it("has the refresh button, and no Settings button (Settings is a page link in the sidebar and the bottom bar)", () => {
     const onRefreshAll = vi.fn();
-    app = mount(
+    mount(
       <SyncStatusLine
         accounts={[fakeAccount]}
         refreshMinutes={15}
@@ -86,7 +79,7 @@ describe("SyncStatusLine", () => {
   });
 
   it("disables the refresh button while a refresh is in progress", () => {
-    app = mount(
+    mount(
       <SyncStatusLine
         accounts={[fakeAccount]}
         refreshMinutes={15}

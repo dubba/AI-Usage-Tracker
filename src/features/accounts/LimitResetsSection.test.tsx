@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatMonthDay } from "../../shared/lib/format";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import type { LimitReset, UsageWindow } from "../../types";
@@ -38,11 +38,6 @@ const confirmButton = () =>
 
 describe("LimitResetsSection", () => {
   let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
 
   function render(onUse = vi.fn(), busy = false, list = grants) {
     app = mount(

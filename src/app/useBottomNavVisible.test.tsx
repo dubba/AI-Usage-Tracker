@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../test-utils/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mount } from "../test-utils/react";
 import { useBottomNavVisible } from "./useBottomNavVisible";
 
 const keyboard = vi.hoisted(() => ({
@@ -27,21 +27,15 @@ function Probe({ overlay }: { overlay: boolean }) {
   return null;
 }
 
-let mounted: Mounted | null = null;
 beforeEach(() => {
   keyboard.listeners.length = 0;
   keyboard.dispose.mockClear();
 });
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 const setKeyboard = (open: boolean) => act(() => keyboard.listeners.forEach((listener) => listener(open)));
 
 describe("useBottomNavVisible", () => {
   it("is shown only while the sidebar is an overlay", () => {
-    mounted = mount(<Probe overlay={false} />);
+    const mounted = mount(<Probe overlay={false} />);
     expect(visible).toBe(false);
     // On a wide window nothing watches the keyboard either.
     expect(keyboard.listeners).toHaveLength(0);
@@ -53,7 +47,7 @@ describe("useBottomNavVisible", () => {
   });
 
   it("hides while the on-screen keyboard is open and comes back when it closes", () => {
-    mounted = mount(<Probe overlay />);
+    mount(<Probe overlay />);
     expect(visible).toBe(true);
     setKeyboard(true);
     expect(visible).toBe(false);
@@ -62,13 +56,13 @@ describe("useBottomNavVisible", () => {
   });
 
   it("stops watching the keyboard when the overlay layout ends", () => {
-    mounted = mount(<Probe overlay />);
+    const mounted = mount(<Probe overlay />);
     mounted.rerender(<Probe overlay={false} />);
     expect(keyboard.dispose).toHaveBeenCalled();
   });
 
   it("does not stay hidden for a keyboard that was open when the layout changed", () => {
-    mounted = mount(<Probe overlay />);
+    const mounted = mount(<Probe overlay />);
     setKeyboard(true);
     mounted.rerender(<Probe overlay={false} />);
     mounted.rerender(<Probe overlay />);

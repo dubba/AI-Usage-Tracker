@@ -13,40 +13,27 @@ import { rect } from "../../test-utils/dom";
 
 const account = makeAccount({ id: "acct-1", label: "Claude", provider: "anthropic", email: "ada@example.com" });
 
-function renderCard(signInUnprotected: boolean): Mounted {
+/** A card whose buttons do nothing: pass only what a test is about. */
+function renderCard(props: Partial<Parameters<typeof AccountDashboardCard>[0]> = {}): Mounted {
+  const nothing = () => undefined;
   return mount(
     <AccountDashboardCard
-      pageId="all"
-      account={account}
-      busy={new Set()}
-      onRefresh={() => undefined}
-      onReconnect={() => undefined}
-      onConnectGoogleUsage={() => undefined}
-      onRename={async () => undefined}
-      onRemove={() => undefined}
-      onNotifications={() => undefined}
-      signInUnprotected={signInUnprotected}
+      pageId="all" account={account} busy={new Set()} onRefresh={nothing} onReconnect={nothing} onConnectGoogleUsage={nothing}
+      onRename={async () => undefined} onRemove={nothing} onNotifications={nothing} {...props}
     />,
   );
 }
 
 describe("AccountDashboardCard credential protection", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   it("says so on the account when that sign-in could not be locked", () => {
-    app = renderCard(true);
+    renderCard({ signInUnprotected: true });
     expect(document.body.textContent).toContain("Claude");
     expect(document.body.textContent).toContain(CREDENTIAL_PROTECTION_ACCOUNT_NOTE);
     expect(document.querySelector(".account-card-protection-note")).not.toBeNull();
   });
 
   it("stays quiet when the sign-in is locked", () => {
-    app = renderCard(false);
+    renderCard({ signInUnprotected: false });
     expect(document.body.textContent).toContain("Claude");
     expect(document.body.textContent).not.toContain("isn't encrypted yet");
     expect(document.querySelector(".account-card-protection-note")).toBeNull();
@@ -54,31 +41,13 @@ describe("AccountDashboardCard credential protection", () => {
 });
 
 describe("AccountDashboardCard actions dropdown placement", () => {
-  let app: Mounted | null = null;
-
   // The chevron menu is the phone layout's.
   beforeEach(() => setNarrowWindow(true));
 
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    vi.restoreAllMocks();
-  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("opens downward when there is ample space below the toggle button", () => {
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={account}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard();
 
     const toggle = app.container.querySelector<HTMLButtonElement>(".mobile-dropdown-toggle")!;
     toggle.getBoundingClientRect = () => rect(300, 100, 32, 32);
@@ -91,19 +60,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
   });
 
   it("opens upward when the card is near the bottom of the viewport", () => {
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={account}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard();
 
     const toggle = app.container.querySelector<HTMLButtonElement>(".mobile-dropdown-toggle")!;
     // Set viewport height to 800 and toggle near bottom at y=730
@@ -221,19 +178,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
   });
 
   it("restores focus to toggle button when mobile menu closes on Escape", async () => {
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={account}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard();
     const toggle = app.container.querySelector<HTMLButtonElement>(".mobile-dropdown-toggle")!;
     toggle.focus();
     click(toggle);
@@ -250,19 +195,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
   });
 
   it("allows collapsing and renaming from the mobile dropdown menu", async () => {
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={{ ...account, id: "mobile-collapse-test" }}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard({ account: { ...account, id: "mobile-collapse-test" } });
     const toggle = app.container.querySelector<HTMLButtonElement>(".mobile-dropdown-toggle")!;
     click(toggle);
 
@@ -276,10 +209,9 @@ describe("AccountDashboardCard actions dropdown placement", () => {
   });
 
   it("compacts just that card with its metric bars when the provider icon is tapped on mobile", () => {
-    app = mount(
-      <AccountDashboardCard
-        pageId="mobile-collapse"
-        account={{
+    const app = renderCard({
+      pageId: "mobile-collapse",
+      account: {
           ...account,
           health: "live",
           id: "mobile-collapse-pill-test",
@@ -288,18 +220,10 @@ describe("AccountDashboardCard actions dropdown placement", () => {
               usageWindow("5h", "5-Hour", "five_hour", 70, new Date(Date.now() + 3600000).toISOString()),
               usageWindow("7d", "Weekly", "weekly", 40, new Date(Date.now() + 86400000).toISOString()),
             ], fetchedAt: new Date().toISOString() }),
-        }}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
-    const card = () => app!.container.querySelector(".provider-account-card")!;
-    const icon = () => app!.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
+        },
+    });
+    const card = () => app.container.querySelector(".provider-account-card")!;
+    const icon = () => app.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
 
     expect(card().classList.contains("is-compact")).toBe(false);
     expect(icon().getAttribute("aria-label")).toBe("Collapse Claude");
@@ -322,22 +246,9 @@ describe("AccountDashboardCard actions dropdown placement", () => {
   });
 
   it("while Compact view is on on mobile, tapping the provider icon expands just that card", () => {
-    app = mount(
-      <AccountDashboardCard
-        pageId="mobile-compact-open"
-        account={{ ...account, id: "mobile-compact-open-test", plan: "pro" }}
-        compact
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
-    const card = () => app!.container.querySelector(".provider-account-card")!;
-    const icon = () => app!.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
+    const app = renderCard({ pageId: "mobile-compact-open", account: { ...account, id: "mobile-compact-open-test", plan: "pro" }, compact: true });
+    const card = () => app.container.querySelector(".provider-account-card")!;
+    const icon = () => app.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
 
     expect(card().classList.contains("is-compact")).toBe(true);
     expect(icon().getAttribute("aria-label")).toBe("Expand Claude");
@@ -358,37 +269,23 @@ function renderDesktopCard(overrides: Partial<Parameters<typeof AccountDashboard
     onNotifications: vi.fn(),
     onMove: vi.fn(),
   };
-  const app = mount(
-    <AccountDashboardCard
-      pageId="all"
-      account={{ ...account, plan: "pro", planDisplay: "Pro/$20", health: "live", lastUsage: makeUsage({ plan: "pro", fetchedAt: new Date().toISOString() }) }}
-      busy={new Set()}
-      onReconnect={() => undefined}
-      onConnectGoogleUsage={() => undefined}
-      onRename={async () => undefined}
-      canMoveUp
-      canMoveDown
-      {...handlers}
-      {...overrides}
-    />,
-  );
+  const app = renderCard({
+    account: { ...account, plan: "pro", planDisplay: "Pro/$20", health: "live", lastUsage: makeUsage({ plan: "pro", fetchedAt: new Date().toISOString() }) },
+    canMoveUp: true,
+    canMoveDown: true,
+    ...handlers,
+    ...overrides,
+  });
   return { app, handlers };
 }
 
 describe("AccountDashboardCard on a wide window", () => {
-  let app: Mounted | null = null;
-
   beforeEach(() => setNarrowWindow(false));
 
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    vi.restoreAllMocks();
-  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("shows the plan chip, then Refresh with the updated time, Alerts and a more-actions menu", () => {
-    const rendered = renderDesktopCard();
-    app = rendered.app;
+    const { app } = renderDesktopCard();
     const actions = app.container.querySelector(".account-card-desktop-actions")!;
     // A live account needs no status chip, and the time is on Refresh, not a separate item.
     expect(actions.querySelector(".account-status-chip")).toBeNull();
@@ -407,8 +304,7 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("starts renaming from a click on the name or the pencil, once", () => {
-    const rendered = renderDesktopCard({ account: { ...account, id: "desktop-name-click" } });
-    app = rendered.app;
+    const { app } = renderDesktopCard({ account: { ...account, id: "desktop-name-click" } });
     const hit = app.container.querySelector(".account-card-name-hit")!;
     expect([...hit.children].map((child) => child.tagName)).toEqual(["H2", "BUTTON"]);
     click(hit.querySelector("h2")!);
@@ -420,18 +316,16 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("runs Refresh and Alerts from their buttons", () => {
-    const rendered = renderDesktopCard();
-    app = rendered.app;
+    const { app, handlers } = renderDesktopCard();
     click(app.container.querySelector<HTMLButtonElement>('[aria-label="Refresh Claude"]')!);
     click(app.container.querySelector<HTMLButtonElement>('[aria-label="Configure usage notifications for Claude"]')!);
-    expect(rendered.handlers.onRefresh).toHaveBeenCalledTimes(1);
-    expect(rendered.handlers.onNotifications).toHaveBeenCalledTimes(1);
+    expect(handlers.onRefresh).toHaveBeenCalledTimes(1);
+    expect(handlers.onNotifications).toHaveBeenCalledTimes(1);
   });
 
   it("collapses the card to the compact row and starts renaming from the menu", async () => {
-    const rendered = renderDesktopCard({ account: { ...account, id: "desktop-menu-collapse", plan: "pro" } });
-    app = rendered.app;
-    const toggle = () => app!.container.querySelector<HTMLButtonElement>('[aria-label="More actions for Claude"]')!;
+    const { app } = renderDesktopCard({ account: { ...account, id: "desktop-menu-collapse", plan: "pro" } });
+    const toggle = () => app.container.querySelector<HTMLButtonElement>('[aria-label="More actions for Claude"]')!;
     const item = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".account-card-menu-list .mobile-dropdown-item")].find((b) => b.textContent?.includes(text))!;
 
     click(toggle());
@@ -447,22 +341,20 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("moves and removes from the menu", () => {
-    const rendered = renderDesktopCard();
-    app = rendered.app;
-    const toggle = () => app!.container.querySelector<HTMLButtonElement>('[aria-label="More actions for Claude"]')!;
+    const { app, handlers } = renderDesktopCard();
+    const toggle = () => app.container.querySelector<HTMLButtonElement>('[aria-label="More actions for Claude"]')!;
     const item = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".account-card-menu-list .mobile-dropdown-item")].find((b) => b.textContent?.includes(text))!;
 
     click(toggle());
     click(item("Move down"));
-    expect(rendered.handlers.onMove).toHaveBeenCalledWith(1);
+    expect(handlers.onMove).toHaveBeenCalledWith(1);
     click(toggle());
     click(item("Remove account"));
-    expect(rendered.handlers.onRemove).toHaveBeenCalledTimes(1);
+    expect(handlers.onRemove).toHaveBeenCalledTimes(1);
   });
 
   it("names a status that is not live in the chip", () => {
-    const rendered = renderDesktopCard({ account: { ...account, authRequired: true, health: "signed_out" } });
-    app = rendered.app;
+    const { app } = renderDesktopCard({ account: { ...account, authRequired: true, health: "signed_out" } });
     const chip = app.container.querySelector(".account-status-chip")!;
     expect(chip.textContent).toBe("Signed out");
     expect(chip.classList.contains("danger")).toBe(true);
@@ -471,12 +363,11 @@ describe("AccountDashboardCard on a wide window", () => {
   it("asks a signed-out account for one thing: sign in again", () => {
     const onReconnect = vi.fn();
     const onConnectGoogleUsage = vi.fn();
-    const rendered = renderDesktopCard({
+    const { app } = renderDesktopCard({
       account: { ...account, id: "signed-out-google", provider: "google_ai_studio", authRequired: true, lastError: "Google authorization expired. Sign in again.", health: "signed_out", googleSetup: "unknown" },
       onReconnect,
       onConnectGoogleUsage,
     });
-    app = rendered.app;
     const notices = app.container.querySelectorAll(".account-card-error");
     expect(notices).toHaveLength(1);
     expect(notices[0].textContent).toContain("Google authorization expired. Sign in again.");
@@ -492,14 +383,13 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("offers Sign in again even when the provider sent no message", () => {
-    const rendered = renderDesktopCard({ account: { ...account, id: "signed-out-silent", authRequired: true, health: "signed_out" } });
-    app = rendered.app;
+    const { app } = renderDesktopCard({ account: { ...account, id: "signed-out-silent", authRequired: true, health: "signed_out" } });
     const notice = app.container.querySelector(".account-card-error")!;
     expect(notice.textContent).toBe("This account is signed out.Sign in again");
   });
 
   it("calls out-of-date usage that, and points at Refresh", () => {
-    const rendered = renderDesktopCard({
+    const { app, handlers } = renderDesktopCard({
       account: {
         ...account,
         id: "out-of-date",
@@ -508,14 +398,13 @@ describe("AccountDashboardCard on a wide window", () => {
         health: "out_of_date",
       },
     });
-    app = rendered.app;
     expect(app.container.querySelector(".account-metric-track")?.classList.contains("is-hatched")).toBe(true);
     expect(app.container.querySelector(".account-status-chip")?.textContent).toBe("Out of date");
     expect(app.container.querySelector(".refresh-action")?.classList.contains("is-suggested")).toBe(true);
     const notice = app.container.querySelector(".account-card-error")!;
     expect(notice.textContent).toContain("OpenAI rate-limited the usage request.");
     click(notice.querySelector<HTMLButtonElement>('[aria-label="Retry refreshing Claude"]')!);
-    expect(rendered.handlers.onRefresh).toHaveBeenCalledTimes(1);
+    expect(handlers.onRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("stripes a percent that is out of date and leaves a live percent solid", () => {
@@ -533,7 +422,7 @@ describe("AccountDashboardCard on a wide window", () => {
     const stale = renderDesktopCard({
       account: { ...account, id: "stale-bar", plan: "pro", lastUsage: { ...usage, freshness: "stale" }, health: "out_of_date" },
     });
-    app = stale.app;
+    let app = stale.app;
     expect(app.container.querySelector(".account-usage-metric")?.classList.contains("is-stale")).toBe(true);
     expect(app.container.querySelector(".account-metric-track")?.classList.contains("is-hatched")).toBe(false);
 
@@ -547,8 +436,7 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("does not point at Refresh for a live account", () => {
-    const rendered = renderDesktopCard({ account: { ...account, id: "live-expanded" } });
-    app = rendered.app;
+    const { app } = renderDesktopCard({ account: { ...account, id: "live-expanded" } });
     expect(app.container.querySelector(".refresh-action")?.classList.contains("is-suggested")).toBe(false);
     expect(app.container.querySelector(".account-card-error")).toBeNull();
   });
@@ -558,10 +446,9 @@ describe("AccountDashboardCard on a wide window", () => {
         usageWindow("5h", "5-Hour", "five_hour", 70, new Date(Date.now() + 3600000).toISOString()),
         usageWindow("7d", "Weekly", "weekly", 40, new Date(Date.now() + 86400000).toISOString()),
       ], fetchedAt: new Date().toISOString() });
-    const rendered = renderDesktopCard({ pageId: "desktop-collapse", account: { ...account, id: "desktop-collapse-test", plan: "pro", lastUsage: usage, health: "live" } });
-    app = rendered.app;
-    const card = () => app!.container.querySelector(".provider-account-card")!;
-    const icon = () => app!.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
+    const { app } = renderDesktopCard({ pageId: "desktop-collapse", account: { ...account, id: "desktop-collapse-test", plan: "pro", lastUsage: usage, health: "live" } });
+    const card = () => app.container.querySelector(".provider-account-card")!;
+    const icon = () => app.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
     expect(card().classList.contains("is-compact")).toBe(false);
     expect(icon().getAttribute("aria-label")).toBe("Collapse Claude");
 
@@ -582,10 +469,9 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("while Compact view is on, opens just that card to the full layout", () => {
-    const rendered = renderDesktopCard({ pageId: "desktop-compact-open", compact: true, account: { ...account, id: "desktop-compact-open-test", plan: "pro" } });
-    app = rendered.app;
-    const card = () => app!.container.querySelector(".provider-account-card")!;
-    const icon = () => app!.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
+    const { app } = renderDesktopCard({ pageId: "desktop-compact-open", compact: true, account: { ...account, id: "desktop-compact-open-test", plan: "pro" } });
+    const card = () => app.container.querySelector(".provider-account-card")!;
+    const icon = () => app.container.querySelector<HTMLButtonElement>(".account-card-provider-icon")!;
     expect(card().classList.contains("is-compact")).toBe(true);
     expect(icon().getAttribute("aria-label")).toBe("Expand Claude");
 
@@ -597,7 +483,7 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("shows a dash, not the old percentage, for a limit that has reset in the compact card", () => {
-    const rendered = renderDesktopCard({
+    const { app } = renderDesktopCard({
       compact: true,
       pageId: "desktop-compact-expired",
       account: {
@@ -611,7 +497,6 @@ describe("AccountDashboardCard on a wide window", () => {
           ], fetchedAt: new Date(Date.now() - 2 * 86_400_000).toISOString() }),
       },
     });
-    app = rendered.app;
     const [expired, live] = [...app.container.querySelectorAll(".compact-metric-item")];
     expect(expired.querySelector(".compact-metric-value")?.textContent).toBe("—");
     expect(expired.querySelector(".compact-metric-value")?.classList.contains("tone-neutral")).toBe(true);
@@ -638,34 +523,19 @@ describe("AccountDashboardCard menu on a wide window", () => {
 });
 
 describe("AccountDashboardCard error display on mobile vs desktop", () => {
-  let app: Mounted | null = null;
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   it("keeps the timestamp and shows the error bar with Retry on the right on a phone", () => {
     setNarrowWindow(true);
     const onRefresh = vi.fn();
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={{
+    const app = renderCard({
+      account: {
           ...account,
           health: "out_of_date",
           id: "mobile-error-test",
           lastError: "Rate limit exceeded. Try again later.",
           lastUsage: makeUsage({ plan: "pro", fetchedAt: new Date().toISOString(), freshness: "stale" }),
-        }}
-        busy={new Set()}
-        onRefresh={onRefresh}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+        },
+      onRefresh,
+    });
 
     const updated = app.container.querySelector(".account-card-updated");
     expect(updated?.textContent).toMatch(/^Updated /);
@@ -683,25 +553,16 @@ describe("AccountDashboardCard error display on mobile vs desktop", () => {
   it("shows the signed-out message and Sign in again on the right on a phone", () => {
     setNarrowWindow(true);
     const onReconnect = vi.fn();
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={{
+    const app = renderCard({
+      account: {
           ...account,
           id: "mobile-signed-out-test",
           authRequired: true,
           lastError: "Session expired. Sign in again.",
           health: "signed_out",
-        }}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={onReconnect}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+        },
+      onReconnect,
+    });
 
     const banner = app.container.querySelector(".account-card-error")!;
     expect(banner.querySelector("span")?.textContent).toBe("Session expired. Sign in again.");
@@ -715,10 +576,8 @@ describe("AccountDashboardCard error display on mobile vs desktop", () => {
   it("shows Reconnect Cloud Usage for a Google AI Studio signed-out account on mobile", () => {
     setNarrowWindow(true);
     const onReconnect = vi.fn();
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={{
+    const app = renderCard({
+      account: {
           ...account,
           id: "mobile-google-signed-out-test",
           provider: "google_ai_studio",
@@ -726,16 +585,9 @@ describe("AccountDashboardCard error display on mobile vs desktop", () => {
           lastError: null,
           health: "signed_out",
           googleSetup: "unknown",
-        }}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={onReconnect}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+        },
+      onReconnect,
+    });
 
     const banner = app.container.querySelector(".account-card-error")!;
     expect(banner.querySelector("span")?.textContent).toBe("This account is signed out.");
@@ -748,25 +600,16 @@ describe("AccountDashboardCard error display on mobile vs desktop", () => {
   it("keeps timestamp and renders error banner below header on desktop", () => {
     setNarrowWindow(false);
     const onRefresh = vi.fn();
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={{
+    const app = renderCard({
+      account: {
           ...account,
           health: "out_of_date",
           id: "desktop-error-test",
           lastError: "Server temporarily unavailable.",
           lastUsage: makeUsage({ plan: "pro", fetchedAt: new Date().toISOString(), freshness: "stale" }),
-        }}
-        busy={new Set()}
-        onRefresh={onRefresh}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+        },
+      onRefresh,
+    });
 
     // Desktop header keeps the timestamp, on the Refresh button
     const updated = app.container.querySelector(".account-card-refresh-time-label");
@@ -797,28 +640,15 @@ function usageWithResets(limitResets: UsageSnapshot["limitResets"]): UsageSnapsh
 describe("AccountDashboardCard limit resets", () => {
   let app: Mounted | null = null;
 
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    setCardCollapsedOnPage("resets", "acct-resets", false);
-  });
+  afterEach(() => { setCardCollapsedOnPage("resets", "acct-resets", false); });
 
   function renderResets(lastUsage: UsageSnapshot | null, collapsed = false) {
     if (collapsed) setCardCollapsedOnPage("resets", "acct-resets", true);
-    app = mount(
-      <AccountDashboardCard
-        pageId="resets"
-        account={{ ...account, id: "acct-resets", lastUsage, health: lastUsage ? "live" : "inactive" }}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-        onUseLimitReset={() => undefined}
-      />,
-    );
+    app = renderCard({
+      pageId: "resets",
+      account: { ...account, id: "acct-resets", lastUsage, health: lastUsage ? "live" : "inactive" },
+      onUseLimitReset: () => undefined,
+    });
   }
 
   it("hides the section when the account has no limit resets", () => {
@@ -846,18 +676,12 @@ describe("AccountDashboardCard limit resets", () => {
 });
 
 describe("AccountDashboardCard Claude limits", () => {
-  let app: Mounted | null = null;
-
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-11T07:59:59Z"));
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-    app?.unmount();
-    app = null;
-  });
+  afterEach(() => { vi.useRealTimers(); });
 
   it("renders all 3 limits for a Claude account with Fable", () => {
     const claudeUsage: UsageSnapshot = makeUsage({ plan: "claude_pro", email: "claude@example.com", windows: [
@@ -866,19 +690,7 @@ describe("AccountDashboardCard Claude limits", () => {
         usageWindow("seven_day_fable", "Fable · Weekly", "weekly", 100, "2026-11-15T07:59:59Z"),
       ], fetchedAt: "2026-11-11T06:00:00Z", source: "anthropic_oauth_usage" });
 
-    app = mount(
-      <AccountDashboardCard
-        pageId="all"
-        account={{ ...account, id: "acct-claude-3", lastUsage: claudeUsage, health: "live" }}
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard({ account: { ...account, id: "acct-claude-3", lastUsage: claudeUsage, health: "live" } });
 
     const metrics = app.container.querySelectorAll(".account-usage-metric");
     expect(metrics).toHaveLength(3);
@@ -894,8 +706,6 @@ describe("AccountDashboardCard Claude limits", () => {
 });
 
 describe("AccountDashboardCard compact mode (L7)", () => {
-  let app: Mounted | null = null;
-
   beforeEach(() => {
     setNarrowWindow(false);
     vi.useFakeTimers();
@@ -904,27 +714,12 @@ describe("AccountDashboardCard compact mode (L7)", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    app?.unmount();
-    app = null;
     setCardCollapsedOnPage("compact-page", "acct-compact", false);
   });
 
   it("keeps Refresh, Alerts and the menu in the compact row", () => {
     const onNotifications = vi.fn();
-    app = mount(
-      <AccountDashboardCard
-        pageId="compact-page"
-        account={{ ...account, id: "acct-compact" }}
-        compact
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={onNotifications}
-      />,
-    );
+    const app = renderCard({ pageId: "compact-page", account: { ...account, id: "acct-compact" }, compact: true, onNotifications });
     const actions = app.container.querySelector(".compact-card-actions")!;
     const labels = [...actions.querySelectorAll<HTMLButtonElement>(":scope > button, .account-card-menu > button")].map((b) =>
       b.getAttribute("aria-label"),
@@ -949,20 +744,7 @@ describe("AccountDashboardCard compact mode (L7)", () => {
     };
 
     const onRefresh = vi.fn();
-    app = mount(
-      <AccountDashboardCard
-        pageId="compact-page"
-        account={compactAccount}
-        compact
-        busy={new Set()}
-        onRefresh={onRefresh}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard({ pageId: "compact-page", account: compactAccount, compact: true, onRefresh });
 
     const card = app.container.querySelector(".provider-account-card")!;
     expect(card.classList.contains("is-compact")).toBe(true);
@@ -986,20 +768,13 @@ describe("AccountDashboardCard compact mode (L7)", () => {
   it("shows compact Sign in / Retry actions and collapses cleanly to lowest percent", () => {
     const onReconnect = vi.fn();
     const onRefresh = vi.fn();
-    app = mount(
-      <AccountDashboardCard
-        pageId="compact-page"
-        account={{ ...account, id: "acct-compact-auth", authRequired: true, health: "signed_out" }}
-        compact
-        busy={new Set()}
-        onRefresh={onRefresh}
-        onReconnect={onReconnect}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard({
+      pageId: "compact-page",
+      account: { ...account, id: "acct-compact-auth", authRequired: true, health: "signed_out" },
+      compact: true,
+      onRefresh,
+      onReconnect,
+    });
 
     const signInBtn = app.container.querySelector<HTMLButtonElement>(".compact-card-action-btn")!;
     expect(signInBtn.textContent).toBe("Sign in");
@@ -1028,20 +803,7 @@ describe("AccountDashboardCard compact mode (L7)", () => {
   });
 
   it("switches to the inline rename input when Rename is chosen from the card menu", () => {
-    app = mount(
-      <AccountDashboardCard
-        pageId="compact-page"
-        account={{ ...account, id: "acct-compact-rename" }}
-        compact
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard({ pageId: "compact-page", account: { ...account, id: "acct-compact-rename" }, compact: true });
 
     expect(app.container.querySelector(".compact-card-row")).not.toBeNull();
     click(app.container.querySelector<HTMLButtonElement>('[aria-label="More actions for Claude"]')!);
@@ -1064,20 +826,11 @@ describe("AccountDashboardCard compact mode (L7)", () => {
     }));
     const manyUsage: UsageSnapshot = makeUsage({ plan: "pro", email: "antigravity@example.com", windows: fiveWindows, fetchedAt: "2026-11-11T07:55:00Z", source: "antigravity" });
 
-    app = mount(
-      <AccountDashboardCard
-        pageId="compact-page"
-        account={{ ...account, id: "acct-compact-2", provider: "antigravity", lastUsage: { ...manyUsage, windows: fiveWindows.slice(0, 2) }, health: "live" }}
-        compact
-        busy={new Set()}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-      />,
-    );
+    const app = renderCard({
+      pageId: "compact-page",
+      account: { ...account, id: "acct-compact-2", provider: "antigravity", lastUsage: { ...manyUsage, windows: fiveWindows.slice(0, 2) }, health: "live" },
+      compact: true,
+    });
     expect(app.container.querySelector(".compact-card-metrics")?.classList.contains("is-two-col")).toBe(false);
 
     app.rerender(

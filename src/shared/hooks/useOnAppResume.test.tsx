@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { RESUME_COALESCE_MS, useOnAppResume } from "./useOnAppResume";
 
 function Probe({ onResume }: { onResume: () => void }) {
@@ -16,10 +16,7 @@ function setVisibility(state: "hidden" | "visible") {
   });
 }
 
-let mounted: Mounted | null = null;
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   setVisibility("visible");
   vi.useRealTimers();
 });
@@ -34,7 +31,7 @@ describe("useOnAppResume", () => {
   it("fires on window focus and when the page becomes visible, not when it hides", () => {
     vi.useFakeTimers();
     const onResume = vi.fn();
-    mounted = mount(<Probe onResume={onResume} />);
+    mount(<Probe onResume={onResume} />);
     focusWindow();
     expect(onResume).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(RESUME_COALESCE_MS);
@@ -47,7 +44,7 @@ describe("useOnAppResume", () => {
   it("counts a focus and a visible page a moment apart as one resume", () => {
     vi.useFakeTimers();
     const onResume = vi.fn();
-    mounted = mount(<Probe onResume={onResume} />);
+    mount(<Probe onResume={onResume} />);
     setVisibility("hidden");
     setVisibility("visible");
     vi.advanceTimersByTime(50);
@@ -62,7 +59,7 @@ describe("useOnAppResume", () => {
     const first = vi.fn();
     const second = vi.fn();
     const add = vi.spyOn(window, "addEventListener");
-    mounted = mount(<Probe onResume={first} />);
+    const mounted = mount(<Probe onResume={first} />);
     const subscribed = add.mock.calls.filter(([name]) => name === "focus").length;
     mounted.rerender(<Probe onResume={second} />);
     expect(add.mock.calls.filter(([name]) => name === "focus").length).toBe(subscribed);
@@ -76,9 +73,7 @@ describe("useOnAppResume", () => {
 
   it("stops listening after unmount", () => {
     const onResume = vi.fn();
-    mounted = mount(<Probe onResume={onResume} />);
-    mounted.unmount();
-    mounted = null;
+    mount(<Probe onResume={onResume} />).unmount();
     window.dispatchEvent(new Event("focus"));
     setVisibility("visible");
     expect(onResume).not.toHaveBeenCalled();

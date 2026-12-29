@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { nextCountdownChange } from "../lib/clock-boundaries";
 import { resetCountdown } from "../lib/format";
 import { beginReordering, endReordering, resetReorderingForTests } from "../lib/reorder-activity";
@@ -40,8 +40,6 @@ function advance(ms: number) {
   });
 }
 
-let mounted: Mounted | null = null;
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(START);
@@ -49,8 +47,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   setVisibility("visible");
   resetReorderingForTests();
   vi.useRealTimers();
@@ -58,7 +54,7 @@ afterEach(() => {
 
 describe("useClock", () => {
   it("updates a countdown exactly when it changes, not every second", () => {
-    mounted = mount(<Countdown />);
+    const mounted = mount(<Countdown />);
     expect(mounted.container.textContent).toBe("2h 8m");
     selects.mockClear();
 
@@ -76,7 +72,7 @@ describe("useClock", () => {
   });
 
   it("stops while the window is hidden and catches up when it returns", () => {
-    mounted = mount(<Countdown />);
+    const mounted = mount(<Countdown />);
     setVisibility("hidden");
     expect(vi.getTimerCount()).toBe(0);
     selects.mockClear();
@@ -91,7 +87,7 @@ describe("useClock", () => {
   });
 
   it("holds still during a drag and moves on once it ends", () => {
-    mounted = mount(<Countdown />);
+    const mounted = mount(<Countdown />);
     act(() => beginReordering());
     advance(21_000);
     expect(mounted.container.textContent).toBe("2h 8m");
@@ -102,7 +98,7 @@ describe("useClock", () => {
 
   it("follows new inputs at once, even after a long sleep", () => {
     const other = new Date(START + 7 * 24 * 60 * MINUTE + 30 * MINUTE).toISOString();
-    mounted = mount(<Countdown resetsAt={other} />);
+    const mounted = mount(<Countdown resetsAt={other} />);
     expect(mounted.container.textContent).toBe("7d");
     advance(25_000);
     mounted.rerender(<Countdown resetsAt={RESET_ISO} />);
@@ -116,7 +112,7 @@ describe("useClock", () => {
         <Countdown />
       </ClockPausedContext.Provider>
     );
-    mounted = mount(page(true));
+    const mounted = mount(page(true));
     selects.mockClear();
     advance(10 * MINUTE);
     expect(mounted.container.textContent).toBe("2h 8m");
@@ -129,9 +125,7 @@ describe("useClock", () => {
   });
 
   it("leaves no timer behind once nothing reads it", () => {
-    mounted = mount(<Countdown />);
-    mounted.unmount();
-    mounted = null;
+    mount(<Countdown />).unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
 });

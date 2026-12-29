@@ -8,8 +8,6 @@ import type { Section } from "./useSidebarNavigation";
 
 let mounted: Mounted | null = null;
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   setBottomNavLabels("on");
   vi.restoreAllMocks();
 });

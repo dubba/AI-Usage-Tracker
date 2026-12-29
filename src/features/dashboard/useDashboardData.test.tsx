@@ -18,7 +18,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-import { mount, settle, type Mounted } from "../../test-utils/react";
+import { mount, settle } from "../../test-utils/react";
 import { SNAPSHOT_CHANGED_EVENT, UI_EVENTS } from "../../shared/lib/events";
 import { beginReordering, DROP_COOLDOWN_MS, endReordering, resetReorderingForTests } from "../../shared/lib/reorder-activity";
 import type { Account, DashboardSnapshot, UsageSnapshot } from "../../types";
@@ -65,8 +65,6 @@ function Harness() {
   return null;
 }
 
-let mounted: Mounted | null = null;
-
 async function advance(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -90,8 +88,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   resetReorderingForTests();
   vi.useRealTimers();
 });
@@ -100,7 +96,7 @@ describe("useDashboardData", () => {
   it("loads the snapshot on mount and publishes it", async () => {
     const first = makeSnapshot("first");
     api.snapshot.mockResolvedValue(first);
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     expect(latest.snapshot).toBeNull();
     await settle();
     expect(latest.snapshot).toBe(first);
@@ -111,7 +107,7 @@ describe("useDashboardData", () => {
   it("reports a failed load and keeps the previous snapshot", async () => {
     const first = makeSnapshot("first");
     api.snapshot.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error("backend down"));
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     await settle();
     await act(async () => {
       await latest.load();
@@ -122,7 +118,7 @@ describe("useDashboardData", () => {
 
   it("raises the credential-protection banner once for a changed count", async () => {
     api.snapshot.mockResolvedValue(makeSnapshot("a", [], 2));
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     await settle();
     expect(reportError).toHaveBeenCalledWith(CREDENTIAL_PROTECTION_ERROR_SOURCE, expect.stringContaining("2 saved sign-ins"));
     await act(async () => {
@@ -142,7 +138,7 @@ describe("useDashboardData", () => {
 
   it("loads only every 5 minutes while nothing changes", async () => {
     api.snapshot.mockResolvedValue(makeSnapshot("a"));
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     await settle();
     expect(api.snapshot).toHaveBeenCalledTimes(1);
 
@@ -153,7 +149,7 @@ describe("useDashboardData", () => {
 
   it("loads when the backend says the snapshot changed, unless the change is already on screen", async () => {
     api.snapshot.mockResolvedValue(makeSnapshot("a"));
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     await settle();
     expect(latest.snapshot?.version).toBe(1);
 
@@ -175,7 +171,7 @@ describe("useDashboardData", () => {
       api.snapshot.mockResolvedValue(makeSnapshot("a"));
       // Launched to the tray: hidden from the start.
       setVisibility("hidden");
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       await changed(2);
       expect(api.snapshot).toHaveBeenCalledTimes(1);
@@ -189,7 +185,7 @@ describe("useDashboardData", () => {
 
   it("skips loads while dragging and runs one as soon as the drag has ended", async () => {
     api.snapshot.mockResolvedValue(makeSnapshot("a"));
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     await settle();
     expect(api.snapshot).toHaveBeenCalledTimes(1);
 
@@ -211,7 +207,7 @@ describe("useDashboardData", () => {
 
   it("does not load again after a drag when nothing was skipped", async () => {
     api.snapshot.mockResolvedValue(makeSnapshot("a"));
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     await settle();
     beginReordering();
     endReordering();
@@ -221,7 +217,7 @@ describe("useDashboardData", () => {
 
   it("loads again when the dashboard asks for a resync", async () => {
     api.snapshot.mockResolvedValue(makeSnapshot("a"));
-    mounted = mount(<Harness />);
+    mount(<Harness />);
     await settle();
     act(() => {
       window.dispatchEvent(new Event(UI_EVENTS.dashboardResync));
@@ -241,7 +237,7 @@ describe("useDashboardData", () => {
 
     it("asks the backend to refresh, and reloads when it did", async () => {
       api.snapshot.mockResolvedValue(makeSnapshot("x"));
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       api.refreshIfDue.mockResolvedValueOnce(true);
       await hideThenShow();
@@ -252,7 +248,7 @@ describe("useDashboardData", () => {
 
     it("does not reload again when nothing was due", async () => {
       api.snapshot.mockResolvedValue(makeSnapshot("x"));
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       await hideThenShow();
       expect(api.refreshIfDue).toHaveBeenCalledTimes(1);
@@ -262,7 +258,7 @@ describe("useDashboardData", () => {
 
     it("does nothing when the window was never hidden", async () => {
       api.snapshot.mockResolvedValue(makeSnapshot("x"));
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       setVisibility("visible");
       await settle();
@@ -272,7 +268,7 @@ describe("useDashboardData", () => {
 
     it("reports a failed refresh", async () => {
       api.snapshot.mockResolvedValue(makeSnapshot("x"));
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       api.refreshIfDue.mockRejectedValueOnce(new Error("offline"));
       await hideThenShow();
@@ -281,7 +277,7 @@ describe("useDashboardData", () => {
 
     it("ignores a second return while the first refresh is still running", async () => {
       api.snapshot.mockResolvedValue(makeSnapshot("x"));
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       const pending = deferred<boolean>();
       api.refreshIfDue.mockReturnValueOnce(pending.promise);
@@ -298,7 +294,7 @@ describe("useDashboardData", () => {
       const older = deferred<DashboardSnapshot>();
       const newer = deferred<DashboardSnapshot>();
       api.snapshot.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       act(() => {
         window.dispatchEvent(new Event(UI_EVENTS.dashboardResync));
@@ -341,7 +337,7 @@ describe("useDashboardData", () => {
       const same = makeAccount("same", NOW.toISOString());
       const changing = makeAccount("changing", NOW.toISOString());
       api.snapshot.mockResolvedValueOnce(makeSnapshot("one", [same, changing]));
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       const shown = latest.snapshot!;
 
@@ -367,7 +363,7 @@ describe("useDashboardData", () => {
     it("drops an in-flight snapshot that started before a manual snapshot update", async () => {
       const inFlight = deferred<DashboardSnapshot>();
       api.snapshot.mockReturnValueOnce(inFlight.promise);
-      mounted = mount(<Harness />);
+      mount(<Harness />);
       await settle();
       expect(api.snapshot).toHaveBeenCalledTimes(1);
 

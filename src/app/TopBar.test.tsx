@@ -1,15 +1,10 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { click, mount, type Mounted } from "../test-utils/react";
 import { TopBar } from "./TopBar";
 import type { Section } from "./useSidebarNavigation";
 
 let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 function render(section: Section) {
   const handlers = { onSelect: vi.fn(), onAddAccount: vi.fn(), onAddGroup: vi.fn() };
   mounted = mount(<TopBar section={section} {...handlers} />);

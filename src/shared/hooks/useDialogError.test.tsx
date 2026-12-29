@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { click, mount } from "../../test-utils/react";
 import { useDialogError } from "./useDialogError";
 
 function Probe({ resetKey = "a" }: { resetKey?: unknown }) {
@@ -26,21 +26,15 @@ function shown(): string {
   return document.querySelector('[data-testid="error"]')?.textContent ?? "";
 }
 
-let mounted: Mounted | null = null;
-
 beforeEach(() => {
   vi.useFakeTimers();
 });
 
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-  vi.useRealTimers();
-});
+afterEach(() => { vi.useRealTimers(); });
 
 describe("useDialogError", () => {
   it("keeps the message open over time until cleared", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     click(document.querySelector("button")!);
     expect(shown()).toBe("boom");
     act(() => {
@@ -52,7 +46,7 @@ describe("useDialogError", () => {
   });
 
   it("updates when a different message is set", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     click(document.querySelector("button")!);
     expect(shown()).toBe("boom");
     click(document.querySelectorAll("button")[1]!);
@@ -60,7 +54,7 @@ describe("useDialogError", () => {
   });
 
   it("clears immediately when resetKey changes", () => {
-    mounted = mount(<Probe resetKey="one" />);
+    const mounted = mount(<Probe resetKey="one" />);
     click(document.querySelector("button")!);
     expect(shown()).toBe("boom");
     mounted.rerender(<Probe resetKey="two" />);

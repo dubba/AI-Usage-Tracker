@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../shared/lib/api", () => ({ bridgeApi: api }));
 
-import { click, mount, settle, type Mounted } from "../../test-utils/react";
+import { click, mount, settle } from "../../test-utils/react";
 import { AccountAlertModal } from "./AccountAlertModal";
 
 const ACCOUNT: Account = {
@@ -28,20 +28,13 @@ const ACCOUNT: Account = {
   },
 } as unknown as Account;
 
-let mounted: Mounted | null = null;
-
 describe("AccountAlertModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  afterEach(() => {
-    mounted?.unmount();
-    mounted = null;
-  });
-
   it("renders structured name and limit suffix labels for each window", async () => {
-    mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
 
     const rows = mounted.container.querySelectorAll(".alert-window-row");
@@ -65,7 +58,7 @@ describe("AccountAlertModal", () => {
 
   it("blocks editing and saving after a failed load, and loads again on Try Again", async () => {
     api.getAccountAlerts.mockRejectedValueOnce(new Error("disk unreadable"));
-    mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
 
     expect(mounted.container.querySelectorAll(".alert-window-row")).toHaveLength(0);
@@ -91,7 +84,7 @@ describe("AccountAlertModal", () => {
   it("keeps Save off while the saved settings are still loading", async () => {
     let finish!: (value: UsageAlertSetting[]) => void;
     api.getAccountAlerts.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
     expect(saveButton().disabled).toBe(true);
     expect(mounted.container.querySelectorAll(".alert-window-row")).toHaveLength(0);
@@ -105,14 +98,12 @@ describe("AccountAlertModal", () => {
     const button = (label: string) =>
       Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === label);
 
-    afterEach(() => {
-      api.alertNotificationsAllowed.mockImplementation(async () => true);
-    });
+    afterEach(() => { api.alertNotificationsAllowed.mockImplementation(async () => true); });
 
     it("warns while an alert is on, links to the settings, and clears on return", async () => {
       api.alertNotificationsAllowed.mockImplementation(async () => false);
       const onSaved = vi.fn();
-      mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={onSaved} />);
+      mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={onSaved} />);
       await settle();
       expect(warning()?.textContent).toContain("turned off for this app");
       // Opening the dialog must not bring up the system's permission prompt.
@@ -136,7 +127,7 @@ describe("AccountAlertModal", () => {
     it("stays open to say so when the permission is refused on saving", async () => {
       api.alertNotificationsAllowed.mockImplementation(async (ask) => !ask);
       const onSaved = vi.fn();
-      mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={onSaved} />);
+      mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={onSaved} />);
       await settle();
       expect(warning()).toBeNull();
       click(saveButton());
@@ -149,7 +140,7 @@ describe("AccountAlertModal", () => {
 
     it("asks nothing when every alert is off, and a failed check does not warn", async () => {
       api.getAccountAlerts.mockResolvedValueOnce([]);
-      mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
+      let mounted = mount(<AccountAlertModal account={ACCOUNT} onClose={vi.fn()} onSaved={vi.fn()} />);
       await settle();
       click(saveButton());
       await settle();

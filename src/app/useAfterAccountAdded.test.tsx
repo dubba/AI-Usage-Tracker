@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ refreshAccount: vi.fn() }));
 vi.mock("../shared/lib/api", () => ({ bridgeApi: api }));
@@ -42,11 +42,6 @@ beforeEach(() => {
   window.localStorage.clear();
   mounted = mount(<Probe />);
 });
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 describe("after an account is added", () => {
   it("closes the dialog and shows the provider's page before loading", async () => {
     load.mockResolvedValue(snapshotWith(account({ lastUsage: usage() })));

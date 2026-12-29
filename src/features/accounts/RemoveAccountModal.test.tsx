@@ -1,21 +1,15 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it, vi } from "vitest";
+import { click, mount } from "../../test-utils/react";
 import type { Account } from "../../types";
 import { RemoveAccountModal } from "./RemoveAccountModal";
-
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
 
 const account = { id: "a1", label: "Work" } as Account;
 
 function render(props: Partial<Parameters<typeof RemoveAccountModal>[0]> = {}) {
   const onConfirm = vi.fn();
   const onClose = vi.fn();
-  mounted = mount(
+  mount(
     <RemoveAccountModal account={account} busy={false} onClose={onClose} onConfirm={onConfirm} {...props} />,
   );
   return { onConfirm, onClose };

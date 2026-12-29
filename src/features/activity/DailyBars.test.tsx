@@ -15,8 +15,6 @@ beforeEach(() => {
   process.env.TZ = "UTC";
 });
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   if (originalZone === undefined) delete process.env.TZ;
   else process.env.TZ = originalZone;
 });

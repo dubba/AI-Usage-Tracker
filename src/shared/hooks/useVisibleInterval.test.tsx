@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { useVisibleInterval } from "./useVisibleInterval";
 
 function Probe({ onTick, catchUp, enabled }: { onTick: () => void; catchUp?: boolean; enabled?: boolean }) {
@@ -16,11 +16,8 @@ function setVisibility(state: "hidden" | "visible") {
   });
 }
 
-let mounted: Mounted | null = null;
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   setVisibility("visible");
   vi.useRealTimers();
 });
@@ -28,7 +25,7 @@ afterEach(() => {
 describe("useVisibleInterval", () => {
   it("runs while visible and not at all while hidden", () => {
     const onTick = vi.fn();
-    mounted = mount(<Probe onTick={onTick} />);
+    mount(<Probe onTick={onTick} />);
     vi.advanceTimersByTime(3000);
     expect(onTick).toHaveBeenCalledTimes(3);
     setVisibility("hidden");
@@ -43,7 +40,7 @@ describe("useVisibleInterval", () => {
 
   it("with catchUp, runs at once on return when an interval was missed", () => {
     const onTick = vi.fn();
-    mounted = mount(<Probe onTick={onTick} catchUp />);
+    mount(<Probe onTick={onTick} catchUp />);
     setVisibility("hidden");
     vi.advanceTimersByTime(500);
     setVisibility("visible");
@@ -56,7 +53,7 @@ describe("useVisibleInterval", () => {
 
   it("does nothing when disabled", () => {
     const onTick = vi.fn();
-    mounted = mount(<Probe onTick={onTick} enabled={false} />);
+    mount(<Probe onTick={onTick} enabled={false} />);
     vi.advanceTimersByTime(5000);
     expect(onTick).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);

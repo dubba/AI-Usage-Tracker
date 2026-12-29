@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mount, settle, type Mounted } from "../../test-utils/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mount, settle } from "../../test-utils/react";
 import { clearRecordedErrorDetails, recentErrorDetails } from "../lib/errors";
 import { useAsyncAction } from "./useAsyncAction";
 
@@ -27,17 +27,10 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-let mounted: Mounted | null = null;
-
 beforeEach(() => {
   setError.mockReset();
   clearRecordedErrorDetails();
-  mounted = mount(<Probe />);
-});
-
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
+  mount(<Probe />);
 });
 
 describe("useAsyncAction", () => {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { TooltipLayer } from "./TooltipLayer";
 import { computeTooltipPosition, getTooltipPlacement } from "./tooltip-position";
 
@@ -156,18 +156,14 @@ describe("computeTooltipPosition", () => {
 });
 
 describe("TooltipLayer", () => {
-  let app: Mounted | null = null;
-
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    app?.unmount();
-    app = null;
   });
 
   it("renders tooltips directly into document.body outside isolated/clipping containers", () => {
     vi.useFakeTimers();
-    app = mount(<TestHarness />);
+    mount(<TestHarness />);
     const resetHit = document.querySelector<HTMLElement>(".activity-reset-hit")!;
 
     act(() => {
@@ -184,7 +180,7 @@ describe("TooltipLayer", () => {
   });
 
   it("shows on mouse pointerover, ignores empty tooltips, and hides on pointerout", () => {
-    app = mount(<TestHarness />);
+    mount(<TestHarness />);
     const btn = document.querySelector<HTMLButtonElement>(".generic-btn")!;
     const empty = document.querySelector<HTMLButtonElement>(".empty-btn")!;
 
@@ -207,7 +203,7 @@ describe("TooltipLayer", () => {
   it("shows touch tooltips only on long press, suppresses that tap's click, and dismisses after release, outside tap, or scroll", () => {
     vi.useFakeTimers();
     const onBtnClick = vi.fn();
-    app = mount(<TestHarness />);
+    mount(<TestHarness />);
     const btn = document.querySelector<HTMLButtonElement>(".generic-btn")!;
     btn.addEventListener("click", onBtnClick);
     const outside = document.querySelector<HTMLElement>(".outside-area")!;
@@ -307,7 +303,7 @@ describe("TooltipLayer", () => {
 
   it("enables tooltips on long press for non-X mobile buttons while suppressing red X buttons", () => {
     vi.useFakeTimers();
-    app = mount(<TestHarness />);
+    mount(<TestHarness />);
     for (const selector of [".sidebar-settings-btn", ".mobile-sidebar-toggle-btn"]) {
       const button = document.querySelector<HTMLButtonElement>(selector)!;
       act(() => {
@@ -335,7 +331,7 @@ describe("TooltipLayer", () => {
   it("treats a mouse on an iPad as a mouse: pressing it starts no long-press tooltip", () => {
     vi.useFakeTimers();
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)");
-    app = mount(<TestHarness />);
+    mount(<TestHarness />);
     const btn = document.querySelector<HTMLButtonElement>(".generic-btn")!;
     const pointer = (type: string, pointerType: string) => {
       const event = new MouseEvent(type, { bubbles: true });
@@ -357,7 +353,7 @@ describe("TooltipLayer", () => {
   });
 
   it("dismisses an active tooltip when Escape is pressed", () => {
-    app = mount(<TestHarness />);
+    mount(<TestHarness />);
     const btn = document.querySelector<HTMLButtonElement>(".generic-btn")!;
 
     act(() => {

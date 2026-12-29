@@ -1,16 +1,10 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it } from "vitest";
+import { mount } from "../../test-utils/react";
 import { UpdateNotesModal } from "./UpdateNotesModal";
 
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 const show = (releaseNotes: string, onInstallUpdate?: () => void) => {
-  mounted = mount(
+  mount(
     <UpdateNotesModal
       open
       version="0.6.7"

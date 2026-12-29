@@ -17,8 +17,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
 });
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   setUsageDisplayMode("left");
   vi.useRealTimers();
   if (originalZone === undefined) delete process.env.TZ;

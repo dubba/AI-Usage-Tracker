@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setNarrowWindow } from "../../test-utils/media";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { AccountUsageMetric } from "./AccountUsageMetric";
 import type { UsageWindow } from "../../types";
 import { usageWindow } from "../../test-utils/accounts";
@@ -19,15 +19,8 @@ function makeWindow(remainingPercent: number | null): UsageWindow {
 }
 
 describe("AccountUsageMetric tone classes", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   it("applies tone-critical to the percentage when remaining is <= 15%", () => {
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={makeWindow(10)}
         provider="openai"
@@ -44,7 +37,7 @@ describe("AccountUsageMetric tone classes", () => {
   });
 
   it("applies tone-warning to the percentage when remaining is <= 30% and > 15%", () => {
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={makeWindow(25)}
         provider="openai"
@@ -61,7 +54,7 @@ describe("AccountUsageMetric tone classes", () => {
   });
 
   it("applies tone-healthy to the percentage when remaining is > 30%", () => {
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={makeWindow(80)}
         provider="openai"
@@ -80,7 +73,7 @@ describe("AccountUsageMetric tone classes", () => {
   });
 
   it("stripes a live percent when the reading is out of date, and only the fill", () => {
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={makeWindow(80)}
         provider="openai"
@@ -94,7 +87,7 @@ describe("AccountUsageMetric tone classes", () => {
   });
 
   it("applies tone-neutral when remaining is null", () => {
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={makeWindow(null)}
         provider="openai"
@@ -149,19 +142,13 @@ describe.each([
   ["a wide window", false],
   ["a phone", true],
 ])("AccountUsageMetric on %s", (_name, narrow) => {
-  let app: Mounted | null = null;
-
   beforeEach(() => setNarrowWindow(narrow));
 
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    vi.restoreAllMocks();
-  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("puts the window and its name beside the percent, the bar under them, then the reset time and date", () => {
     const resetsAt = new Date(Date.now() + (2 * 60 + 8) * 60_000 + 30_000).toISOString();
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={usageWindow("weekly", "Grok 7d", "weekly", 21, resetsAt)}
         provider="grok"
@@ -183,7 +170,7 @@ describe.each([
   });
 
   it("says a Claude window starts on first use, with no date", () => {
-    app = mount(<AccountUsageMetric window={makeWindow(100)} provider="anthropic" />);
+    mount(<AccountUsageMetric window={makeWindow(100)} provider="anthropic" />);
     expect(document.querySelector(".desktop-metric-span")?.textContent).toBe("5-hour");
     expect(document.querySelector(".desktop-metric-name")?.textContent).toBe("Claude");
     expect(document.querySelector(".desktop-metric .metric-reset")?.textContent).toBe("Starts on first use");
@@ -193,7 +180,7 @@ describe.each([
   it("hides old percentages, hatches the bar, and says Reset on <date> · last seen <N>% when expired", () => {
     const expiredAt = new Date(Date.now() - 6 * 86_400_000).toISOString();
     const expectedDay = new Date(expiredAt).toLocaleString(undefined, { month: "short", day: "numeric" });
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={usageWindow("five_hour", "5-Hour Window", "five_hour", 77, expiredAt)}
         provider="anthropic"
@@ -219,7 +206,7 @@ describe.each([
   it("omits last seen when an expired window had no recorded percentage", () => {
     const expiredAt = new Date(Date.now() - 86_400_000).toISOString();
     const expectedDay = new Date(expiredAt).toLocaleString(undefined, { month: "short", day: "numeric" });
-    app = mount(
+    mount(
       <AccountUsageMetric
         window={{ id: "five_hour", label: "5-Hour Window", usedPercent: null, remainingPercent: null, resetsAt: expiredAt, windowSeconds: 18000, kind: "five_hour" }}
         provider="anthropic"

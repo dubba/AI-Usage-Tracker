@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { busyKey, REFRESH_ALL_KEY } from "../../shared/lib/busy";
 import { makeAccount } from "../../test-utils/accounts";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import type { Account } from "../../types";
 import { ALL_ACCOUNTS_GROUP_ID, type SidebarGroup } from "../sidebar/sidebar-groups";
 import { AccountsView } from "./AccountsView";
@@ -23,10 +23,7 @@ const allGroup: SidebarGroup = { id: ALL_ACCOUNTS_GROUP_ID, type: "all", title: 
 const first = makeAccount({ id: "a", label: "First" });
 const second = makeAccount({ id: "b", label: "Second" });
 
-let mounted: Mounted | null = null;
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   renders.byId.clear();
   renders.last.clear();
 });
@@ -54,7 +51,7 @@ function view(accounts: Account[], busy: ReadonlySet<string>, onRefresh: (accoun
 describe("memoized account cards", () => {
   it("re-render only the card whose account or busy state changed", () => {
     const onRefresh = vi.fn();
-    mounted = mount(view([first, second], new Set(), onRefresh));
+    const mounted = mount(view([first, second], new Set(), onRefresh));
     expect(renders.byId.get("a")).toBe(1);
     expect(renders.byId.get("b")).toBe(1);
 

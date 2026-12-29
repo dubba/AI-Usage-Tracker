@@ -2,7 +2,7 @@
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginReordering, endReordering, resetReorderingForTests } from "../shared/lib/reorder-activity";
-import { mount, type Mounted } from "../test-utils/react";
+import { mount } from "../test-utils/react";
 import { useSwipePageNavigation } from "./useSwipePageNavigation";
 
 function dispatchTouch(
@@ -59,22 +59,16 @@ function Harness({
   );
 }
 
-let mounted: Mounted | null = null;
-
 beforeEach(() => {
   resetReorderingForTests();
 });
 
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-  resetReorderingForTests();
-});
+afterEach(() => { resetReorderingForTests(); });
 
 describe("useSwipePageNavigation", () => {
   it("steps forward (+1) when swiping left and backward (-1) when swiping right", () => {
     const onStepPage = vi.fn();
-    mounted = mount(<Harness onStepPage={onStepPage} />);
+    const mounted = mount(<Harness onStepPage={onStepPage} />);
     const body = mounted.container.querySelector(".page-body")!;
 
     swipe(body, { x: 260, y: 200 }, { x: 160, y: 205 }, { x: 220, y: 202 });
@@ -87,7 +81,7 @@ describe("useSwipePageNavigation", () => {
 
   it("does not switch pages when disabled (desktop layout or modal open)", () => {
     const onStepPage = vi.fn();
-    mounted = mount(<Harness enabled={false} onStepPage={onStepPage} />);
+    const mounted = mount(<Harness enabled={false} onStepPage={onStepPage} />);
     const body = mounted.container.querySelector(".page-body")!;
 
     swipe(body, { x: 260, y: 200 }, { x: 120, y: 200 });
@@ -96,7 +90,7 @@ describe("useSwipePageNavigation", () => {
 
   it("ignores vertical scrolling even if the finger drifts horizontally later", () => {
     const onStepPage = vi.fn();
-    mounted = mount(<Harness onStepPage={onStepPage} />);
+    const mounted = mount(<Harness onStepPage={onStepPage} />);
     const body = mounted.container.querySelector(".page-body")!;
 
     // Moves vertically first (locked out of horizontal swipe), then drifts horizontally.
@@ -106,7 +100,7 @@ describe("useSwipePageNavigation", () => {
 
   it("ignores short taps and small movements below the swipe threshold", () => {
     const onStepPage = vi.fn();
-    mounted = mount(<Harness onStepPage={onStepPage} />);
+    const mounted = mount(<Harness onStepPage={onStepPage} />);
     const body = mounted.container.querySelector(".page-body")!;
 
     swipe(body, { x: 200, y: 200 }, { x: 170, y: 200 });
@@ -115,7 +109,7 @@ describe("useSwipePageNavigation", () => {
 
   it("ignores multi-touch gestures and cancelled touches", () => {
     const onStepPage = vi.fn();
-    mounted = mount(<Harness onStepPage={onStepPage} />);
+    const mounted = mount(<Harness onStepPage={onStepPage} />);
     const body = mounted.container.querySelector(".page-body")!;
 
     // Multi-touch start
@@ -138,7 +132,7 @@ describe("useSwipePageNavigation", () => {
 
   it("ignores swipes while drag-to-reorder is active or cooling down", () => {
     const onStepPage = vi.fn();
-    mounted = mount(<Harness onStepPage={onStepPage} />);
+    const mounted = mount(<Harness onStepPage={onStepPage} />);
     const body = mounted.container.querySelector(".page-body")!;
 
     beginReordering();
@@ -152,7 +146,7 @@ describe("useSwipePageNavigation", () => {
 
   it("ignores swipes on form inputs, open dropdown menus, and horizontally scrollable elements", () => {
     const onStepPage = vi.fn();
-    mounted = mount(
+    const mounted = mount(
       <Harness onStepPage={onStepPage}>
         <input type="text" aria-label="Name" />
         <div className="horizontal-box" style={{ overflowX: "auto" }}>

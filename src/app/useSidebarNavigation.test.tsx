@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { mount, type Mounted } from "../test-utils/react";
+import { mount } from "../test-utils/react";
 import { STORAGE_KEYS, storageRemove } from "../shared/lib/storage";
 import { restorePageScroll } from "./page-scroll";
 import { useSidebarNavigation } from "./useSidebarNavigation";
@@ -17,16 +17,11 @@ function Probe() {
   return null;
 }
 
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-  storageRemove(STORAGE_KEYS.openSection);
-});
+afterEach(() => { storageRemove(STORAGE_KEYS.openSection); });
 
 describe("useSidebarNavigation", () => {
   it("opens again on the page that was open last time", () => {
-    mounted = mount(<Probe />);
+    let mounted = mount(<Probe />);
     act(() => nav.showSettings());
     mounted.unmount();
     mounted = mount(<Probe />);
@@ -40,14 +35,14 @@ describe("useSidebarNavigation", () => {
   });
 
   it("starts on All accounts with the sidebar closed", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     expect(nav.selectedGroupId).toBe("all");
     expect(nav.section).toBe("accounts");
     expect(nav.sidebarOpen).toBe(false);
   });
 
   it("selecting a group shows the accounts page, and closes the sidebar only when asked", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.toggleSidebar());
     act(() => nav.showSettings());
     expect(nav.section).toBe("settings");
@@ -65,7 +60,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("showSettings opens Settings and closes the sidebar", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.toggleSidebar());
     act(() => nav.showSettings());
     expect(nav.section).toBe("settings");
@@ -75,7 +70,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("cyclePages carries on from the page that was just chosen, also back to back", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => {
       nav.showSettings();
       nav.cyclePages();
@@ -85,7 +80,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("resetGroup returns to All accounts without changing the page", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.selectGroup("bucket:b1"));
     act(() => nav.showSettings());
     act(() => nav.resetGroup());
@@ -94,7 +89,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("closeSidebar closes it", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.toggleSidebar());
     expect(nav.sidebarOpen).toBe(true);
     act(() => nav.closeSidebar());
@@ -112,7 +107,7 @@ describe("useSidebarNavigation", () => {
     Object.defineProperty(usage, "scrollHeight", { configurable: true, get: () => 2000 });
     Object.defineProperty(usage, "clientHeight", { configurable: true, get: () => 100 });
     usage.scrollTop = 510;
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.showAccounts());
     usage.scrollTop = 0;
     expect(restorePageScroll("activity")).toBe(true);
@@ -121,7 +116,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("shows the Usage and Accounts pages and closes the sidebar", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.toggleSidebar());
     act(() => nav.showActivity());
     expect(nav.section).toBe("activity");
@@ -134,7 +129,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("shows Accounts on the group that was last chosen", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.selectGroup("bucket:b1"));
     act(() => nav.showActivity());
     expect(nav.selectedGroupId).toBe("bucket:b1");
@@ -144,7 +139,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("choosing a group from Usage shows the accounts by default, or stays on Usage when keepSection is set", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     act(() => nav.showActivity());
     act(() => nav.selectGroup("provider:openai", { closeSidebar: true }));
     expect(nav.section).toBe("accounts");
@@ -160,7 +155,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("the cycle shortcut steps Dashboard, Usage, Settings and round again", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     expect(nav.section).toBe("accounts");
     act(() => nav.cyclePages());
     expect(nav.section).toBe("activity");
@@ -171,7 +166,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("stepPage moves forward and backward along Dashboard, Usage, Settings and stops at the ends", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     expect(nav.section).toBe("accounts");
 
     // At Dashboard (first page): stepping backward stays on Dashboard.
@@ -194,7 +189,7 @@ describe("useSidebarNavigation", () => {
   });
 
   it("keeps the same functions between renders", () => {
-    mounted = mount(<Probe />);
+    mount(<Probe />);
     const { selectGroup, showSettings, showActivity, showAccounts, cyclePages, stepPage, toggleSidebar } = nav;
     act(() => nav.toggleSidebar());
     expect(nav.selectGroup).toBe(selectGroup);

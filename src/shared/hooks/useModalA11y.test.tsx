@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { useModalA11y } from "./useModalA11y";
 
 function Opener() {
@@ -36,16 +36,11 @@ const pressKey = (key: string) =>
     document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-  document.body.innerHTML = "";
-});
+afterEach(() => { document.body.innerHTML = ""; });
 
 describe("useModalA11y", () => {
   it("moves focus into the dialog on open and back to the opener on close", () => {
-    mounted = mount(<Opener />);
+    mount(<Opener />);
     const opener = Array.from(document.querySelectorAll("button")).find((el) => el.textContent === "Edit Group")!;
     opener.focus();
     act(() => opener.click());
@@ -72,7 +67,7 @@ describe("useModalA11y", () => {
         </section>
       );
     }
-    mounted = mount(<Dialog />);
+    mount(<Dialog />);
     const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
     expect(document.activeElement).toBe(dialog);
     const call = focus.mock.calls.find((_, index) => focus.mock.contexts[index] === dialog);
@@ -119,7 +114,7 @@ describe("useModalA11y", () => {
 
     it("lets Escape close only the confirmation on top", () => {
       const onParentClose = vi.fn();
-      mounted = mount(<Stacked onParentClose={onParentClose} />);
+      mount(<Stacked onParentClose={onParentClose} />);
       act(() => button("Delete").click());
       expect(document.querySelector("[aria-label=Confirm]")!.contains(document.activeElement)).toBe(true);
 
@@ -132,7 +127,7 @@ describe("useModalA11y", () => {
     });
 
     it("keeps Tab inside the confirmation on top", () => {
-      mounted = mount(<Stacked onParentClose={vi.fn()} />);
+      mount(<Stacked onParentClose={vi.fn()} />);
       act(() => button("Delete").click());
       button("Confirm").focus();
       tab();
@@ -143,7 +138,7 @@ describe("useModalA11y", () => {
   });
 
   it("closes on Escape", () => {
-    mounted = mount(<Opener />);
+    mount(<Opener />);
     act(() => document.querySelector("button")!.click());
     expect(document.querySelector("[role=dialog]")).not.toBeNull();
     pressKey("Escape");

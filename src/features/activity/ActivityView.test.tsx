@@ -33,8 +33,6 @@ beforeEach(() => {
   api.getWeeklyActivity.mockReset().mockResolvedValue(makeActivity());
 });
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   vi.restoreAllMocks();
   if (originalZone === undefined) delete process.env.TZ;
   else process.env.TZ = originalZone;

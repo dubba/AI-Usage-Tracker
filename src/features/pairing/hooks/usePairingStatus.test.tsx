@@ -18,7 +18,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-import { mount, settle, type Mounted } from "../../../test-utils/react";
+import { mount, settle } from "../../../test-utils/react";
 import { usePairingStatus } from "./usePairingStatus";
 
 const connecting: PairingStatus = { status: "clientConnecting", data: { sessionId: "s1" } };
@@ -28,8 +28,6 @@ const waiting: PairingStatus = {
 };
 
 let latest: ReturnType<typeof usePairingStatus>;
-let mounted: Mounted | null = null;
-
 function capture(value: ReturnType<typeof usePairingStatus>) {
   latest = value;
 }
@@ -58,16 +56,12 @@ beforeEach(() => {
   api.status.mockReset().mockResolvedValue({ status: "idle" });
 });
 
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-  vi.useRealTimers();
-});
+afterEach(() => { vi.useRealTimers(); });
 
 describe("usePairingStatus", () => {
   it("asks once on opening, then shows what the backend sends", async () => {
     api.status.mockResolvedValue(connecting);
-    mounted = mount(<Harness open />);
+    mount(<Harness open />);
     await settle();
     expect(api.status).toHaveBeenCalledTimes(1);
     expect(latest.status).toEqual(connecting);
@@ -80,7 +74,7 @@ describe("usePairingStatus", () => {
 
   it("checks every 3 seconds when the events cannot be listened to", async () => {
     events.unavailable = true;
-    mounted = mount(<Harness open />);
+    mount(<Harness open />);
     await settle();
     expect(api.status).not.toHaveBeenCalled();
     api.status.mockResolvedValue(connecting);
@@ -89,14 +83,14 @@ describe("usePairingStatus", () => {
   });
 
   it("does nothing while closed", async () => {
-    mounted = mount(<Harness open={false} />);
+    mount(<Harness open={false} />);
     await advance(60_000);
     expect(api.status).not.toHaveBeenCalled();
     expect(events.handlers.size).toBe(0);
   });
 
   it("leaves no listener behind when closed before listening has started", async () => {
-    mounted = mount(
+    let mounted = mount(
       <StrictMode>
         <Harness open />
       </StrictMode>,
@@ -106,9 +100,7 @@ describe("usePairingStatus", () => {
     expect(events.handlers.size).toBe(1);
     mounted.unmount();
 
-    mounted = mount(<Harness open />);
-    mounted.unmount();
-    mounted = null;
+    mount(<Harness open />).unmount();
     await settle();
     expect(events.handlers.size).toBe(0);
   });
@@ -116,7 +108,7 @@ describe("usePairingStatus", () => {
   it("does not show an answer asked for before a newer status", async () => {
     let answer!: (status: PairingStatus) => void;
     api.status.mockReturnValueOnce(new Promise<PairingStatus>((resolve) => (answer = resolve)));
-    mounted = mount(<Harness open />);
+    mount(<Harness open />);
     await settle();
     await emit(connecting);
     await act(async () => answer({ status: "idle" }));
@@ -128,7 +120,7 @@ describe("usePairingStatus", () => {
       status: "completed",
       data: { summary: { added: 1, updated: 0, skipped: 0, warnings: [] } },
     } as unknown as PairingStatus;
-    mounted = mount(<Harness open />);
+    mount(<Harness open />);
     await settle();
     await emit(completed);
     latest.hasCompletedRef.current = true;
@@ -137,7 +129,7 @@ describe("usePairingStatus", () => {
   });
 
   it("does not restart the countdown when the same code is reported again", async () => {
-    mounted = mount(<Harness open />);
+    mount(<Harness open />);
     await settle();
     await emit(waiting);
     const before = latest.remainingSecs!;

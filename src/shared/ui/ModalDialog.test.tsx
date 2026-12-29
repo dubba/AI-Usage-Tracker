@@ -1,19 +1,13 @@
 // @vitest-environment happy-dom
 import { createRef } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it, vi } from "vitest";
+import { click, mount } from "../../test-utils/react";
 import { ModalDialog } from "./ModalDialog";
-
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
 
 function render(props: Partial<Parameters<typeof ModalDialog>[0]> = {}) {
   const onClose = vi.fn();
   const ref = createRef<HTMLElement>();
-  mounted = mount(
+  mount(
     <ModalDialog dialogRef={ref} labelledBy="t" onClose={onClose} {...props}>
       <div className="modal-kicker">Kicker</div>
       <h2 id="t">Title</h2>

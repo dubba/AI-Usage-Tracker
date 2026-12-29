@@ -1,18 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it, vi } from "vitest";
+import { click, mount } from "../../test-utils/react";
 import { MobileSidebarToggle } from "./MobileSidebarToggle";
 import { ToggleSwitch } from "./ToggleSwitch";
 
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 describe("ToggleSwitch", () => {
   it("renders the markup the styles select, reflecting its state", () => {
-    mounted = mount(
+    mount(
       <>
         <span id="label">Label</span>
         <ToggleSwitch checked labelledBy="label" onChange={() => {}} />
@@ -37,7 +31,7 @@ describe("ToggleSwitch", () => {
 
   it("is off without the on class, and asks for the opposite state when clicked", () => {
     const onChange = vi.fn();
-    mounted = mount(<ToggleSwitch checked={false} labelledBy="l" onChange={onChange} />);
+    const mounted = mount(<ToggleSwitch checked={false} labelledBy="l" onChange={onChange} />);
     const toggle = document.querySelector("button")!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.classList.contains("on")).toBe(false);
@@ -50,7 +44,7 @@ describe("ToggleSwitch", () => {
 
   it("does nothing while disabled", () => {
     const onChange = vi.fn();
-    mounted = mount(<ToggleSwitch checked={false} labelledBy="l" onChange={onChange} disabled />);
+    mount(<ToggleSwitch checked={false} labelledBy="l" onChange={onChange} disabled />);
     const toggle = document.querySelector("button")!;
     expect(toggle.disabled).toBe(true);
     click(toggle);
@@ -61,7 +55,7 @@ describe("ToggleSwitch", () => {
 describe("MobileSidebarToggle", () => {
   it("is the labelled menu button that controls the sidebar", () => {
     const onToggle = vi.fn();
-    mounted = mount(<MobileSidebarToggle onToggle={onToggle} open />);
+    mount(<MobileSidebarToggle onToggle={onToggle} open />);
     const button = document.querySelector("button")!;
     expect(button.className).toBe("mobile-sidebar-toggle-btn");
     expect(button.getAttribute("aria-label")).toBe("Filter by account or group");
@@ -73,12 +67,12 @@ describe("MobileSidebarToggle", () => {
   });
 
   it("reports collapsed when the sidebar is closed or unknown", () => {
-    mounted = mount(<MobileSidebarToggle onToggle={() => {}} />);
+    mount(<MobileSidebarToggle onToggle={() => {}} />);
     expect(document.querySelector("button")!.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("renders the filter icon, active filter label, chevron icon, and filtered state when provided", () => {
-    mounted = mount(<MobileSidebarToggle onToggle={() => {}} filterLabel="Work" isFiltered />);
+    mount(<MobileSidebarToggle onToggle={() => {}} filterLabel="Work" isFiltered />);
     const button = document.querySelector("button")!;
     expect(button.className).toBe("mobile-sidebar-toggle-btn has-filter-label is-filtered");
     expect(button.getAttribute("aria-label")).toBe("Work, filter by account or group");

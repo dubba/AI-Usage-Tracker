@@ -15,11 +15,7 @@ import { makeAccount as baseAccount } from "../../test-utils/accounts";
 
 let mounted: Mounted | null = null;
 
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-  vi.clearAllMocks();
-});
+afterEach(() => { vi.clearAllMocks(); });
 
 const makeAccount = (id: string, provider: Provider): Account => baseAccount({ id, label: `Account ${id}`, provider });
 

@@ -17,8 +17,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
   vi.useRealTimers();
   if (originalZone === undefined) delete process.env.TZ;
   else process.env.TZ = originalZone;

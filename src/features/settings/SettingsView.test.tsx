@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, type ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import type { AppSettings, AppUpdateStatus } from "../../types";
 import { setNarrowWindow } from "../../test-utils/media";
@@ -69,11 +69,6 @@ function view(
 }
 
 let app: Mounted | null = null;
-afterEach(() => {
-  app?.unmount();
-  app = null;
-});
-
 const button = (label: string) =>
   [...document.querySelectorAll("button")].find((el) => el.textContent?.trim() === label || el.getAttribute("aria-label") === label)!;
 const toggleLabelled = (id: string) => document.querySelector<HTMLButtonElement>(`button[role=switch][aria-labelledby="${id}"]`)!;

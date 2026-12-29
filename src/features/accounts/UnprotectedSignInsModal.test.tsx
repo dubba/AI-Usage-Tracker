@@ -1,17 +1,11 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it, vi } from "vitest";
+import { click, mount } from "../../test-utils/react";
 import type { Account } from "../../types";
 import { UnprotectedSignInsModal } from "./UnprotectedSignInsModal";
 import { makeAccount } from "../../test-utils/accounts";
 
 const account = (id: string, label: string, provider: Account["provider"]) => makeAccount({ id, label, provider });
-
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
 
 function button(name: string): HTMLButtonElement {
   const found = [...document.querySelectorAll("button")].find((element) => element.textContent === name);
@@ -21,7 +15,7 @@ function button(name: string): HTMLButtonElement {
 
 describe("UnprotectedSignInsModal", () => {
   it("is not shown without affected accounts", () => {
-    mounted = mount(
+    mount(
       <UnprotectedSignInsModal accounts={null} busy={null} retryFailed={false} onRetry={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />,
     );
     expect(document.querySelector("[role=dialog]")).toBeNull();
@@ -31,7 +25,7 @@ describe("UnprotectedSignInsModal", () => {
     const onRetry = vi.fn();
     const onRemove = vi.fn();
     const onClose = vi.fn();
-    mounted = mount(
+    mount(
       <UnprotectedSignInsModal
         accounts={[account("a", "Work", "anthropic"), account("b", "Home", "openai")]}
         busy={null}
@@ -54,7 +48,7 @@ describe("UnprotectedSignInsModal", () => {
   });
 
   it("disables the buttons while busy and says when a retry did not help", () => {
-    mounted = mount(
+    mount(
       <UnprotectedSignInsModal
         accounts={[account("a", "Work", "anthropic")]}
         busy="retry"

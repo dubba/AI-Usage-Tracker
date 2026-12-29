@@ -1,17 +1,11 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
-import { mount, type Mounted } from "../../test-utils/react";
+import { describe, expect, it } from "vitest";
+import { mount } from "../../test-utils/react";
 import { ConfirmDialog } from "./ConfirmDialog";
-
-let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
 
 describe("ConfirmDialog", () => {
   it("draws its backdrop at the end of the page, outside the section that opened it", () => {
-    mounted = mount(
+    const mounted = mount(
       <div className="settings-card" style={{ transform: "translateZ(0)" }}>
         <ConfirmDialog open kicker="Delete" title="Delete it?" body="Gone." confirmLabel="Delete" onConfirm={() => {}} onCancel={() => {}} />
       </div>,

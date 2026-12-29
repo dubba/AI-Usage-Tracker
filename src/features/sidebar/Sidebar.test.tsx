@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import { ALL_ACCOUNTS_GROUP_ID, type SidebarGroup } from "./sidebar-groups";
 import { Sidebar } from "./Sidebar";
@@ -15,11 +15,6 @@ vi.mock("./SidebarResizeHandle", () => ({ SidebarResizeHandle: () => null }));
 vi.mock("../../shared/hooks/useScrollThumb", () => ({ useScrollThumb: () => ({ overflows: false }) }));
 
 let mounted: Mounted | null = null;
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
-});
-
 const allGroup: SidebarGroup = { id: ALL_ACCOUNTS_GROUP_ID, type: "all", title: "All Accounts", provider: null, accounts: [] };
 
 function render(props: {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   refreshAccount: vi.fn(),
@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../shared/lib/api", () => ({ bridgeApi: api }));
 
-import { mount, type Mounted } from "../../test-utils/react";
+import { mount } from "../../test-utils/react";
 import { createBusyTracker, REFRESH_ALL_KEY } from "../../shared/lib/busy";
 import type { Account } from "../../types";
 import { useAccountActions } from "./useAccountActions";
@@ -45,8 +45,6 @@ function Harness() {
   return null;
 }
 
-let mounted: Mounted | null = null;
-
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset().mockResolvedValue(undefined);
   load.mockReset().mockResolvedValue(null);
@@ -54,12 +52,7 @@ beforeEach(() => {
   clearError.mockReset();
   busyLog = [];
   busy = createBusyTracker((keys) => busyLog.push([...keys]));
-  mounted = mount(<Harness />);
-});
-
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
+  mount(<Harness />);
 });
 
 describe("refreshOne", () => {

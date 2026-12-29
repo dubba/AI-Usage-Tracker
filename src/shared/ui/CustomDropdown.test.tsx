@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { click, mount } from "../../test-utils/react";
 import { CustomDropdown } from "./CustomDropdown";
 import { rect } from "../../test-utils/dom";
 
@@ -29,7 +29,6 @@ function mockAnchorRect(container: HTMLElement, rect: { top: number; left: numbe
 }
 
 describe("CustomDropdown", () => {
-  let app: Mounted | null = null;
   const onChange = vi.fn();
 
   beforeEach(() => {
@@ -38,15 +37,13 @@ describe("CustomDropdown", () => {
   });
 
   afterEach(() => {
-    app?.unmount();
-    app = null;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
   it("pins the open menu with position fixed so it does not grow a scroll parent", () => {
     const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-    app = mount(
+    const app = mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     mockAnchorRect(app.container, { top: 120, left: 40, width: 360, height: 44 });
@@ -64,7 +61,7 @@ describe("CustomDropdown", () => {
   });
 
   it("opens upward when there is not enough room below the trigger", () => {
-    app = mount(
+    const app = mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     mockAnchorRect(app.container, { top: 620, left: 40, width: 360, height: 44 });
@@ -78,7 +75,7 @@ describe("CustomDropdown", () => {
   });
 
   it("flips upward when measured menu height exceeds space below", () => {
-    app = mount(
+    const app = mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     // Anchor leaves 200px below (800 - (551 + 44) - 5 = 200px)
@@ -99,7 +96,7 @@ describe("CustomDropdown", () => {
   });
 
   it("selects an option and closes", () => {
-    app = mount(
+    mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     click(document.getElementById("provider")!);
@@ -112,7 +109,7 @@ describe("CustomDropdown", () => {
   });
 
   it("closes on pointer down outside the menu", () => {
-    app = mount(
+    mount(
       <div>
         <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />
         <button type="button" id="outside">outside</button>
@@ -130,7 +127,7 @@ describe("CustomDropdown", () => {
   });
 
   it("applies aria-label to the trigger button", () => {
-    app = mount(
+    mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" aria-label="Provider" />,
     );
     const trigger = document.getElementById("provider")!;
@@ -138,7 +135,7 @@ describe("CustomDropdown", () => {
   });
 
   it("navigates to first and last options with Home and End keys", () => {
-    app = mount(
+    mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     const trigger = document.getElementById("provider")!;
@@ -159,7 +156,7 @@ describe("CustomDropdown", () => {
   });
 
   it("restores focus to trigger when closed with Escape", () => {
-    app = mount(
+    mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     const trigger = document.getElementById("provider")!;
@@ -175,7 +172,7 @@ describe("CustomDropdown", () => {
   });
 
   it("positions the menu relative to a backdrop-filter containing block", () => {
-    app = mount(
+    const app = mount(
       <div id="backdrop">
         <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />
       </div>,
@@ -214,7 +211,7 @@ describe("CustomDropdown", () => {
   });
 
   it("restores focus to trigger when an option is selected", () => {
-    app = mount(
+    mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     const trigger = document.getElementById("provider")!;
@@ -231,7 +228,7 @@ describe("CustomDropdown", () => {
   });
 
   it("does not reserve scrollbar space on a short menu", () => {
-    app = mount(
+    const app = mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     mockAnchorRect(app.container, { top: 120, left: 40, width: 360, height: 44 });
@@ -244,7 +241,7 @@ describe("CustomDropdown", () => {
   it("reserves scrollbar space when the menu content overflows and keeps the thumb outside the scroller", () => {
     vi.spyOn(HTMLUListElement.prototype, "scrollHeight", "get").mockReturnValue(400);
     vi.spyOn(HTMLUListElement.prototype, "clientHeight", "get").mockReturnValue(200);
-    app = mount(
+    const app = mount(
       <CustomDropdown value="claude" options={OPTIONS} onChange={onChange} id="provider" />,
     );
     mockAnchorRect(app.container, { top: 120, left: 40, width: 360, height: 44 });

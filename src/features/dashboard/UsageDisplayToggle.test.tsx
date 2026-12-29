@@ -1,25 +1,19 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { click, mount } from "../../test-utils/react";
 import { UsageDisplayToggle } from "./UsageDisplayToggle";
 import { getUsageDisplayMode, setUsageDisplayMode } from "../../shared/lib/usage-display";
 
 describe("UsageDisplayToggle", () => {
-  let app: Mounted | null = null;
-
   beforeEach(() => {
     setUsageDisplayMode("left");
   });
 
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    vi.restoreAllMocks();
-  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("renders U and L toggle buttons with correct initial active state", () => {
-    app = mount(<UsageDisplayToggle />);
+    mount(<UsageDisplayToggle />);
 
     const buttons = document.querySelectorAll<HTMLButtonElement>(".provider-window-toggle button");
     expect(buttons.length).toBe(2);
@@ -35,7 +29,7 @@ describe("UsageDisplayToggle", () => {
   });
 
   it("switches to U when clicked and updates active class", () => {
-    app = mount(<UsageDisplayToggle />);
+    mount(<UsageDisplayToggle />);
 
     const buttons = document.querySelectorAll<HTMLButtonElement>(".provider-window-toggle button");
     const [usedBtn, leftBtn] = Array.from(buttons);
@@ -63,7 +57,7 @@ describe("UsageDisplayToggle", () => {
       if (label === "L") return new DOMRect(46, 3, 40, 26);
       return new DOMRect();
     });
-    app = mount(<UsageDisplayToggle />);
+    mount(<UsageDisplayToggle />);
     const group = document.querySelector<HTMLElement>("[role=group]")!;
     // % Left is the starting choice, the second option.
     expect(group.style.getPropertyValue("--segment-x")).toBe("46px");
@@ -81,7 +75,7 @@ describe("UsageDisplayToggle", () => {
   });
 
   it("renders % Left and % Used when labels is 'words'", () => {
-    app = mount(<UsageDisplayToggle labels="words" />);
+    mount(<UsageDisplayToggle labels="words" />);
 
     const buttons = document.querySelectorAll<HTMLButtonElement>("button");
     expect(Array.from(buttons).map((b) => b.textContent?.trim())).toEqual(["% Used", "% Left"]);
@@ -97,7 +91,7 @@ describe("UsageDisplayToggle", () => {
       if (label === "L") return new DOMRect(56, 24, 40, 28);
       return new DOMRect();
     });
-    app = mount(<UsageDisplayToggle />);
+    mount(<UsageDisplayToggle />);
     const group = document.querySelector<HTMLElement>("[role=group]")!;
     // Active button is 4px inside root's border box, minus 1px border = 3px inside the padding box.
     expect(group.style.getPropertyValue("--segment-x")).toBe("45px");
@@ -135,7 +129,7 @@ describe("UsageDisplayToggle", () => {
     };
 
     try {
-      app = mount(<UsageDisplayToggle />);
+      mount(<UsageDisplayToggle />);
       const group = document.querySelector<HTMLElement>("[role=group]")!;
       flushRaf();
       expect(group.dataset.segmentReady).toBeUndefined();

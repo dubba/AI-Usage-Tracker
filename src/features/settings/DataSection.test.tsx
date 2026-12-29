@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { click, mount, type Mounted } from "../../test-utils/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { click, mount } from "../../test-utils/react";
 import { DataSection } from "./DataSection";
 
 const api = vi.hoisted(() => ({
@@ -11,17 +11,10 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../shared/lib/api", () => ({ bridgeApi: api }));
 
-let app: Mounted | null = null;
-
 beforeEach(() => {
   api.getDiagnostics.mockReset().mockResolvedValue("{}");
   api.clearActivityHistory.mockReset().mockResolvedValue(undefined);
   api.deleteAllLocalData.mockReset().mockResolvedValue(undefined);
-});
-
-afterEach(() => {
-  app?.unmount();
-  app = null;
 });
 
 const button = (label: string) =>
@@ -31,7 +24,7 @@ const flush = () => act(async () => {});
 
 function render(props: Partial<Parameters<typeof DataSection>[0]> = {}) {
   const onAllDataDeleted = vi.fn();
-  app = mount(<DataSection onAllDataDeleted={onAllDataDeleted} {...props} />);
+  mount(<DataSection onAllDataDeleted={onAllDataDeleted} {...props} />);
   return { onAllDataDeleted };
 }
 

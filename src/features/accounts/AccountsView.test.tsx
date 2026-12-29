@@ -62,17 +62,10 @@ function renderView(overrides: Partial<Parameters<typeof AccountsView>[0]> = {})
 }
 
 describe("AccountsView empty dashboard", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-  });
-
   it("offers Sync Devices next to Other Provider", () => {
     const onOpenPairing = vi.fn();
     const onAdd = vi.fn();
-    app = renderView({ onOpenPairing, onAdd });
+    renderView({ onOpenPairing, onAdd });
     expect(document.body.textContent).toContain("Connect an AI Account");
     expect(document.body.textContent).toContain("Add an account to begin monitoring its usage limits.");
     expect(document.body.textContent).not.toContain("Add an account to see how much of its weekly limit you use each day.");
@@ -92,7 +85,7 @@ describe("AccountsView empty dashboard", () => {
   it("still opens Add Account from Other Provider defaulting to opencode_go", () => {
     const onOpenPairing = vi.fn();
     const onAdd = vi.fn();
-    app = renderView({ onOpenPairing, onAdd });
+    renderView({ onOpenPairing, onAdd });
     const other = document.querySelector('button[aria-label="Other Provider"]');
     click(other!);
     expect(onAdd).toHaveBeenCalledWith("opencode_go");
@@ -100,7 +93,7 @@ describe("AccountsView empty dashboard", () => {
   });
 
   it("hides Sync Devices on an empty group", () => {
-    app = renderView({
+    renderView({
       selectedGroup: bucketGroup,
       onOpenPairing: vi.fn(),
       onEditBucket: () => undefined,
@@ -112,7 +105,7 @@ describe("AccountsView empty dashboard", () => {
   });
 
   it("hides Sync Devices when accounts are already listed", () => {
-    app = renderView({
+    renderView({
       allAccounts: [account],
       accounts: [account],
       selectedGroup: { ...allGroup, accounts: [account] },
@@ -124,7 +117,7 @@ describe("AccountsView empty dashboard", () => {
 
   it("renders the edit-bucket-title-btn pen button for a custom group and triggers onEditBucket", () => {
     const onEditBucket = vi.fn();
-    app = renderView({
+    renderView({
       selectedGroup: bucketGroup,
       onEditBucket,
     });
@@ -137,7 +130,7 @@ describe("AccountsView empty dashboard", () => {
   });
 
   it("has no trash button in the header of a custom group: Delete Group is in Edit Group and the empty group panel", () => {
-    app = renderView({
+    renderView({
       selectedGroup: bucketGroup,
       onDeleteBucket: vi.fn(),
     });
@@ -148,7 +141,7 @@ describe("AccountsView empty dashboard", () => {
   it("renders Edit Group as a primary button in empty custom groups and triggers onEditBucket", () => {
     const onEditBucket = vi.fn();
     const onDeleteBucket = vi.fn();
-    app = renderView({
+    renderView({
       selectedGroup: bucketGroup,
       onEditBucket,
       onDeleteBucket,
@@ -169,16 +162,10 @@ describe("AccountsView empty dashboard", () => {
 });
 
 describe("AccountsView header", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    vi.restoreAllMocks();
-  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("describes what the page is for in the header subheader", () => {
-    app = renderView({
+    renderView({
       allAccounts: [account],
       accounts: [account],
       selectedGroup: { ...allGroup, accounts: [account] },
@@ -190,7 +177,7 @@ describe("AccountsView header", () => {
 
   it("keeps the Group pill inline inside the title row on a wide window", () => {
     setNarrowWindow(false);
-    app = renderView({
+    renderView({
       selectedGroup: bucketGroup,
       onEditBucket: () => undefined,
     });
@@ -202,7 +189,7 @@ describe("AccountsView header", () => {
 
   it("omits the Group pill on a phone while keeping the filter dropdown and edit pen", () => {
     setNarrowWindow(true);
-    app = renderView({
+    renderView({
       selectedGroup: bucketGroup,
       onToggleSidebar: () => undefined,
       onEditBucket: () => undefined,
@@ -216,7 +203,7 @@ describe("AccountsView header", () => {
 
   it("does not render a Group pill for non-bucket views", () => {
     setNarrowWindow(true);
-    app = renderView({
+    renderView({
       selectedGroup: allGroup,
       onToggleSidebar: () => undefined,
     });
@@ -228,8 +215,6 @@ describe("AccountsView summary status strip", () => {
   let app: Mounted | null = null;
 
   afterEach(() => {
-    app?.unmount();
-    app = null;
     setNarrowWindow(false);
     vi.restoreAllMocks();
   });
@@ -553,18 +538,14 @@ describe("AccountsView summary status strip", () => {
 });
 
 describe("AccountsView reorder hint banner", () => {
-  let app: Mounted | null = null;
-
   afterEach(() => {
-    app?.unmount();
-    app = null;
     vi.unstubAllGlobals();
     localStorage.clear();
     sessionStorage.clear();
   });
 
   it("shows the reorder hint banner on desktop and dismisses when clicked", () => {
-    app = renderView({
+    renderView({
       allAccounts: [account, { ...account, id: "acct-2" }],
       accounts: [account, { ...account, id: "acct-2" }],
       selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }] },
@@ -582,7 +563,7 @@ describe("AccountsView reorder hint banner", () => {
 
   it("shows the reorder hint banner on mobile devices", () => {
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)" });
-    app = renderView({
+    renderView({
       allAccounts: [account, { ...account, id: "acct-2" }],
       accounts: [account, { ...account, id: "acct-2" }],
       selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }] },
@@ -601,7 +582,7 @@ describe("AccountsView reorder hint banner", () => {
     };
 
     // Open #1
-    app = renderView(props);
+    let app = renderView(props);
     expect(document.querySelector(".reorder-hint-banner")).not.toBeNull();
     // Dismiss in session 1
     click(document.querySelector<HTMLButtonElement>(".reorder-hint-dismiss")!);
@@ -628,7 +609,7 @@ describe("AccountsView reorder hint banner", () => {
     };
 
     // Open #1: banner is shown
-    app = renderView(props);
+    let app = renderView(props);
     expect(document.querySelector(".reorder-hint-banner")).not.toBeNull();
 
     // Trigger an actual reorder event
@@ -646,19 +627,13 @@ describe("AccountsView reorder hint banner", () => {
 });
 
 describe("AccountsView L / U switch", () => {
-  let app: Mounted | null = null;
-
-  afterEach(() => {
-    app?.unmount();
-    app = null;
-    vi.restoreAllMocks();
-  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("ends the phone title row with U | L, New group, and Add account in order, without Compact", () => {
     setNarrowWindow(true);
     const onAdd = vi.fn();
     const onAddGroup = vi.fn();
-    app = renderView({ onToggleSidebar: () => undefined, onAdd, onAddGroup });
+    renderView({ onToggleSidebar: () => undefined, onAdd, onAddGroup });
     const row = document.querySelector(".dashboard-title-row")!;
     const actions = row.lastElementChild!;
     expect(actions.classList.contains("dashboard-header-actions")).toBe(true);
@@ -686,13 +661,13 @@ describe("AccountsView L / U switch", () => {
 
   it("has no header add buttons on a wide window: the top bar has them", () => {
     setNarrowWindow(false);
-    app = renderView({ onToggleSidebar: () => undefined, onAddGroup: () => undefined });
+    renderView({ onToggleSidebar: () => undefined, onAddGroup: () => undefined });
     expect(document.querySelector(".dashboard-header-actions")).toBeNull();
   });
 
   it("places U | L in the phone header instead of top-bar-segmented or Compact button", () => {
     setNarrowWindow(true);
-    app = renderView({ onToggleSidebar: () => undefined });
+    renderView({ onToggleSidebar: () => undefined });
     const buttons = document.querySelectorAll(".dashboard-header-actions .usage-display-toggle.is-mobile-header button");
     expect([...buttons].map((b) => b.textContent)).toEqual(["U", "L"]);
     expect(document.querySelector(".dashboard-header .compact-dashboard-toggle")).toBeNull();
@@ -701,7 +676,7 @@ describe("AccountsView L / U switch", () => {
 
   it("sits at the header's top right on a wide window, spelled out, and not in the title row", () => {
     setNarrowWindow(false);
-    app = renderView({ onToggleSidebar: () => undefined });
+    renderView({ onToggleSidebar: () => undefined });
     const toggle = document.querySelector(".accounts-display-switch .usage-display-toggle, .accounts-display-switch .top-bar-segmented");
     expect(toggle).not.toBeNull();
     expect(toggle?.textContent).toBe("% Used% Left");
@@ -714,7 +689,7 @@ describe("AccountsView L / U switch", () => {
   it("puts Compact before the Show switch on a wide window and responds to shared compact mode changes (L7)", () => {
     setNarrowWindow(false);
     setCompactDashboardMode("off");
-    app = renderView({
+    renderView({
       allAccounts: [account],
       accounts: [account],
       selectedGroup: { ...allGroup, accounts: [account] },
@@ -739,7 +714,7 @@ describe("AccountsView L / U switch", () => {
   it("ignores global compact mode on mobile so cards default to regular view", () => {
     setNarrowWindow(true);
     setCompactDashboardMode("on");
-    app = renderView({
+    renderView({
       allAccounts: [account],
       accounts: [account],
       selectedGroup: { ...allGroup, accounts: [account] },
@@ -755,7 +730,7 @@ describe("AccountsView L / U switch", () => {
 
   it("uses the title as the phone filter pill and marks filtered groups while keeping add actions", () => {
     setNarrowWindow(true);
-    app = renderView({
+    const app = renderView({
       allAccounts: [account],
       accounts: [account],
       selectedGroup: { ...allGroup, accounts: [account] },
@@ -858,13 +833,10 @@ describe("AccountsView L / U switch", () => {
 });
 
 describe("AccountsView pull-to-refresh hint banner", () => {
-  let app: Mounted | null = null;
   const originalInnerWidth = window.innerWidth;
   const hadOntouchstart = "ontouchstart" in window;
 
   afterEach(() => {
-    app?.unmount();
-    app = null;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, writable: true, configurable: true });
@@ -887,7 +859,7 @@ describe("AccountsView pull-to-refresh hint banner", () => {
   }
 
   it("stays hidden on desktop non-touch viewports and when there are no accounts", () => {
-    app = renderView({
+    let app = renderView({
       allAccounts: [account],
       accounts: [account],
       selectedGroup: { ...allGroup, accounts: [account] },
@@ -915,7 +887,7 @@ describe("AccountsView pull-to-refresh hint banner", () => {
       onRefreshAll: vi.fn(),
     };
 
-    app = renderView(props);
+    let app = renderView(props);
     const banner = document.querySelector(".pull-refresh-hint-banner");
     expect(banner).not.toBeNull();
     expect(banner?.querySelector("svg.hint-banner-icon")).not.toBeNull();
@@ -948,7 +920,7 @@ describe("AccountsView pull-to-refresh hint banner", () => {
       onRefreshAll,
     };
 
-    app = renderView(props);
+    let app = renderView(props);
     expect(document.querySelector(".pull-refresh-hint-banner")).not.toBeNull();
 
     const container = document.querySelector(".content-scroll")!;

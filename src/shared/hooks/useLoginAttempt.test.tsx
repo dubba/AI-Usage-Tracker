@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoginStatus } from "../../types";
 
 const api = vi.hoisted(() => ({ cancelLogin: vi.fn(async () => {}) }));
@@ -54,11 +54,6 @@ beforeEach(() => {
   api.cancelLogin.mockClear();
   onStatus.mockClear();
   mounted = mount(<Probe active />);
-});
-
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
 });
 
 describe("waitingStatus", () => {

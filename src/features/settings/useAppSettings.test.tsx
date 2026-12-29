@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   getAppSettings: vi.fn(),
@@ -55,11 +55,6 @@ beforeEach(() => {
   api.getAutostart.mockResolvedValue(false);
   reportError.mockReset();
   clearError.mockReset();
-});
-
-afterEach(() => {
-  mounted?.unmount();
-  mounted = null;
 });
 
 async function open() {
