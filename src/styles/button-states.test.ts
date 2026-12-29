@@ -59,7 +59,6 @@ describe("Button hover and active state invariants", () => {
     expect(UI_REFINEMENTS_CSS).toContain(".account-card-action.notify-action:active:not(:disabled)");
     expect(UI_REFINEMENTS_CSS).toContain(".account-name-confirm:active:not(:disabled)");
     expect(UI_REFINEMENTS_CSS).toContain(".account-name-cancel:active:not(:disabled)");
-    expect(UI_REFINEMENTS_CSS).toContain(".delete-bucket-title-btn:active:not(:disabled)");
   });
 
   it("scopes usage display toggle hover states to pointer devices and preserves default purple on mobile", () => {
@@ -114,14 +113,13 @@ describe("Button hover and active state invariants", () => {
     expect(tooltipZ).toBeGreaterThan(zValue("error-banner"));
   });
 
-  it("keeps the group title pen and delete button at the account-card size without stretching the title row", () => {
+  it("keeps the group title pen at the account-card size without stretching the title row", () => {
     // The pen matches .account-name-edit (24px). On a wide window the title row is locked
     // to the eyebrow line (15px * 1.15) so the subtitle and divider stay with the other views.
     expect(OBSIDIAN_CSS).toMatch(/\.dashboard-bucket-pill\s*\{[^}]*height:\s*16px/);
     expect(UI_REFINEMENTS_CSS).toMatch(/\.edit-bucket-title-btn\s*\{[^}]*height:\s*24px\s*!important/);
-    expect(UI_REFINEMENTS_CSS).toMatch(/\.delete-bucket-title-btn\s*\{[^}]*height:\s*24px\s*!important/);
     expect(UI_REFINEMENTS_CSS).toMatch(
-      /@media \(min-width: 861px\)\s*\{\s*\.dashboard-header \.dashboard-title-row:has\(\.edit-bucket-title-btn\)\s*\{\s*height:\s*calc\(15px \* 1\.15\);/,
+      /@media \(min-width: 861px\)\s*\{(?:[^{}]*\{[^{}]*\})*\s*\.dashboard-header \.dashboard-title-row:has\(\.edit-bucket-title-btn\)\s*\{\s*height:\s*calc\(15px \* 1\.15\);/,
     );
   });
 
@@ -163,10 +161,10 @@ describe("Button hover and active state invariants", () => {
       /@media\s*\(max-width:\s*860px\),\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?:root\[data-theme="light"\]\s+\.ui-modal-close:not\(:disabled\)\s*\{[^}]*color:\s*var\(--white\);[^}]*border-color:\s*var\(--danger-line\);[^}]*background:\s*var\(--danger-fill\);/,
     );
     expect(UI_REFINEMENTS_CSS).toMatch(
-      /@media\s*\(max-width:\s*860px\),\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.account-name-cancel:not\(:disabled\)\s*\{[^}]*color:\s*var\(--white\)\s*!important;[^}]*border-color:\s*var\(--danger-line-hover\)\s*!important;[^}]*background:\s*var\(--danger-fill-hover\)\s*!important;/,
+      /@media\s*\(max-width:\s*860px\),\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.account-name-cancel:not\(:disabled\)[^{}]*\{[^}]*color:\s*var\(--white\)\s*!important;[^}]*border-color:\s*var\(--danger-line-hover\)\s*!important;[^}]*background:\s*var\(--danger-fill-hover\)\s*!important;/,
     );
     expect(UI_REFINEMENTS_CSS).toMatch(
-      /@media\s*\(max-width:\s*860px\),\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.sidebar-mobile-header\s+\.mobile-sidebar-close-btn:not\(:disabled\),[\s\S]*?\.mobile-sidebar-close-btn:not\(:disabled\)\s*\{[^}]*background:\s*var\(--danger-fill-hover\)\s*!important;[^}]*border-color:\s*var\(--danger-line-hover\)\s*!important;[^}]*color:\s*var\(--white\)\s*!important;/,
+      /@media\s*\(max-width:\s*860px\),\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.sidebar-mobile-header\s+\.mobile-sidebar-close-btn:not\(:disabled\),[\s\S]*?\.mobile-sidebar-close-btn:not\(:disabled\)\s*\{[^}]*color:\s*var\(--white\)\s*!important;[^}]*border-color:\s*var\(--danger-line-hover\)\s*!important;[^}]*background:\s*var\(--danger-fill-hover\)\s*!important;/,
     );
     expect(PAIRING_CSS).toMatch(
       /@media\s*\(min-width:\s*861px\)\s+and\s+\(hover:\s*hover\)\s+and\s+\(pointer:\s*fine\)\s*\{[\s\S]*?\.modal-card\.pairing-modal\s*>\s*\.ui-modal-close/,
@@ -194,7 +192,7 @@ describe("Button hover and active state invariants", () => {
       /@media\s*\(max-width:\s*860px\),\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.account-name-confirm:not\(:disabled\)\s*\{[^}]*color:\s*var\(--white\)\s*!important;[^}]*border-color:\s*var\(--success-line-hover\)\s*!important;[^}]*background:\s*var\(--success-fill-hover\)\s*!important;/,
     );
     expect(UI_REFINEMENTS_CSS).toMatch(
-      /\.account-name-confirm:hover:not\(:disabled\),\s*\.account-name-confirm:focus-visible\s*\{[^}]*color:\s*var\(--white\)\s*!important;[^}]*border-color:\s*var\(--success-line-hover\)\s*!important;[^}]*background:\s*var\(--success-fill-hover\)\s*!important;/,
+      /\.account-name-confirm:hover:not\(:disabled\),\s*\.account-name-confirm:focus-visible[^{}]*\{[^}]*color:\s*var\(--white\)\s*!important;[^}]*border-color:\s*var\(--success-line-hover\)\s*!important;[^}]*background:\s*var\(--success-fill-hover\)\s*!important;/,
     );
   });
 
@@ -203,10 +201,10 @@ describe("Button hover and active state invariants", () => {
       /\.provider-account-card\s+\.limit-reset-use\.button:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--purple-fill\);\s*border-color:\s*var\(--purple-fill\);\s*color:\s*var\(--purple-on-fill\);/,
     );
     expect(CARD_RESPONSIVE_CSS).toMatch(
-      /\.provider-account-card\.desktop-card\s+\.account-name-edit:hover:not\(:disabled\),\s*\.provider-account-card\.desktop-card\s+\.account-card-name-hit:hover\s+\.account-name-edit:not\(:disabled\),\s*\.provider-account-card\.desktop-card\s+\.account-name-edit:focus-visible\s*\{[^}]*border-color:\s*var\(--purple-fill\)\s*!important;\s*background:\s*var\(--purple-fill\)\s*!important;\s*color:\s*var\(--purple-on-fill\)\s*!important;/,
+      /\.provider-account-card\.desktop-card\s+\.account-name-edit:hover:not\(:disabled\),\s*\.provider-account-card\.desktop-card\s+\.account-card-name-hit:hover\s+\.account-name-edit:not\(:disabled\),\s*\.provider-account-card\.desktop-card\s+\.account-name-edit:focus-visible[^{}]*\{[^}]*border-color:\s*var\(--purple-fill\)\s*!important;\s*background:\s*var\(--purple-fill\)\s*!important;\s*color:\s*var\(--purple-on-fill\)\s*!important;/,
     );
     expect(CARD_RESPONSIVE_CSS).toMatch(
-      /:root\s+\.dashboard-header\s+\.edit-bucket-title-btn:hover:not\(:disabled\),\s*:root\s+\.dashboard-header\s+\.edit-bucket-title-btn:focus-visible\s*\{[^}]*border-color:\s*var\(--purple-fill\)\s*!important;\s*background:\s*var\(--purple-fill\)\s*!important;\s*color:\s*var\(--purple-on-fill\)\s*!important;/,
+      /:root\s+\.dashboard-header\s+\.edit-bucket-title-btn:hover:not\(:disabled\),\s*:root\s+\.dashboard-header\s+\.edit-bucket-title-btn:focus-visible[^{}]*\{[^}]*border-color:\s*var\(--purple-fill\)\s*!important;\s*background:\s*var\(--purple-fill\)\s*!important;\s*color:\s*var\(--purple-on-fill\)\s*!important;/,
     );
     expect(CARD_RESPONSIVE_CSS).toMatch(
       /:root\s+\.provider-account-card\s+\.account-name-edit:hover:not\(:disabled\),\s*:root\s+\.provider-account-card\s+\.account-name-edit:focus-visible,\s*:root\s+\.provider-account-card\s+\.account-name-edit:active:not\(:disabled\)\s*\{[^}]*border-color:\s*var\(--purple-fill\)\s*!important;\s*background:\s*var\(--purple-fill\)\s*!important;\s*color:\s*var\(--purple-on-fill\)\s*!important;/,

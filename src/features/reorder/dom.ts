@@ -51,7 +51,7 @@ export function dragFromPointerTarget(target: Element): DragDescriptor | null {
     return groupId ? { kind: "group", groupId, provider, source: groupRow } : null;
   }
 
-  if (target.closest("input, textarea, select, [contenteditable='true'], .remove-account-confirmation")) return null;
+  if (target.closest("input, textarea, select, [contenteditable='true']")) return null;
   const card = target.closest<HTMLElement>(
     ".provider-account-card[data-reorder-enabled='true'], .activity-card[data-reorder-enabled='true']",
   );

@@ -31,7 +31,6 @@
   line-height: 0;
   cursor: pointer;
   touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
   user-select: none;
 }
 
@@ -54,11 +53,17 @@
   stroke-width: 2.2;
 }
 
+/* Light theme: the same rest look as dark (above); only the red states use a deeper red. */
 @media (hover: hover) and (pointer: fine) {
   .ui-modal-close:hover:not(:disabled) {
     color: var(--white);
     border-color: var(--danger-line-hover);
     background: var(--danger-fill-hover);
+  }
+  :root[data-theme="light"] .ui-modal-close:hover:not(:disabled) {
+    color: var(--white);
+    border-color: var(--danger-line);
+    background: var(--danger-fill);
   }
 }
 
@@ -68,6 +73,11 @@
     border-color: var(--danger-line-hover);
     background: var(--danger-fill-hover);
   }
+  :root[data-theme="light"] .ui-modal-close:not(:disabled) {
+    color: var(--white);
+    border-color: var(--danger-line);
+    background: var(--danger-fill);
+  }
 }
 
 .ui-modal-close:focus-visible {
@@ -76,7 +86,8 @@
   background: var(--danger-fill-hover);
 }
 
-.ui-modal-close:active:not(:disabled) {
+.ui-modal-close:active:not(:disabled),
+:root[data-theme="light"] .ui-modal-close:active:not(:disabled) {
   color: var(--white);
   background: var(--danger-fill-active);
   border-color: var(--danger-line-active);
@@ -106,31 +117,8 @@
   color: var(--white) !important;
 }
 
-/* Light theme: the same rest look as dark (above); only the red states use a deeper red. */
-@media (hover: hover) and (pointer: fine) {
-  :root[data-theme="light"] .ui-modal-close:hover:not(:disabled) {
-    color: var(--white);
-    border-color: var(--danger-line);
-    background: var(--danger-fill);
-  }
-}
-
-@media (max-width: 860px), (hover: none), (pointer: coarse) {
-  :root[data-theme="light"] .ui-modal-close:not(:disabled) {
-    color: var(--white);
-    border-color: var(--danger-line);
-    background: var(--danger-fill);
-  }
-}
-
 :root[data-theme="light"] .ui-modal-close:focus-visible {
   color: var(--white);
   border-color: var(--danger-line);
   background: var(--danger-fill);
-}
-
-:root[data-theme="light"] .ui-modal-close:active:not(:disabled) {
-  color: var(--white);
-  border-color: var(--danger-line-active);
-  background: var(--danger-fill-active);
 }

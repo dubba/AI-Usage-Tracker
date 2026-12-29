@@ -1,8 +1,3 @@
-/* Account cards keep one stable, unchanged structure at every width. */
-.provider-account-card {
-  min-height: max-content;
-}
-
 .provider-account-card .account-card-identity {
   display: flex;
   flex-direction: column;
@@ -10,11 +5,9 @@
   justify-content: center;
   align-self: flex-end;
   margin-bottom: 0px;
-  min-width: 0;
 }
 
 .provider-account-card .account-card-name-row {
-  min-width: 0;
   max-width: 100%;
   flex-wrap: nowrap;
   overflow: visible;
@@ -84,7 +77,6 @@
 .provider-account-card .account-card-metrics .account-usage-metric + .account-usage-metric {
   min-width: 0;
   height: auto;
-  border-left: 0;
 }
 
 .provider-account-card .metric-value-row {
@@ -92,7 +84,6 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-width: 0;
 }
 
 .provider-account-card .metric-full-value {
@@ -101,7 +92,6 @@
 
 .provider-account-card .account-metric-track {
   flex: 1 1 0;
-  min-width: 0;
   width: auto;
 }
 
@@ -109,7 +99,6 @@
   min-width: 0;
   max-width: min(150px, 30%);
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 @media (max-width: 860px) {
@@ -152,7 +141,6 @@
     gap: 0;
   }
 
-  .provider-account-card .account-card-metrics .account-usage-metric + .account-usage-metric,
   .account-card-metrics .account-usage-metric + .account-usage-metric {
     border-top: 0;
     padding-top: 0;
@@ -162,17 +150,12 @@
   .obsidian-shell .dashboard-content,
   .dashboard-content {
     overflow: hidden;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
     min-height: 0;
-    box-sizing: border-box;
   }
 
   /* Purple Mobile Scrollbar on Cards - scroll is now dashboard-scroll */
   .obsidian-shell .dashboard-scroll,
   .dashboard-scroll {
-    overflow-y: overlay;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: auto;
@@ -184,10 +167,6 @@
     display: block !important;
   }
 
-  .dashboard-scroll::-webkit-scrollbar-track {
-    background: transparent !important;
-  }
-
   .dashboard-scroll::-webkit-scrollbar-thumb {
     border: 0;
     background: var(--scrollbar-thumb);
@@ -196,13 +175,11 @@
 
   .dashboard-scroll::-webkit-scrollbar-thumb:hover,
   .dashboard-scroll::-webkit-scrollbar-thumb:active {
-    border: 0;
     background: var(--scrollbar-thumb-hover);
   }
 
   .obsidian-shell .provider-account-cards,
   .provider-account-cards {
-    display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     grid-auto-rows: max-content;
@@ -212,7 +189,6 @@
     min-height: 0;
     width: 100%;
     max-width: 100%;
-    box-sizing: border-box;
     overflow: visible;
     scrollbar-gutter: auto;
     padding: 0;
@@ -224,25 +200,17 @@
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    box-sizing: border-box;
   }
 
   /* Mobile Usage Notification Modal Styles */
   .alert-window-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
     gap: 12px;
     padding: 12px 14px;
     min-height: auto;
   }
 
   .alert-window-toggle {
-    display: flex;
-    align-items: center;
     gap: 10px;
-    flex: 1 1 auto;
-    min-width: 0;
     width: auto;
     white-space: normal;
   }
@@ -262,8 +230,6 @@
   }
 
   .alert-threshold {
-    display: grid;
-    gap: 5px;
     width: auto;
     min-width: 0;
     flex: 0 0 auto;
@@ -283,7 +249,8 @@
   }
 }
 
-.plan-with-dot {
+.plan-with-dot,
+.settings-shortcut-keys {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -312,7 +279,6 @@
   border-color: var(--obsidian-purple-strong);
   background: var(--purple-surface);
   color: var(--c-ffffff);
-  box-shadow: none;
 }
 
 .mobile-dropdown-toggle:hover svg {
@@ -324,7 +290,6 @@
   background: var(--purple-surface-active);
   border-color: var(--obsidian-purple-strong);
   color: var(--c-ffffff);
-  box-shadow: none;
   transform: scale(0.95);
 }
 
@@ -368,10 +333,6 @@
   width: 4px;
 }
 
-.mobile-dropdown-menu::-webkit-scrollbar-track {
-  background: transparent;
-}
-
 .mobile-dropdown-menu::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 4px;
@@ -382,7 +343,9 @@
   background: var(--scrollbar-thumb-hover);
 }
 
+/* Account cards keep one stable, unchanged structure at every width. */
 .provider-account-card {
+  min-height: max-content;
   overflow: visible;
 }
 
@@ -476,41 +439,6 @@
   transform: rotate(90deg);
 }
 
-@media (max-width: 860px) {
-  .provider-account-card .account-card-name-actions.desktop-only {
-    display: none !important;
-  }
-  .mobile-actions-dropdown {
-    display: block;
-  }
-}
-
-@media (min-width: 861px) {
-  .mobile-actions-dropdown {
-    display: none;
-  }
-  .account-card-action-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  /* On desktop, Move up / Move down are icon buttons, so the menu is never needed. */
-  .mobile-dropdown-item.mobile-only-item {
-    display: none;
-  }
-  .mobile-dropdown-toggle {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-  }
-}
-
-@media (max-width: 860px) {
-  .account-card-action-row {
-    display: contents;
-  }
-}
-
 @media (max-width: 480px) {
   .provider-account-card .account-card-email,
   .account-card-email,
@@ -519,7 +447,17 @@
     line-height: 13px !important;
   }
 }
+
 @media (max-width: 860px) {
+  .provider-account-card .account-card-name-actions.desktop-only {
+    display: none !important;
+  }
+  .mobile-actions-dropdown {
+    display: block;
+  }
+  .account-card-action-row {
+    display: contents;
+  }
   .account-card-header-actions {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -531,11 +469,8 @@
   .account-card-header-meta {
     grid-column: 1;
     grid-row: 2;
-    display: flex;
     flex-direction: row;
-    align-items: center;
     gap: 6px;
-    justify-content: flex-end;
     justify-self: end;
   }
   .account-card-action-stack {
@@ -563,31 +498,17 @@
     justify-self: end;
   }
   .plan-with-dot {
-    display: inline-flex;
-    align-items: center;
     height: 20px;
     min-height: 20px;
-    gap: 6px;
   }
-}
 
-@media (max-width: 860px) {
   /* Match the rename (pen) button: 24px floor, 44px touch target, 13px icon */
   .mobile-dropdown-toggle {
-    box-sizing: border-box;
-    display: grid;
-    place-items: center;
     width: 24px;
     height: 24px;
     min-width: 24px;
     min-height: 24px;
     padding: 0;
-    border: 1px solid var(--chrome-border);
-    background: var(--obsidian-surface-container-high, var(--c-211e29));
-    color: var(--obsidian-purple);
-    border-radius: 4px;
-    box-shadow: none;
-    transition: background 150ms ease, transform 100ms ease, border-color 150ms ease, color 150ms ease;
     position: relative;
   }
 
@@ -631,7 +552,6 @@
     border-color: var(--obsidian-purple-strong) !important;
     color: var(--c-ffffff) !important;
     box-shadow: none !important;
-    transform: scale(0.95);
   }
 
   .mobile-dropdown-toggle:active svg,
@@ -643,8 +563,6 @@
     width: 13px;
     height: 13px;
     margin: 0;
-    color: var(--obsidian-purple);
-    transition: color 150ms ease, transform 200ms ease;
   }
 }
 
@@ -672,6 +590,8 @@
   padding-bottom: 12px;
 }
 
+/* On mobile the plan/status badges are as tall as the "More actions" button (22px). */
+/* The shortcut list is for the desktop layout; hide it in the mobile layout (see docs/CSS_ARCHITECTURE.md). */
 @media (max-width: 860px) {
   .provider-account-card .account-card-metrics .account-usage-metric,
   .provider-account-card .account-card-metrics .account-usage-metric + .account-usage-metric,
@@ -686,6 +606,15 @@
 
   .provider-account-card.is-collapsed .provider-account-card-header {
     padding-bottom: 12px;
+  }
+  .account-card-header-meta .plan-with-dot,
+  .account-card-header-meta .account-plan-badge {
+    height: 22px;
+    min-height: 22px;
+    max-height: 22px;
+  }
+  .settings-card.settings-shortcuts-card {
+    display: none;
   }
 }
 
@@ -728,7 +657,6 @@
  * text colors. At healthy levels, they use the purple gradient.
  */
 /* Sidebar and account-card bars use the same purple as the mobile status bar and scroll bars. */
-.provider-summary-track > .tone-healthy,
 .account-usage-metric .account-metric-track > .tone-healthy {
   background: var(--purple-fill) !important;
 }
@@ -763,16 +691,6 @@
 
 .account-usage-metric .metric-full-value.tone-healthy {
   color: var(--c-f5f1ef) !important;
-}
-
-/* On mobile the plan/status badges are as tall as the "More actions" button (22px). */
-@media (max-width: 860px) {
-  .account-card-header-meta .plan-with-dot,
-  .account-card-header-meta .account-plan-badge {
-    height: 22px;
-    min-height: 22px;
-    max-height: 22px;
-  }
 }
 
 /*
@@ -812,12 +730,6 @@
   font-size: 13px;
 }
 
-.settings-shortcut-keys {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .settings-shortcuts kbd {
   padding: 2px 8px;
   border: 1px solid var(--obsidian-border-strong, var(--c-353335));
@@ -831,28 +743,10 @@
 }
 
 /* Sidebar menu item cards (group rows): black background when inactive. */
-.provider-summary-row:not(.selected) {
-  background: var(--obsidian-surface-low, var(--c-1c1b1b)) !important;
-  border-color: var(--chrome-border);
-}
-
-@media (hover: hover) {
-  .provider-summary-row:not(.selected):hover {
-    background: var(--purple-surface) !important;
-    border-color: var(--obsidian-purple-strong) !important;
-  }
-}
 
 .provider-summary-row:not(.selected):focus-visible {
-  background: var(--purple-surface) !important;
-  border-color: var(--obsidian-purple-strong) !important;
   outline: 2px solid var(--purple);
   outline-offset: 2px;
-}
-
-.provider-summary-row:not(.selected):active {
-  background: var(--purple-surface-active) !important;
-  border-color: var(--obsidian-purple-strong) !important;
 }
 
 /* Selected group rows: the purple tint fades from the left edge into the surface, with a bar on the left.
@@ -860,35 +754,13 @@
 .provider-summary-row.selected,
 .provider-summary-row.selected:active,
 .provider-summary-row.selected:focus-visible {
-  background: linear-gradient(90deg, rgb(var(--purple-fill-rgb) / 0.15), var(--obsidian-surface-container) 48%) !important;
-  border-color: rgb(var(--purple-text-rgb) / 0.75) !important;
   color: var(--obsidian-text) !important;
-  box-shadow: inset 2px 0 0 var(--obsidian-purple-strong) !important;
-}
-
-@media (hover: hover) {
-  .provider-summary-row.selected:hover {
-    background: linear-gradient(90deg, rgb(var(--purple-fill-rgb) / 0.15), var(--obsidian-surface-container) 48%) !important;
-    border-color: rgb(var(--purple-text-rgb) / 0.75) !important;
-    box-shadow: inset 2px 0 0 var(--obsidian-purple-strong) !important;
-  }
-}
-
-/* The shortcut list is for the desktop layout; hide it in the mobile layout (see docs/CSS_ARCHITECTURE.md). */
-@media (max-width: 860px) {
-  .settings-card.settings-shortcuts-card {
-    display: none;
-  }
 }
 
 /* The plan badge (Pro/$200, Free, ...): the status bar purple, white text like the percentage. */
 .account-card-header-meta .account-plan-badge {
   background: var(--purple-fill);
   color: var(--purple-on-fill);
-}
-
-.account-card-provider-icon {
-  position: relative;
 }
 
 /* A usage window of an account card (AccountUsageMetric.tsx): its span and name beside the percent,
@@ -929,7 +801,6 @@
 .desktop-metric .metric-full-value {
   font-size: 20px;
   font-weight: 750;
-  font-variant-numeric: tabular-nums;
 }
 
 .desktop-metric .metric-percent-suffix {
@@ -1123,7 +994,24 @@
    layout renders neither, so these rules never reach it; it has its own header (see "Phone account
    card" at the end of this file). The usage rows (`.desktop-metric`, above) are shared.
    ========================================================================== */
+/* Compact and the % Left / % Used switch on a wide window: at the Accounts page header's top right, out of the flow so
+   the title and description keep their place (like the Usage page's 7D / 30D switch). */
 @media (min-width: 861px) {
+  .account-card-action-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  /* On desktop, Move up / Move down are icon buttons, so the menu is never needed. */
+  .mobile-dropdown-item.mobile-only-item {
+    display: none;
+  }
+  .mobile-dropdown-toggle {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+  }
+
   .provider-account-card.desktop-card {
     border-radius: 14px;
     container-type: inline-size;
@@ -1222,12 +1110,7 @@
 
   .provider-account-card.desktop-card .account-name-edit:hover:not(:disabled),
   .provider-account-card.desktop-card .account-card-name-hit:hover .account-name-edit:not(:disabled),
-  .provider-account-card.desktop-card .account-name-edit:focus-visible {
-    border-color: var(--purple-fill) !important;
-    background: var(--purple-fill) !important;
-    color: var(--purple-on-fill) !important;
-  }
-
+  .provider-account-card.desktop-card .account-name-edit:focus-visible,
   .provider-account-card.desktop-card .account-name-edit:active:not(:disabled) {
     border-color: var(--purple-fill) !important;
     background: var(--purple-fill) !important;
@@ -1468,6 +1351,68 @@
   .provider-account-card.desktop-card .limit-resets:has(> .limit-reset:nth-child(2)) .limit-reset {
     min-width: 0;
   }
+  .dashboard-header > div:has(> .accounts-display-switch) {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    /* Compact (about 100px) and the 16px after it, the label (about 36px), its 8px gap, the % switch
+       (about 132px) and the gap before it. */
+    padding-right: 336px;
+  }
+
+  /* At the header's right edge, the same edge as the Usage page's 7D / 30D switch and the top bar's
+     Add account button. (The cards below stop short of it, at the page's scroll bar.) */
+  .accounts-display-switch {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* The same label as "Period" beside the Usage page's 7D / 30D switch (activity.css). */
+  /* Compact stands apart from the Show label, which names only the % switch. */
+  .accounts-display-switch > .compact-dashboard-toggle {
+    margin-right: 16px;
+  }
+
+  .accounts-display-label {
+    color: var(--obsidian-muted);
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  .provider-account-card.desktop-card.is-compact .account-card-provider-icon {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    border-radius: 9px;
+  }
+
+  .provider-account-card.desktop-card.is-compact .account-card-provider-icon > svg,
+  .provider-account-card.desktop-card.is-compact .account-card-provider-icon > img {
+    width: 20px;
+    height: 20px;
+  }
+
+  .provider-account-card.desktop-card.is-compact .account-card-desktop-actions .account-card-action {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    max-width: 30px;
+    min-height: 30px;
+    max-height: 30px;
+  }
+
+  .provider-account-card.desktop-card.is-compact .account-card-desktop-actions .account-card-action svg,
+  .provider-account-card.desktop-card.is-compact .account-card-desktop-actions .account-card-action .mini-spinner {
+    width: 15px;
+    height: 15px;
+  }
 }
 
 /* The Group pill beside a group's name in its page header (or directly beneath it on a cramped
@@ -1533,12 +1478,7 @@
 }
 
 :root .dashboard-header .edit-bucket-title-btn:hover:not(:disabled),
-:root .dashboard-header .edit-bucket-title-btn:focus-visible {
-  border-color: var(--purple-fill) !important;
-  background: var(--purple-fill) !important;
-  color: var(--purple-on-fill) !important;
-}
-
+:root .dashboard-header .edit-bucket-title-btn:focus-visible,
 :root .dashboard-header .edit-bucket-title-btn:active:not(:disabled) {
   border-color: var(--purple-fill) !important;
   background: var(--purple-fill) !important;
@@ -1585,22 +1525,15 @@
     border: 1px solid var(--obsidian-border);
   }
 
-  .provider-account-card .account-card-identity {
-    min-width: 0;
-  }
-
   .provider-account-card .account-card-identity h2 {
     font-size: 18px;
   }
 
   .provider-account-card .account-card-identity .account-card-email {
-    margin-top: 2px;
     font-size: 12px !important;
     line-height: 1.3 !important;
     color: var(--obsidian-muted);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* The pen: the desktop card's tinted pen. */
@@ -1656,7 +1589,6 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    box-sizing: border-box;
     height: 26px;
     min-height: 26px;
     max-height: 26px;
@@ -1713,13 +1645,6 @@
     color: var(--purple-text);
   }
 
-  .provider-account-card .mobile-dropdown-toggle:active,
-  .provider-account-card .mobile-dropdown-toggle[aria-expanded="true"] {
-    border-color: var(--purple-accent);
-    background: rgb(var(--purple-accent-rgb) / 0.28);
-    color: var(--purple-ink);
-  }
-
   .provider-account-card .mobile-dropdown-toggle svg {
     width: 15px;
     height: 15px;
@@ -1757,13 +1682,9 @@
   }
 
   /* 4px of spacing above and below the bar on mobile for a more compact metric layout. */
-  .desktop-metric .account-metric-track {
-    margin: 4px 0;
-  }
 
   /* Same side inset as the header and meters above (14px). */
   .provider-account-card .limit-resets-section {
-    margin: 0;
     padding: 12px 14px;
   }
 
@@ -1827,7 +1748,6 @@
   .provider-account-card-header:has(.account-card-name-edit-wrap) .account-card-email {
     grid-column: 2;
     grid-row: 2;
-    margin: 0 5px 0 0;
   }
 
   .provider-account-card-header:has(.account-card-name-edit-wrap) .account-card-inline-error {
@@ -1837,92 +1757,17 @@
 
   .provider-account-card-header:has(.account-card-name-edit-wrap) .account-card-updated {
     grid-column: 4 / span 2;
-    grid-row: 1;
     /* Top of the row, which puts the label level with the middle of the lifted box. */
     align-self: start;
   }
 
   .provider-account-card-header:has(.account-card-name-edit-wrap) .account-card-header-meta {
     grid-column: 3 / span 2;
-    grid-row: 2;
   }
 
   .provider-account-card-header:has(.account-card-name-edit-wrap) .account-card-action-stack .mobile-actions-dropdown {
     grid-column: 5;
-    grid-row: 2;
-    justify-self: end;
   }
-}
-
-/* Compact and the % Left / % Used switch on a wide window: at the Accounts page header's top right, out of the flow so
-   the title and description keep their place (like the Usage page's 7D / 30D switch). */
-@media (min-width: 861px) {
-  .dashboard-header > div:has(> .accounts-display-switch) {
-    position: relative;
-    flex: 1 1 auto;
-    min-width: 0;
-    /* Compact (about 100px) and the 16px after it, the label (about 36px), its 8px gap, the % switch
-       (about 132px) and the gap before it. */
-    padding-right: 336px;
-  }
-
-  /* At the header's right edge, the same edge as the Usage page's 7D / 30D switch and the top bar's
-     Add account button. (The cards below stop short of it, at the page's scroll bar.) */
-  .accounts-display-switch {
-    position: absolute;
-    top: 0;
-    right: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  /* The same label as "Period" beside the Usage page's 7D / 30D switch (activity.css). */
-  /* Compact stands apart from the Show label, which names only the % switch. */
-  .accounts-display-switch > .compact-dashboard-toggle {
-    margin-right: 16px;
-  }
-
-  .accounts-display-label {
-    color: var(--obsidian-muted);
-    font-size: 12px;
-    font-weight: 650;
-    letter-spacing: 0.04em;
-    line-height: 1;
-    text-transform: uppercase;
-  }
-
-  .provider-account-card.desktop-card.is-compact .account-card-provider-icon {
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    border-radius: 9px;
-  }
-
-  .provider-account-card.desktop-card.is-compact .account-card-provider-icon > svg,
-  .provider-account-card.desktop-card.is-compact .account-card-provider-icon > img {
-    width: 20px;
-    height: 20px;
-  }
-
-  .provider-account-card.desktop-card.is-compact .account-card-desktop-actions .account-card-action {
-    width: 30px;
-    height: 30px;
-    min-width: 30px;
-    max-width: 30px;
-    min-height: 30px;
-    max-height: 30px;
-    border-radius: 8px;
-  }
-
-  .provider-account-card.desktop-card.is-compact .account-card-desktop-actions .account-card-action svg,
-  .provider-account-card.desktop-card.is-compact .account-card-desktop-actions .account-card-action .mini-spinner {
-    width: 15px;
-    height: 15px;
-  }
-}
-
-@media (max-width: 860px) {
   .provider-account-card.is-compact .account-card-provider-icon {
     width: 32px;
     height: 32px;
@@ -1943,10 +1788,6 @@
   height: 4px;
   margin: 0;
   border-radius: 2px;
-}
-
-.provider-account-card.is-compact .compact-metric-item .account-metric-track > .tone-healthy {
-  background: var(--purple-fill);
 }
 
 .provider-account-card.is-compact .compact-metric-item .account-metric-track.is-hatched {
@@ -1989,13 +1830,6 @@
 
 @layer components {
   /* Signed out: the notice's message wraps beside its one button. */
-  .account-card-error > span {
-    min-width: 0;
-  }
-
-  .account-card-error > .button {
-    flex-shrink: 0;
-  }
 }
 
 /* Out of date: Refresh turns green with a soft ring to point at the fix. Unlayered, because the card

@@ -190,9 +190,6 @@ export function getTooltipPlacement(trigger: HTMLElement): TooltipPlacementConfi
   if (trigger.matches(".top-bar-add-group")) {
     return { placement: "bottom", align: "center", offset: 8, maxWidth: 320 };
   }
-  if (trigger.matches(".add-bucket-header-button")) {
-    return { placement: "bottom", align: "start", offset: 12, maxWidth: 260 };
-  }
   if (
     trigger.matches(
       ".top-bar-add-account, .provider-average, .sidebar-group-edit-btn, .mobile-sidebar-close-btn, .dashboard-header-actions .sidebar-section-button",
@@ -205,7 +202,7 @@ export function getTooltipPlacement(trigger: HTMLElement): TooltipPlacementConfi
   }
   if (
     trigger.matches(
-      ".account-name-edit, .account-name-confirm, .account-name-cancel, .edit-bucket-title-btn, .delete-bucket-title-btn, .account-card-provider-icon, .add-account-header-button, .mobile-sidebar-toggle-btn",
+      ".account-name-edit, .account-name-confirm, .account-name-cancel, .edit-bucket-title-btn, .account-card-provider-icon, .mobile-sidebar-toggle-btn",
     )
   ) {
     return { placement: "bottom", align: "start", offset: 10 };

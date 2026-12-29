@@ -5,17 +5,10 @@
   --pairing-pad-x: 24px;
 }
 
-@media (max-width: 860px) {
-  .pairing-modal {
-    --pairing-pad-x: 16px;
-  }
-}
-
 .pairing-modal button,
 .pairing-modal .button,
 .pairing-modal input {
   touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .pairing-subtitle,
@@ -48,15 +41,12 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 16px;
   width: 100%;
+  gap: 14px;
 }
 
 .pairing-host-content .pairing-instruction {
   max-width: 320px;
-  font-size: 0.84rem;
-  color: var(--obsidian-text);
-  margin: 0;
 }
 
 .modal-card.pairing-modal:has(.pairing-host-content) .pairing-subtitle,
@@ -69,10 +59,6 @@
   margin-bottom: 16px !important;
 }
 
-.modal-card.pairing-modal .pairing-host-content > p.pairing-instruction {
-  margin: 0 !important;
-}
-
 .pairing-scanner-controls {
   display: flex;
   gap: 10px;
@@ -81,7 +67,8 @@
   margin-top: 4px;
 }
 
-.pairing-scanner-controls .button {
+.pairing-scanner-controls .button,
+.pairing-code-hero > .pairing-code-hero-tag {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -95,7 +82,6 @@
 .pairing-modal > .error-panel.modal-error {
   margin-top: 12px;
   width: 100%;
-  box-sizing: border-box;
 }
 
 .pairing-panel-status .pairing-nav-row + .error-panel {
@@ -140,10 +126,10 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 16px;
   width: 100%;
   margin: 0;
   padding: 0;
+  gap: 14px;
 }
 
 .modal-card.pairing-modal .pairing-code-entry-view > *,
@@ -267,12 +253,14 @@
   gap: 8px 6px;
 }
 
-.pairing-code-tiles.is-long .pairing-code-tile {
+.pairing-code-tiles.is-long .pairing-code-tile,
+.pairing-code-digits.is-long .pairing-code-digit {
   width: auto;
   height: 48px;
 }
 
-.pairing-code-tiles.is-long .pairing-code-tile.group-start {
+.pairing-code-tiles.is-long .pairing-code-tile.group-start,
+.pairing-code-digits.is-long .pairing-code-digit.group-start {
   grid-column: 5;
   margin-left: 0;
 }
@@ -285,15 +273,6 @@
 @keyframes pairing-tile-wait {
   0%, 100% { background: color-mix(in srgb, var(--purple-accent) 7%, var(--obsidian-surface-low)); }
   50% { background: color-mix(in srgb, var(--purple-accent) 16%, var(--obsidian-surface-low)); }
-}
-
-@media (max-width: 360px) {
-  .pairing-code-tiles { gap: 6px; }
-  .pairing-code-tile { width: 34px; height: 44px; font-size: 1.3rem; }
-  .pairing-code-tile.group-start { margin-left: 8px; }
-  .pairing-code-tiles.is-long { gap: 6px; }
-  .pairing-code-tiles.is-long .pairing-code-tile { height: 44px; }
-  .pairing-code-tiles.is-long .pairing-code-tile.group-start { margin-left: 0; }
 }
 
 /* Which way this device is going, on the two code screens: the sender's is filled and the
@@ -415,6 +394,11 @@
 }
 
 @media (max-width: 360px) {
+  .pairing-code-tile { width: 34px; height: 44px; font-size: 1.3rem; }
+  .pairing-code-tile.group-start { margin-left: 8px; }
+  .pairing-code-tiles.is-long { gap: 6px; }
+  .pairing-code-tiles.is-long .pairing-code-tile { height: 44px; }
+
   .pairing-security-note {
     font-size: 0.7rem;
     gap: 5px;
@@ -462,7 +446,6 @@
   box-shadow:
     0 10px 26px color-mix(in srgb, var(--black) 36%, transparent),
     0 2px 8px color-mix(in srgb, var(--black) 24%, transparent);
-  box-sizing: border-box;
 }
 
 .pairing-role-card {
@@ -481,7 +464,6 @@
   color: var(--obsidian-text);
   font: inherit;
   touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .pairing-role-card + .pairing-role-card {
@@ -493,6 +475,16 @@
     z-index: 1;
     border-color: var(--obsidian-purple-strong);
     background: var(--purple-surface);
+  }
+  .modal-card.pairing-modal .pairing-settings-toggle:hover {
+    border-color: var(--obsidian-purple-strong);
+    background: var(--purple-surface);
+  }
+
+  .pairing-settings-toggle .toggle:hover:not(:disabled),
+  .pairing-settings-toggle:hover .toggle:not(:disabled) {
+    background-color: var(--purple-surface);
+    outline-color: var(--obsidian-purple-strong);
   }
 }
 
@@ -518,7 +510,8 @@
   border-radius: 0 0 14px 14px;
 }
 
-.pairing-role-card:disabled {
+.pairing-role-card:disabled,
+.pairing-file-send-view .pairing-file-save-link:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -593,15 +586,6 @@
   margin: 0;
 }
 
-/* The file transfer's "share again" and "save to a file" links, side by side above its buttons. */
-.pairing-file-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 2px 14px;
-  margin: -4px 0 14px;
-}
-
 /* A row with one button (the file transfer's Done) centers it instead of leaving it on the left. */
 .pairing-nav-row.is-single {
   justify-content: center;
@@ -635,6 +619,10 @@
   margin: 0 0 -8px;
 }
 @media (max-width: 860px) {
+  .pairing-modal {
+    --pairing-pad-x: 16px;
+  }
+
   .pairing-panel-status[role="alert"] .pairing-nav-row + .error-panel {
     margin-bottom: -4px;
   }
@@ -646,7 +634,8 @@
   color: var(--obsidian-text);
 }
 
-.pairing-panel-status p {
+.pairing-panel-status p,
+.pairing-completed-text {
   margin: 0;
   font-size: 0.825rem;
   color: var(--obsidian-muted);
@@ -706,21 +695,6 @@
   margin-top: 6px;
 }
 
-.pairing-sas-waiting-note {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 0.8rem;
-  color: var(--obsidian-purple);
-  background: rgb(var(--purple-accent-rgb) / 0.1);
-  border: 1px solid rgb(var(--purple-accent-rgb) / 0.3);
-  padding: 8px 14px;
-  border-radius: 8px;
-  margin-top: 6px;
-  animation: fadeIn 0.2s ease-in-out;
-}
-
 /* Also sync settings and layout: a quiet row with the app's switch, under the choices it applies
    to, the same width as them. */
 .modal-card.pairing-modal .pairing-settings-toggle {
@@ -735,38 +709,15 @@
   background: color-mix(in srgb, var(--obsidian-text) 3%, transparent);
   cursor: pointer;
   text-align: left;
-  box-sizing: border-box;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .pairing-settings-toggle .toggle {
-  flex: none;
-  outline: 1px solid var(--obsidian-border-strong);
-  outline-offset: 0;
   transition: outline-color 140ms ease, background-color 140ms ease;
 }
 
 .pairing-settings-toggle .toggle.on {
   outline-color: var(--purple-fill);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .modal-card.pairing-modal .pairing-settings-toggle:hover {
-    border-color: var(--obsidian-purple-strong);
-    background: var(--purple-surface);
-  }
-
-  .pairing-settings-toggle .toggle:hover:not(:disabled),
-  .pairing-settings-toggle:hover .toggle:not(:disabled) {
-    background-color: var(--purple-surface);
-    outline-color: var(--obsidian-purple-strong);
-  }
-
-  .pairing-settings-toggle .toggle.on:hover:not(:disabled),
-  .pairing-settings-toggle:hover .toggle.on:not(:disabled) {
-    background-color: var(--purple-fill-hover);
-    outline-color: var(--obsidian-purple-strong);
-  }
 }
 
 .pairing-settings-toggle-text {
@@ -852,13 +803,6 @@
   color: var(--obsidian-muted);
 }
 
-.pairing-completed-text {
-  font-size: 0.825rem;
-  color: var(--obsidian-muted);
-  margin: 0;
-  max-width: 320px;
-}
-
 .pairing-done-btn {
   margin-top: 6px;
   min-width: 130px;
@@ -881,21 +825,17 @@
 
 /* Sending by AirDrop or Quick Share: the system share sheet rises over the lower half of a phone
    screen, so the dialog sits at the top, keeping its steps and instructions in view above it. */
+/* Mobile Keyboard Adaptation: shrink the backdrop to the space above the on-screen keyboard and
+   safely center the full-size modal between the status bar and keyboard without squeezing it. */
 @media (max-width: 768px) {
   .modal-backdrop:has(.pairing-modal.view-file-send) {
     align-items: flex-start;
-    padding-top: calc(max(var(--android-safe-top, 0px), env(safe-area-inset-top, 0px), 16px) + 8px);
   }
 
   /* A dialog centres itself with auto margins (`.modal-card`); this one starts at the top. */
   .modal-card.pairing-modal.view-file-send {
     margin-top: 0;
   }
-}
-
-/* Mobile Keyboard Adaptation: shrink the backdrop to the space above the on-screen keyboard and
-   safely center the full-size modal between the status bar and keyboard without squeezing it. */
-@media (max-width: 768px) {
   .modal-backdrop.keyboard-open:has(.pairing-modal),
   .modal-backdrop.keyboard-open:has(.provider-connection-modal),
   .modal-backdrop.keyboard-open:has(.bucket-modal-card),
@@ -915,7 +855,6 @@
     padding-bottom: 12px !important;
     overflow-y: auto !important;
     overscroll-behavior: contain !important;
-    -webkit-overflow-scrolling: touch !important;
   }
 
   .modal-card.pairing-modal,
@@ -1052,7 +991,6 @@
   width: 100%;
   border-radius: 16px;
   box-shadow: none;
-  box-sizing: border-box;
   user-select: text;
 }
 
@@ -1083,12 +1021,6 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--obsidian-muted);
-}
-
-.pairing-code-hero > .pairing-code-hero-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .pairing-code-hero:not(.pairing-code-entry-hero) > .pairing-code-hero-tag {
@@ -1167,22 +1099,11 @@
   gap: 8px 6px;
 }
 
-.pairing-code-digits.is-long .pairing-code-digit {
-  width: auto;
-  height: 48px;
-}
-
-.pairing-code-digits.is-long .pairing-code-digit.group-start {
-  grid-column: 5;
-  margin-left: 0;
-}
-
 @media (max-width: 360px) {
   .pairing-code-digit { width: 34px; height: 44px; font-size: 1.3rem; }
   .pairing-code-digit.group-start { margin-left: 8px; }
   .pairing-code-digits.is-long { gap: 6px; }
   .pairing-code-digits.is-long .pairing-code-digit { height: 44px; }
-  .pairing-code-digits.is-long .pairing-code-digit.group-start { margin-left: 0; }
 }
 
 .pairing-code-expiry {
@@ -1203,7 +1124,6 @@
 
 .pairing-code-expiry-track {
   max-width: 220px;
-  height: 3px;
 }
 
 /* A quiet, animated pulsing indicator beside what this device is waiting for. */
@@ -1291,7 +1211,6 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--obsidian-text) 4%, transparent);
   text-align: left;
-  box-sizing: border-box;
 }
 
 .pairing-discover-note-copy {
@@ -1312,14 +1231,6 @@
 .pairing-discover-note strong {
   color: var(--text);
   font-weight: 650;
-}
-
-.pairing-host-content {
-  gap: 14px;
-}
-
-.pairing-code-entry-view {
-  gap: 14px;
 }
 
 .pairing-code-entry-view .pairing-code-actions {
@@ -1361,7 +1272,8 @@
   font-weight: 700;
 }
 
-.pairing-transfer-step-mark svg {
+.pairing-transfer-step-mark svg,
+.pairing-send-step-mark svg {
   width: 14px;
   height: 14px;
   stroke-width: 2.6;
@@ -1389,14 +1301,6 @@
   box-shadow: 0 0 0 4px rgb(var(--purple-accent-rgb) / 0.1);
 }
 
-.pairing-file-view .pairing-file-links {
-  flex-direction: column;
-  align-items: stretch;
-  width: 100%;
-  gap: 10px;
-  margin: 0;
-}
-
 .pairing-file-send-view {
   padding: 0;
   gap: 14px;
@@ -1421,7 +1325,6 @@
     0 10px 26px color-mix(in srgb, var(--black) 36%, transparent),
     0 2px 8px color-mix(in srgb, var(--black) 24%, transparent);
   overflow: hidden;
-  box-sizing: border-box;
 }
 
 .pairing-send-steps li {
@@ -1447,12 +1350,6 @@
   color: var(--obsidian-muted);
   font-size: 0.75rem;
   font-weight: 700;
-}
-
-.pairing-send-step-mark svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.6;
 }
 
 .pairing-send-steps li.is-done .pairing-send-step-mark {
@@ -1502,7 +1399,6 @@
   background: color-mix(in srgb, var(--obsidian-text) 4%, transparent);
   border: 0;
   border-radius: 12px;
-  box-sizing: border-box;
   text-align: left;
 }
 
@@ -1557,11 +1453,6 @@
 .pairing-file-send-view .pairing-file-save-link:hover:not(:disabled),
 .pairing-file-send-view .pairing-file-save-link:focus-visible {
   color: var(--obsidian-purple);
-}
-
-.pairing-file-send-view .pairing-file-save-link:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .pairing-file-send-view .pairing-file-send-actions {

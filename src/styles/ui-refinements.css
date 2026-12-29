@@ -1,24 +1,19 @@
-.provider-summary-track > span,
 .account-metric-track > span {
   background: var(--obsidian-purple-strong);
 }
 
-.provider-summary-track > .tone-healthy,
 .account-metric-track > .tone-healthy {
   background: var(--obsidian-purple-strong) !important;
 }
 
-.provider-summary-track > .tone-warning,
 .account-metric-track > .tone-warning {
   background: var(--obsidian-amber) !important;
 }
 
-.provider-summary-track > .tone-critical,
 .account-metric-track > .tone-critical {
   background: var(--danger-fill) !important;
 }
 
-.provider-summary-track > .tone-neutral,
 .account-metric-track > .tone-neutral {
   background: var(--c-69656d) !important;
 }
@@ -30,7 +25,6 @@
   height: 20px;
   min-height: 20px;
   max-height: 20px;
-  box-sizing: border-box;
   padding: 1px 4px;
   margin: 0;
   border-radius: 3px;
@@ -62,15 +56,6 @@
   flex-shrink: 0;
 }
 
-/* The column is taller than the buttons (a status line can sit above the plan
-   badge), so lift it until the badge, not the whole column, is centered on them.
-   The phone layout lays this out differently and resets the margin. */
-@media (min-width: 861px) {
-  .account-card-header-meta {
-    margin-bottom: 4px;
-  }
-}
-
 .account-card-action-stack {
   display: flex;
   flex-direction: column;
@@ -82,13 +67,15 @@
 }
 
 .account-card-name-actions {
-  flex-shrink: 0;
   margin: 0;
   padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
 }
 
 .account-card-action {
-  box-sizing: border-box;
   display: inline-grid;
   place-items: center;
   width: 28px;
@@ -118,7 +105,6 @@
 .account-name-cancel {
   display: inline-grid;
   place-items: center;
-  box-sizing: border-box;
   width: 24px;
   height: 24px !important;
   min-width: 24px !important;
@@ -127,9 +113,7 @@
   border-width: 1px;
   border-style: solid;
   border-radius: 4px;
-  cursor: pointer;
   vertical-align: middle;
-  position: relative;
 }
 
 /* Same 24px box as the account-card pen. On a wide window the title row stays the
@@ -138,84 +122,21 @@
 .edit-bucket-title-btn {
   display: inline-grid;
   place-items: center;
-  box-sizing: border-box;
   width: 24px;
   height: 24px !important;
   min-width: 24px !important;
   min-height: 24px !important;
   padding: 0;
-  border-width: 1px;
-  border-style: solid;
   border-radius: 4px;
   cursor: pointer;
   vertical-align: middle;
   position: relative;
-}
-
-.delete-bucket-title-btn {
-  display: inline-grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 24px;
-  height: 24px !important;
-  min-width: 24px !important;
-  min-height: 24px !important;
-  padding: 0;
-  border-width: 1px;
-  border-style: solid;
-  border-radius: 4px;
-  cursor: pointer;
-  vertical-align: middle;
-  position: relative;
-  flex-shrink: 0;
-  color: var(--white);
-  border-color: var(--danger-line);
-  background: var(--danger-fill);
-  box-shadow: none;
-  transition: background 150ms ease, transform 100ms ease, border-color 150ms ease, color 150ms ease;
-}
-
-.delete-bucket-title-btn svg {
-  color: var(--white);
-  transition: color 150ms ease;
-}
-
-.delete-bucket-title-btn:hover:not(:disabled),
-.delete-bucket-title-btn:focus-visible {
-  color: var(--white) !important;
-  border-color: var(--danger-line-hover) !important;
-  background: var(--danger-fill-hover) !important;
-  box-shadow: none !important;
-}
-
-.delete-bucket-title-btn:hover:not(:disabled) svg,
-.delete-bucket-title-btn:focus-visible svg {
-  color: var(--white) !important;
-}
-
-.delete-bucket-title-btn:active:not(:disabled) {
-  color: var(--white) !important;
-  border-color: var(--danger-line-active) !important;
-  background: var(--danger-fill-active) !important;
-  box-shadow: none !important;
-  transform: scale(0.95);
-}
-
-.delete-bucket-title-btn:active:not(:disabled) svg {
-  color: var(--white) !important;
-}
-
-@media (min-width: 861px) {
-  .dashboard-header .dashboard-title-row:has(.edit-bucket-title-btn) {
-    height: calc(15px * 1.15);
-  }
 }
 
 .account-name-edit::before,
 .account-name-confirm::before,
 .account-name-cancel::before,
-.edit-bucket-title-btn::before,
-.delete-bucket-title-btn::before {
+.edit-bucket-title-btn::before {
   content: "";
   position: absolute;
   top: 50%;
@@ -257,9 +178,7 @@
 .account-name-edit svg,
 .account-name-confirm svg,
 .account-name-confirm .mini-spinner,
-.account-name-cancel svg,
-.edit-bucket-title-btn svg,
-.delete-bucket-title-btn svg {
+.edit-bucket-title-btn svg {
   width: 13px !important;
   height: 13px !important;
 }
@@ -308,43 +227,31 @@
   color: var(--c-ffffff) !important;
 }
 
-@media (max-width: 860px), (hover: none), (pointer: coarse) {
-  .account-name-confirm:not(:disabled) {
-    color: var(--white) !important;
-    border-color: var(--success-line-hover) !important;
-    background: var(--success-fill-hover) !important;
-  }
-}
-
 .account-name-confirm:hover:not(:disabled),
-.account-name-confirm:focus-visible {
+.account-name-confirm:focus-visible,
+.account-card-action.refresh-action:hover:not(:disabled) {
   color: var(--white) !important;
   border-color: var(--success-line-hover) !important;
   background: var(--success-fill-hover) !important;
 }
 
-.account-name-confirm:active:not(:disabled) {
+.account-name-confirm:active:not(:disabled),
+.account-card-action.refresh-action:active:not(:disabled) {
   color: var(--white) !important;
   border-color: var(--success-line-active) !important;
   background: var(--success-fill-active) !important;
 }
 
-@media (max-width: 860px), (hover: none), (pointer: coarse) {
-  .account-name-cancel:not(:disabled) {
-    color: var(--white) !important;
-    border-color: var(--danger-line-hover) !important;
-    background: var(--danger-fill-hover) !important;
-  }
-}
-
 .account-name-cancel:hover:not(:disabled),
-.account-name-cancel:focus-visible {
+.account-name-cancel:focus-visible,
+.account-card-action.remove-action:hover:not(:disabled) {
   color: var(--white) !important;
   border-color: var(--danger-line-hover) !important;
   background: var(--danger-fill-hover) !important;
 }
 
-.account-name-cancel:active:not(:disabled) {
+.account-name-cancel:active:not(:disabled),
+.account-card-action.remove-action:active:not(:disabled) {
   color: var(--white) !important;
   border-color: var(--danger-line-active) !important;
   background: var(--danger-fill-active) !important;
@@ -377,18 +284,6 @@
   background: var(--c-85-15-15-a420);
 }
 
-.account-card-action.remove-action:hover:not(:disabled) {
-  color: var(--white) !important;
-  border-color: var(--danger-line-hover) !important;
-  background: var(--danger-fill-hover) !important;
-}
-
-.account-card-action.remove-action:active:not(:disabled) {
-  color: var(--white) !important;
-  border-color: var(--danger-line-active) !important;
-  background: var(--danger-fill-active) !important;
-}
-
 .account-card-action.move-action {
   color: var(--c-ddd7e2);
   border-color: var(--c-ddd7e2);
@@ -411,18 +306,6 @@
   color: var(--obsidian-green);
   border-color: var(--obsidian-green);
   background: var(--c-0-56-36-a420);
-}
-
-.account-card-action.refresh-action:hover:not(:disabled) {
-  color: var(--white) !important;
-  border-color: var(--success-line-hover) !important;
-  background: var(--success-fill-hover) !important;
-}
-
-.account-card-action.refresh-action:active:not(:disabled) {
-  color: var(--white) !important;
-  border-color: var(--success-line-active) !important;
-  background: var(--success-fill-active) !important;
 }
 
 .account-card-action,
@@ -474,22 +357,11 @@
   display: block;
 }
 
-.account-usage-metric .metric-header-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  margin: 0 0 2px;
-}
-
 .account-usage-metric .metric-value-row {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-width: 0;
 }
 
 .account-usage-metric .metric-full-value {
@@ -498,7 +370,6 @@
 
 .account-usage-metric .account-metric-track {
   flex: 1 1 0;
-  min-width: 0;
   width: auto;
 }
 
@@ -536,9 +407,31 @@
    navigation inset) plus a little past the last row, so that row can be scrolled clear of the
    bar. padding-bottom is !important because the mobile .dashboard-scroll padding shorthand
    already is. */
+/* On small screens the sync status line (with Refresh All and Settings) sits at the bottom of the drawer. */
 @media (max-width: 860px) {
   .obsidian-shell.has-bottom-nav .dashboard-scroll {
     padding-bottom: calc(var(--bottom-nav-height, 0px) + 10px) !important;
+  }
+
+  .account-card-header-meta {
+    margin: 0;
+    padding: 0;
+  }
+  .obsidian-shell aside.sidebar {
+    padding-bottom: max(74px, calc(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)) + 62px)) !important;
+  }
+
+  .obsidian-shell .sidebar-sync-status {
+    position: absolute;
+    bottom: max(12px, var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)));
+    left: max(16px, calc(var(--safe-area-left, env(safe-area-inset-left, 0px)) + 14px));
+    right: max(16px, calc(var(--safe-area-right, env(safe-area-inset-right, 0px)) + 14px));
+    margin: 0;
+    /* The text stays on the left and the buttons on the right as the drawer
+       resizes. The cards above sit 2px in from the sidebar padding, so match
+       that inset and the settings button shares their right edge. */
+    gap: 8px;
+    padding: 12px 2px 0;
   }
 }
 
@@ -554,7 +447,17 @@
    edge) float over the main area instead of being cut off. visible cannot scroll either. It is
    limited to where the sidebar is on screen: a closed mobile sidebar sits off to the left, and
    its resize handle would poke into view. */
+/* The column is taller than the buttons (a status line can sit above the plan
+   badge), so lift it until the badge, not the whole column, is centered on them.
+   The phone layout lays this out differently and resets the margin. */
 @media (min-width: 861px) {
+  .account-card-header-meta {
+    margin-bottom: 4px;
+  }
+  .dashboard-header .dashboard-title-row:has(.edit-bucket-title-btn) {
+    height: calc(15px * 1.15);
+  }
+
   .obsidian-shell .sidebar {
     overflow: visible;
   }
@@ -566,14 +469,12 @@
 
 .obsidian-shell .provider-list {
   flex: 1 1 auto;
-  min-height: 0;
   max-height: 100%;
   overscroll-behavior: contain;
 }
 
 .obsidian-shell .dashboard-content {
   display: flex;
-  flex-direction: column;
   min-height: 0;
   height: 100%;
   overflow: hidden;
@@ -603,6 +504,7 @@
   display: none !important;
 }
 
+/* 1px under the row makes the space below the time match the space above the title. */
 @media (min-width: 861px) {
   .obsidian-shell .dashboard-scroll {
     /* Always keep the 6px classic track, plus --scrollbar-gap so cards do not
@@ -641,6 +543,12 @@
 
   .obsidian-shell .settings-style-content .dashboard-scroll > .settings-card:last-of-type {
     margin-bottom: 0;
+  }
+  .obsidian-shell .sidebar-sync-status {
+    padding-bottom: 1px;
+  }
+  .pull-to-refresh-indicator {
+    display: none !important;
   }
 }
 
@@ -686,12 +594,6 @@
   content: "";
   position: absolute;
   inset: 0 -4px 0 -8px;
-}
-
-@media (hover: hover) {
-  .scroll-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
-  }
 }
 
 .scroll-thumb:active {
@@ -744,12 +646,6 @@
   -webkit-user-drag: none;
 }
 
-.provider-summary-row:not(.is-all-row) *,
-.provider-summary-row[data-reorder-enabled="true"] *,
-.provider-account-card[data-reorder-enabled="true"] * {
-  cursor: inherit;
-}
-
 .provider-account-card[data-reorder-enabled="true"]:active,
 .provider-summary-row:not(.is-all-row):active,
 .provider-summary-row.is-dragging,
@@ -797,13 +693,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   transform: none;
 }
 
-.account-card-name-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-
 .account-card-metrics.multi-row-metrics {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 28px;
@@ -814,20 +703,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   padding-left: 0;
   padding-right: 0;
   border-left: 0;
-}
-
-@media (max-width: 860px) {
-
-  .account-card-header-meta {
-    margin: 0;
-    padding: 0;
-  }
-
-  .account-card-name-actions {
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-  }
 }
 
 /* In-App Usage Alert Toasts (desktop only; top right) */
@@ -945,7 +820,8 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   margin-top: 1px;
 }
 
-.usage-alert-toast-icon svg {
+.usage-alert-toast-icon svg,
+.pull-to-refresh-indicator .pull-to-refresh-icon svg {
   width: 18px;
   height: 18px;
 }
@@ -1047,7 +923,9 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   height: 14px;
 }
 
-.usage-alert-toast-close:hover {
+.usage-alert-toast-close:hover,
+.usage-alert-toast-item-close:hover,
+.app-error-dismiss:hover {
   color: var(--c-ffffff);
   background: var(--c-255-255-255-a100);
 }
@@ -1109,11 +987,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   display: grid;
   place-items: center;
   flex-shrink: 0;
-}
-
-.usage-alert-toast-item-close:hover {
-  color: var(--c-ffffff);
-  background: var(--c-255-255-255-a100);
 }
 
 .usage-alert-toast-item-close svg {
@@ -1214,11 +1087,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   height: 14px;
 }
 
-.app-error-dismiss:hover {
-  color: var(--c-ffffff);
-  background: var(--c-255-255-255-a100);
-}
-
 /* Last-synced line at the bottom of the sidebar, with the refresh button */
 .sidebar-sync-status {
   flex: 0 0 auto;
@@ -1276,7 +1144,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   background: var(--purple-surface);
   border-color: var(--obsidian-purple-strong);
   color: var(--c-ffffff);
-  box-shadow: none;
 }
 
 .sidebar-settings-btn:hover:not(:disabled) svg {
@@ -1287,7 +1154,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   background: var(--purple-surface-active);
   border-color: var(--obsidian-purple-strong);
   color: var(--c-ffffff);
-  box-shadow: none;
   transform: scale(0.95);
 }
 
@@ -1296,7 +1162,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
 }
 
 .sidebar-settings-btn:focus-visible {
-  outline: 2px solid var(--purple);
   outline-offset: 2px;
   border-color: var(--obsidian-purple-strong);
   color: var(--c-ffffff);
@@ -1383,33 +1248,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   background: var(--obsidian-purple);
 }
 
-/* 1px under the row makes the space below the time match the space above the title. */
-@media (min-width: 861px) {
-  .obsidian-shell .sidebar-sync-status {
-    padding-bottom: 1px;
-  }
-}
-
-/* On small screens the sync status line (with Refresh All and Settings) sits at the bottom of the drawer. */
-@media (max-width: 860px) {
-  .obsidian-shell aside.sidebar {
-    padding-bottom: max(74px, calc(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)) + 62px)) !important;
-  }
-
-  .obsidian-shell .sidebar-sync-status {
-    position: absolute;
-    bottom: max(12px, var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)));
-    left: max(16px, calc(var(--safe-area-left, env(safe-area-inset-left, 0px)) + 14px));
-    right: max(16px, calc(var(--safe-area-right, env(safe-area-inset-right, 0px)) + 14px));
-    margin: 0;
-    /* The text stays on the left and the buttons on the right as the drawer
-       resizes. The cards above sit 2px in from the sidebar padding, so match
-       that inset and the settings button shares their right edge. */
-    gap: 8px;
-    padding: 12px 2px 0;
-  }
-}
-
 /* Pull-to-refresh (Chrome-style mobile gesture) */
 .pull-to-refresh-indicator {
   position: absolute;
@@ -1441,11 +1279,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   transition: color 150ms ease;
 }
 
-.pull-to-refresh-indicator .pull-to-refresh-icon svg {
-  width: 18px;
-  height: 18px;
-}
-
 .pull-to-refresh-indicator.is-primed {
   border-color: var(--obsidian-purple-strong);
   background: var(--purple-surface);
@@ -1456,19 +1289,14 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   color: var(--c-ffffff);
 }
 
-.pull-to-refresh-indicator.is-refreshing .pull-to-refresh-icon {
+.pull-to-refresh-indicator.is-refreshing .pull-to-refresh-icon,
+.sidebar-refresh-btn.spinning svg {
   animation: obsidian-spin 800ms linear infinite;
   color: var(--obsidian-purple-strong);
 }
 
 .pull-to-refresh-indicator.is-settling {
   transition: transform 250ms ease, opacity 200ms ease;
-}
-
-@media (min-width: 861px) {
-  .pull-to-refresh-indicator {
-    display: none !important;
-  }
 }
 
 /* Settings: neutral secondary outlined actions (View, Copy, Clear) */
@@ -1588,6 +1416,9 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
     background-color: var(--purple-fill-hover) !important;
     outline-color: var(--obsidian-purple-strong);
   }
+  :root[data-theme="light"] .settings-style-content .toggle:hover:not(:disabled) {
+    outline-color: var(--obsidian-purple-strong);
+  }
 }
 
 /* The resting outline above beats the global :focus-visible ring. Restore the
@@ -1700,7 +1531,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   border: 1px solid var(--obsidian-border-strong) !important;
   border-radius: 50% !important;
   color: var(--muted) !important;
-  box-sizing: border-box;
   width: 32px;
   height: 32px;
   min-width: 32px;
@@ -1753,16 +1583,26 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   transition: color 150ms ease;
 }
 
+/* Hover only on devices that hover, so a tap on a phone does not leave it stuck red. */
 @media (hover: hover) {
+  .scroll-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+
   .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):hover:not(:disabled) {
     background: var(--purple-surface) !important;
     border-color: var(--obsidian-purple-strong) !important;
     color: var(--c-ffffff) !important;
-    box-shadow: none !important;
   }
 
   .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):hover:not(:disabled) svg {
     color: var(--c-ffffff) !important;
+  }
+  .sidebar-mobile-header .mobile-sidebar-close-btn:hover:not(:disabled),
+  .mobile-sidebar-close-btn:hover:not(:disabled) {
+    background: var(--danger-fill-hover) !important;
+    border-color: var(--danger-line-hover) !important;
+    color: var(--white) !important;
   }
 }
 
@@ -1770,7 +1610,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   background: var(--purple-surface) !important;
   border-color: var(--obsidian-purple-strong) !important;
   color: var(--c-ffffff) !important;
-  box-shadow: none !important;
 }
 
 .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):focus-visible svg {
@@ -1781,22 +1620,11 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   background: var(--purple-surface-active) !important;
   border-color: var(--obsidian-purple-strong) !important;
   color: var(--c-ffffff) !important;
-  box-shadow: none !important;
   transform: scale(0.95);
 }
 
 .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):active:not(:disabled) svg {
   color: var(--c-ffffff) !important;
-}
-
-/* Hover only on devices that hover, so a tap on a phone does not leave it stuck red. */
-@media (hover: hover) {
-  .sidebar-mobile-header .mobile-sidebar-close-btn:hover:not(:disabled),
-  .mobile-sidebar-close-btn:hover:not(:disabled) {
-    background: var(--danger-fill-hover) !important;
-    border-color: var(--danger-line-hover) !important;
-    color: var(--white) !important;
-  }
 }
 
 .sidebar-mobile-header .mobile-sidebar-close-btn:focus-visible,
@@ -1855,11 +1683,17 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
 }
 
 @media (max-width: 860px), (hover: none), (pointer: coarse) {
+  .account-name-confirm:not(:disabled) {
+    color: var(--white) !important;
+    border-color: var(--success-line-hover) !important;
+    background: var(--success-fill-hover) !important;
+  }
+  .account-name-cancel:not(:disabled),
   .sidebar-mobile-header .mobile-sidebar-close-btn:not(:disabled),
   .mobile-sidebar-close-btn:not(:disabled) {
-    background: var(--danger-fill-hover) !important;
-    border-color: var(--danger-line-hover) !important;
     color: var(--white) !important;
+    border-color: var(--danger-line-hover) !important;
+    background: var(--danger-fill-hover) !important;
   }
 }
 
@@ -1897,7 +1731,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
 :root[data-theme="light"] .settings-account-refresh .custom-dropdown-container.open .custom-dropdown-trigger:active:not(:disabled) {
   background: var(--purple-surface-active) !important;
   background-color: var(--purple-surface-active) !important;
-  border-color: var(--obsidian-purple-strong) !important;
   color: var(--obsidian-text) !important;
 }
 
@@ -1924,15 +1757,8 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-account-card i
   background: #958ea0;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  :root[data-theme="light"] .settings-style-content .toggle:hover:not(:disabled) {
-    outline-color: var(--obsidian-purple-strong);
-  }
-}
-
 :root[data-theme="light"] .settings-style-content .toggle:focus-visible {
   outline: 2px solid var(--purple);
-  outline-offset: 2px;
 }
 
 /* The Android status bar is transparent with light (white) icons. Paint the inset
@@ -1966,11 +1792,6 @@ html::after {
 :root[data-theme="light"] .sidebar-refresh-btn.spinning,
 :root[data-theme="light"] .sidebar-refresh-btn.spinning:disabled {
   background: var(--white);
-}
-
-.sidebar-refresh-btn.spinning svg {
-  animation: obsidian-spin 800ms linear infinite;
-  color: var(--obsidian-purple-strong);
 }
 
 /* Light theme: the account card's action buttons share one quiet white button with a neutral
@@ -2026,7 +1847,6 @@ html::after {
   color: var(--purple-on-fill) !important;
   border-color: var(--purple-fill-line) !important;
   background: var(--purple-fill-hover) !important;
-  box-shadow: none !important;
 }
 
 :root .account-name-edit:hover:not(:disabled) svg,
@@ -2036,43 +1856,6 @@ html::after {
 :root .edit-bucket-title-btn:focus-visible svg,
 :root .edit-bucket-title-btn:active:not(:disabled) svg {
   color: var(--purple-on-fill) !important;
-}
-
-/* The group delete trashcan button uses a solid red fill and white icon, matching
-   the destructive action style in both themes. */
-:root .delete-bucket-title-btn {
-  color: var(--white) !important;
-  border-color: var(--danger-line) !important;
-  background: var(--danger-fill) !important;
-}
-
-:root .delete-bucket-title-btn svg {
-  color: var(--white) !important;
-}
-
-:root .delete-bucket-title-btn:hover:not(:disabled),
-:root .delete-bucket-title-btn:focus-visible {
-  color: var(--white) !important;
-  border-color: var(--danger-line-hover) !important;
-  background: var(--danger-fill-hover) !important;
-  box-shadow: none !important;
-}
-
-:root .delete-bucket-title-btn:hover:not(:disabled) svg,
-:root .delete-bucket-title-btn:focus-visible svg {
-  color: var(--white) !important;
-}
-
-:root .delete-bucket-title-btn:active:not(:disabled) {
-  color: var(--white) !important;
-  border-color: var(--danger-line-active) !important;
-  background: var(--danger-fill-active) !important;
-  box-shadow: none !important;
-  transform: scale(0.95);
-}
-
-:root .delete-bucket-title-btn:active:not(:disabled) svg {
-  color: var(--white) !important;
 }
 
 /* Settings > Data: the destructive row's title is red, and a failure shows under the card. */

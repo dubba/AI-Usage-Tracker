@@ -238,7 +238,6 @@
   .top-bar-segmented button:focus-visible,
   .top-bar-icon-button:focus-visible,
   .top-bar-add-account:focus-visible {
-    outline: 2px solid var(--purple-accent);
     outline-offset: 2px;
   }
 }

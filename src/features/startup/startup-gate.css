@@ -5,7 +5,6 @@
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  box-sizing: border-box;
   overflow-y: auto;
   background: var(--obsidian-canvas);
   color: var(--obsidian-text);
@@ -16,7 +15,6 @@
   width: 100%;
   max-width: 520px;
   padding: 28px 24px;
-  box-sizing: border-box;
   background: var(--obsidian-surface-low);
   border: 1px solid var(--obsidian-border);
   border-radius: 14px;
@@ -62,7 +60,8 @@
   cursor: progress;
 }
 
-.startup-gate-retry:focus-visible {
+.startup-gate-retry:focus-visible,
+.startup-gate-secondary:focus-visible {
   outline: 2px solid var(--obsidian-purple);
   outline-offset: 2px;
 }
@@ -83,11 +82,6 @@
   border: 1px solid var(--obsidian-border);
   border-radius: 10px;
   cursor: pointer;
-}
-
-.startup-gate-secondary:focus-visible {
-  outline: 2px solid var(--obsidian-purple);
-  outline-offset: 2px;
 }
 
 .startup-gate-actions .copy-diagnostics-error,

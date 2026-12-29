@@ -64,7 +64,7 @@ describe("mobile shell clears the bottom bar", () => {
     expect(SIDEBAR_LIST).not.toContain(".sidebar-display-switch");
     expect(SIDEBAR_LIST).not.toContain(".compact-dashboard-toggle.is-mobile-header");
     expect(SIDEBAR_LIST).toMatch(
-      /\.dashboard-header-actions\s+\.provider-window-toggle\.is-mobile-header\s*\{[^}]*height:\s*40px;[^}]*box-sizing:\s*border-box;/,
+      /\.dashboard-header-actions\s+\.provider-window-toggle\.is-mobile-header\s*\{[^}]*height:\s*40px;/,
     );
   });
 

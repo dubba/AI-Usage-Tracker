@@ -47,12 +47,14 @@
     scroll-behavior: auto !important;
   }
 }
-html, body, #root { margin: 0; height: 100%; overflow: hidden; background-color: var(--c-000000); }
+html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 /* Equal-width digits everywhere, so percentages, countdowns and counters do not shift as they change.
    Form controls get their own font from the browser, so they are listed too. */
-html, body, button, input, select, textarea { font-variant-numeric: tabular-nums; }
+html,
+body,
+button,
+input { font-variant-numeric: tabular-nums; }
 @layer base {
-  button, input { font: inherit; }
   button { color: inherit; }
 }
 
@@ -66,7 +68,6 @@ a,
 [role="tab"],
 summary,
 label,
-select:not(:disabled),
 input[type="button"]:not(:disabled),
 input[type="submit"]:not(:disabled),
 input[type="reset"]:not(:disabled),
@@ -76,7 +77,6 @@ input[type="radio"]:not(:disabled) {
   accent-color: var(--purple-fill);
 }
 button:disabled,
-select:disabled,
 input:disabled {
   cursor: default;
 }
@@ -84,33 +84,25 @@ input:disabled {
   svg { width: 18px; height: 18px; }
 }
 
-.app-shell { display: grid; grid-template-columns: 292px minmax(620px, 1fr) 310px; height: 100vh; background: var(--bg); }
-.sidebar { background: var(--c-101412); border-color: var(--border); min-width: 0; }
-.sidebar { border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 16px 12px 12px; }
+.app-shell { display: grid; height: 100vh; background: var(--bg); }
+.sidebar { background: var(--c-101412); border-color: var(--border); min-width: 0; border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 16px 12px 12px; }
 .main-stage { min-width: 0; position: relative; overflow: hidden; }
 .content-scroll { height: 100%; overflow-y: auto; padding: 38px 38px 70px; }
 
 .brand { align-items: center; gap: 12px; padding: 2px 8px 20px; }
 .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; color: var(--purple-on-fill); background: linear-gradient(145deg, var(--purple), var(--purple-fill)); box-shadow: 0 8px 24px rgb(var(--purple-fill-rgb) / .24); }
 .brand-mark svg { width: 20px; height: 20px; }
-.brand div { display: grid; }
 .brand strong { letter-spacing: -.01em; }
-.brand small { color: var(--muted); margin-top: 2px; }
 .eyebrow { color: var(--purple); text-transform: uppercase; letter-spacing: .13em; font-weight: 800; }
 .button { border: 1px solid var(--border-strong); padding: 0 13px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; background: var(--panel-2); }
 .button:hover:not(:disabled) { border-color: var(--purple); background: var(--c-202620); }
 .button:disabled { opacity: .55; cursor: default; }
-.button.primary { border-color: var(--purple-fill-line); }
-.button.full { width: 100%; }
 .welcome-panel { border: 1px dashed var(--border-strong); border-radius: 16px; padding: 54px 30px; text-align: center; display: grid; justify-items: center; }
 .welcome-panel > svg { width: 34px; height: 34px; color: var(--purple); }
 .welcome-panel h2 { margin: 15px 0 5px; }
 .welcome-panel p { color: var(--muted); max-width: 480px; }
 .welcome-panel .button { margin-top: 12px; }
-.error-panel { border-radius: 10px; padding: 11px; }
-.info-panel { border-radius: 8px; padding: 11px 14px; font-size: 13px; line-height: 1.45; margin-top: 14px; }
-.settings-card { margin-top: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 15px; overflow: visible; }
-.settings-row { border-top: 1px solid var(--border); display: flex; justify-content: space-between; gap: 25px; align-items: center; }
+.settings-row { border-top: 1px solid var(--border); }
 .settings-row:first-child { border-top: 0; }
 .settings-row > div:first-child { display: grid; }
 .settings-row small { color: var(--muted); margin-top: 5px; }
@@ -120,11 +112,6 @@ input:disabled {
 /* Pixel-style switch: the knob is muted gray with an X mark while off, and bright white with a
    purple checkmark while on. Both strokes smoothly transform between the X and checkmark. */
 .toggle-mark { grid-area: 1 / 1; width: 12px; height: 12px; fill: none; overflow: visible; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-@media (max-width: 860px) {
-  .toggle span { width: 22px; height: 22px; }
-  .toggle.on span { transform: translateX(20px); }
-  .toggle-mark { width: 14px; height: 14px; }
-}
 .toggle-mark-arm {
   stroke: var(--obsidian-surface-low);
   stroke-dasharray: 13.58 20;
@@ -143,7 +130,7 @@ input:disabled {
 .modal-card h2 { margin: 6px 0 7px; }
 .modal-card p { color: var(--muted); line-height: 1.55; margin: 0 0 18px; }
 .field-label { display: block; color: var(--muted); margin-bottom: 7px; }
-.text-input { width: 100%; border: 1px solid var(--border-strong); background: var(--c-0f1311); color: var(--text); border-radius: 9px; min-height: 42px; padding: 0 12px; outline: none; }
+.text-input { width: 100%; min-height: 42px; padding: 0 12px; outline: none; }
 .text-input:focus { border-color: var(--purple); box-shadow: 0 0 0 3px rgb(var(--purple-accent-rgb) / .1); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 19px; }
 /* In-modal errors always render below the buttons as the last element (the dialog's ×, absolutely
@@ -157,6 +144,10 @@ input:disabled {
 .modal-card .error-panel,
 .modal-card .modal-error { text-align: center; }
 @media (max-width: 860px) {
+  .toggle span { width: 22px; height: 22px; }
+  .toggle.on span { transform: translateX(20px); }
+  .toggle-mark { width: 14px; height: 14px; }
+
   .modal-card .error-panel:last-child,
   .modal-card .modal-error:last-child,
   .modal-card > .error-panel:has(+ .ui-modal-close:last-child),

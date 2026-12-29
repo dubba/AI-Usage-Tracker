@@ -34,7 +34,6 @@
     margin: 0 auto;
     /* Above the pages, below the sidebar overlay (250), its backdrop (200) and dialogs. */
     z-index: 100;
-    box-sizing: border-box;
     display: flex;
     gap: 2px;
     max-width: calc(100% - 24px - var(--safe-area-left, 0px) - var(--safe-area-right, 0px));
@@ -104,7 +103,6 @@
   }
 
   .bottom-nav-item:focus-visible {
-    outline: 2px solid var(--purple-accent);
     outline-offset: 2px;
   }
 

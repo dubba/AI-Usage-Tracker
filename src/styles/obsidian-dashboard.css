@@ -37,18 +37,6 @@
   background-color: var(--scrollbar-thumb-hover);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  ::-webkit-scrollbar {
-    width: var(--scrollbar-hit-size);
-    height: var(--scrollbar-hit-size);
-  }
-
-  ::-webkit-scrollbar-thumb {
-    border: 4px solid transparent;
-    background-clip: content-box;
-  }
-}
-
 html,
 body,
 #root {
@@ -59,16 +47,13 @@ body,
 }
 
 body {
-  margin: 0;
-  overflow: hidden;
   font-size: 14px;
   line-height: 1.45;
 }
 
 @layer base {
   button,
-  input,
-  select {
+  input {
     font: inherit;
   }
 }
@@ -83,11 +68,7 @@ body {
 .obsidian-shell .sidebar {
   position: relative;
   display: flex;
-  flex-direction: column;
-  min-width: 0;
   width: auto;
-  min-height: 100vh;
-  overflow: visible;
   padding: 18px 12px 12px;
   padding-inline: 12px;
   padding-bottom: 12px;
@@ -97,7 +78,6 @@ body {
 }
 
 .obsidian-shell .brand {
-  display: flex;
   align-items: center;
   gap: 12px;
   min-height: 48px;
@@ -154,22 +134,6 @@ body {
   flex-shrink: 0;
 }
 
-.add-bucket-header-button,
-.add-account-header-button {
-  min-height: 32px !important;
-  padding: 0 12px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 4px;
-  gap: 5px;
-}
-
-.add-bucket-header-button svg,
-.add-account-header-button svg {
-  width: 15px !important;
-  height: 15px !important;
-}
-
 .provider-window-toggle {
   position: relative;
   display: inline-flex;
@@ -195,6 +159,7 @@ body {
 .provider-window-toggle button:last-child {
   border-top-right-radius: 3px;
   border-bottom-right-radius: 3px;
+  border-right: 0;
 }
 
 .provider-window-toggle button {
@@ -208,10 +173,6 @@ body {
   font-weight: 700;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
-}
-
-.provider-window-toggle button:last-child {
-  border-right: 0;
 }
 
 /* Same solid purple fill and white label as the + Account / + Group primary buttons. */
@@ -231,6 +192,16 @@ body {
    On mobile/touch devices, tapping would otherwise leave the segment stuck in
    a sticky hover state. */
 @media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: var(--scrollbar-hit-size);
+    height: var(--scrollbar-hit-size);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 4px solid transparent;
+    background-clip: content-box;
+  }
+
   .provider-window-toggle:hover {
     border-color: var(--obsidian-purple-strong);
   }
@@ -260,76 +231,23 @@ body {
   padding: 5px 5px 16px;
 }
 
-.provider-summary-row.is-all-row {
-  border-color: var(--chrome-border);
-  cursor: pointer;
-}
-
-.provider-summary-row.is-all-row * {
-  cursor: inherit;
-}
-
-.provider-summary-row:not(.is-all-row) {
-  cursor: grab;
-}
-
-.provider-summary-row:not(.is-all-row) * {
-  cursor: inherit;
-}
-
-.provider-summary-row:not(.is-all-row):active,
-.provider-summary-row:not(.is-all-row):active * {
-  cursor: grabbing;
-}
-
 .provider-summary-icon.provider-all {
   color: var(--obsidian-purple);
 }
 
 .provider-summary-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
   width: 100%;
-  min-height: 66px;
-  padding: 10px 10px;
   border: 1px solid var(--chrome-border);
-  border-radius: 5px;
-  background: var(--obsidian-surface-low, var(--c-1c1b1b));
   color: var(--obsidian-text);
   cursor: pointer;
   text-align: left;
   transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
 }
 
-.provider-summary-row:hover {
-  border-color: var(--obsidian-purple-strong);
-  background: var(--purple-surface);
-}
-
 .provider-summary-row:focus-visible {
-  border-color: var(--obsidian-purple-strong);
-  background: var(--purple-surface);
-  outline: 2px solid var(--purple);
   outline-offset: 2px;
-}
-
-.provider-summary-row:active:not(.selected) {
-  border-color: var(--obsidian-purple-strong);
-  background: var(--purple-surface-active);
-}
-
-.provider-summary-row.selected {
-  border-color: rgb(var(--purple-text-rgb) / 0.75);
-  background: linear-gradient(90deg, rgb(var(--purple-fill-rgb) / 0.15), var(--obsidian-surface-container) 48%);
-  box-shadow: inset 2px 0 0 var(--obsidian-purple-strong);
-}
-
-.provider-summary-row.selected:hover {
-  border-color: rgb(var(--purple-text-rgb) / 0.75);
-  background: linear-gradient(90deg, rgb(var(--purple-fill-rgb) / 0.15), var(--obsidian-surface-container) 48%);
-  box-shadow: inset 2px 0 0 var(--obsidian-purple-strong);
 }
 
 .provider-summary-icon {
@@ -369,7 +287,6 @@ body {
   grid-template-rows: repeat(2, 1fr);
   gap: 1px;
   padding: 2px;
-  box-sizing: border-box;
   overflow: hidden;
 }
 
@@ -481,29 +398,12 @@ body {
   color: var(--c-f5f1ef);
 }
 
-.provider-summary-track > .tone-healthy,
-.account-metric-track > .tone-healthy {
-  background: var(--obsidian-purple-strong);
-}
-
-.tone-warning,
-.provider-average .tone-warning {
+.tone-warning {
   color: var(--tone-warning-text);
 }
 
-.provider-summary-track > .tone-warning,
-.account-metric-track > .tone-warning {
-  background: var(--obsidian-amber);
-}
-
-.tone-critical,
-.provider-average .tone-critical {
+.tone-critical {
   color: var(--tone-critical-text);
-}
-
-.provider-summary-track > .tone-critical,
-.account-metric-track > .tone-critical {
-  background: var(--danger-fill);
 }
 
 .tone-neutral,
@@ -511,21 +411,12 @@ body {
   color: var(--c-77727c);
 }
 
-.provider-summary-track > .tone-neutral,
-.account-metric-track > .tone-neutral {
-  background: var(--c-69656d);
-}
-
 .obsidian-shell .main-stage {
   position: relative;
-  min-width: 0;
-  height: 100vh;
-  overflow: hidden;
   background: var(--obsidian-canvas);
 }
 
 .dashboard-content {
-  box-sizing: border-box;
   height: 100%;
   overflow: hidden;
   padding: 24px 24px 24px;
@@ -541,7 +432,6 @@ body {
   padding: 0;
   scrollbar-gutter: auto;
   width: 100%;
-  box-sizing: border-box;
 }
 
 .dashboard-scroll::-webkit-scrollbar {
@@ -550,13 +440,8 @@ body {
   display: block;
 }
 
-.dashboard-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
 .dashboard-scroll::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
-  border-radius: 999px;
 }
 
 .dashboard-scroll::-webkit-scrollbar-thumb:hover,
@@ -569,10 +454,10 @@ body {
     width: var(--scrollbar-hit-size);
     height: var(--scrollbar-hit-size);
   }
-
-  .dashboard-scroll::-webkit-scrollbar-thumb {
-    border: 4px solid transparent;
-    background-clip: content-box;
+  .button.ghost.button-tertiary:hover:not(:disabled) {
+    border-color: var(--obsidian-purple-strong);
+    background: var(--purple-surface);
+    color: var(--obsidian-text);
   }
 }
 
@@ -580,7 +465,6 @@ body {
 .provider-account-cards {
   width: 100%;
   max-width: 100%;
-  box-sizing: border-box;
   margin-left: 0;
   margin-right: 0;
 }
@@ -618,7 +502,6 @@ body {
   line-height: 1.15;
   font-weight: 800;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
   margin: 0;
 }
 
@@ -643,12 +526,6 @@ body {
   line-height: 1.6;
   font-weight: 400;
   max-width: 700px;
-}
-
-@media (max-width: 860px) {
-  .dashboard-description {
-    display: none;
-  }
 }
 
 .empty-group-actions {
@@ -790,13 +667,6 @@ button.button.ghost.empty-provider-other:active:not(:disabled) {
   margin-top: 0;
 }
 
-@media (max-width: 640px) {
-  .empty-provider-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: 340px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .empty-provider-card {
     transition: none;
@@ -862,14 +732,6 @@ button.button.ghost.empty-provider-other:active:not(:disabled) {
   border-color: transparent;
   background: transparent;
   color: var(--obsidian-muted);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .button.ghost.button-tertiary:hover:not(:disabled) {
-    border-color: var(--obsidian-purple-strong);
-    background: var(--purple-surface);
-    color: var(--obsidian-text);
-  }
 }
 
 .button.ghost.button-tertiary:active:not(:disabled) {
@@ -951,7 +813,6 @@ button.summary-strip:focus-visible {
 }
 
 .summary-strip-toggle:focus-visible {
-  outline: 2px solid var(--purple);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -1019,7 +880,6 @@ button.summary-strip:focus-visible {
   font-size: 12px;
   line-height: 1.4;
   font-weight: 500;
-  box-sizing: border-box;
 }
 
 .reorder-hint-banner .hint-banner-icon,
@@ -1091,7 +951,6 @@ button.summary-strip:focus-visible {
   row-gap: 4px;
   min-height: 40px;
   padding: 8px 14px;
-  box-sizing: border-box;
 }
 
 .summary-strip.is-low-warning .next-reset-inline,
@@ -1103,7 +962,6 @@ button.summary-strip:focus-visible {
   border-top: 1px solid var(--obsidian-border);
   border-radius: 0 0 7px 7px;
   background: var(--obsidian-surface-container);
-  box-sizing: border-box;
 }
 
 .summary-low-limits {
@@ -1312,7 +1170,6 @@ button.account-card-provider-icon {
   cursor: pointer;
   padding: 0;
   user-select: none;
-  -webkit-tap-highlight-color: transparent;
   transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
 }
 
@@ -1390,11 +1247,8 @@ button.account-card-provider-icon:active {
 .account-name-confirm,
 .account-name-cancel,
 .account-card-action {
-  display: grid;
-  place-items: center;
   flex: 0 0 auto;
   border: 0;
-  background: transparent;
   color: var(--obsidian-muted);
   cursor: pointer;
 }
@@ -1402,14 +1256,6 @@ button.account-card-provider-icon:active {
 .account-name-edit:hover,
 .account-card-action:hover:not(:disabled) {
   color: var(--obsidian-purple);
-}
-
-.account-name-edit svg,
-.account-name-confirm svg,
-.account-name-cancel svg,
-.account-card-action svg {
-  width: 18px;
-  height: 18px;
 }
 
 .account-plan-badge {
@@ -1573,7 +1419,6 @@ button.account-card-provider-icon:active {
 }
 
 .metric-inline-credit {
-  flex: 0 0 auto;
   padding: 2px 8px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
@@ -1583,6 +1428,10 @@ button.account-card-provider-icon:active {
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
+  flex: 0 0 auto;
+  overflow: hidden;
+  max-width: 150px;
+  text-overflow: ellipsis;
 }
 
 .metric-value-row {
@@ -1604,13 +1453,6 @@ button.account-card-provider-icon:active {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.metric-inline-credit {
-  flex: 0 0 auto;
-  overflow: hidden;
-  max-width: 150px;
-  text-overflow: ellipsis;
 }
 
 .account-metric-track {
@@ -1644,7 +1486,6 @@ button.account-card-provider-icon:active {
 
 .info-panel,
 .error-panel {
-  box-sizing: border-box;
   width: 100%;
   margin-top: 14px;
   padding: 11px 14px;
@@ -1701,7 +1542,6 @@ button.account-card-provider-icon:active {
 }
 
 .settings-style-content {
-  box-sizing: border-box;
   height: 100%;
   padding: 24px 24px 24px;
   background: var(--obsidian-canvas);
@@ -1742,7 +1582,6 @@ button.account-card-provider-icon:active {
   align-items: center;
   gap: 16px;
   width: 100%;
-  box-sizing: border-box;
   border-color: var(--c-2d2c2c);
   overflow: visible;
 }
@@ -1751,7 +1590,6 @@ button.account-card-provider-icon:active {
 .settings-updates-group-row {
   display: block !important;
   width: 100%;
-  box-sizing: border-box;
 }
 
 .settings-row > div:first-child,
@@ -1771,7 +1609,6 @@ button.account-card-provider-icon:active {
   align-items: flex-start;
   gap: 16px;
   width: 100%;
-  box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
@@ -1797,7 +1634,6 @@ button.account-card-provider-icon:active {
   flex-wrap: wrap;
   gap: 14px;
   width: auto;
-  box-sizing: border-box;
   margin-top: 13px;
   margin-left: 0;
   margin-right: -0.6px;
@@ -2020,27 +1856,6 @@ button.account-card-provider-icon:active {
   transform: scale(0.98);
 }
 
-/* Green action buttons: the Updates card's Update / Install Update button when an update is
-   available. */
-.settings-update-action.button-green {
-  background: var(--success-fill) !important;
-  border: 1px solid var(--success-line) !important;
-  color: var(--white) !important;
-}
-
-.settings-update-action.button-green:hover:not(:disabled),
-.settings-update-action.button-green:focus-visible {
-  background: var(--success-fill-hover) !important;
-  border-color: var(--success-line-hover) !important;
-  color: var(--white) !important;
-}
-
-.settings-update-action.button-green:active:not(:disabled) {
-  background: var(--success-fill-active) !important;
-  border-color: var(--success-line-active) !important;
-  color: var(--white) !important;
-}
-
 /* Primary buttons: the solid purple fill with a white label that light uses, in dark too
    (the shared dark primary above is a pale lavender with dark text). */
 :root:not([data-theme="light"]) .button.primary {
@@ -2059,20 +1874,6 @@ button.account-card-provider-icon:active {
   border-color: var(--purple-fill-line) !important;
 }
 
-/* Mobile: keep the version label on one line even with prerelease
-   suffixes (e.g. "0.3.6-unrel"); desktop keeps the larger 15px size. */
-@media (max-width: 860px) {
-  .settings-updates-subcard-info .settings-installed-version {
-    font-size: 12px !important;
-    white-space: nowrap;
-  }
-
-  .settings-updates-subcard .settings-update-action {
-    white-space: nowrap;
-  }
-}
-
-.alert-threshold select,
 .text-input {
   border: 1px solid var(--obsidian-border-strong);
   border-radius: 6px;
@@ -2081,37 +1882,7 @@ button.account-card-provider-icon:active {
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-select.text-input,
-.alert-threshold select {
-  appearance: none !important;
-  -webkit-appearance: none !important;
-  -moz-appearance: none !important;
-  padding-right: 38px !important;
-  cursor: pointer !important;
-  background-color: var(--c-141316) !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a078ff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") !important;
-  background-repeat: no-repeat !important;
-  background-position: right 14px center !important;
-  background-size: 16px 16px !important;
-}
-
-select.text-input:hover,
-.alert-threshold select:hover {
-  background-color: var(--purple-surface) !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23d0bcff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") !important;
-  border-color: var(--obsidian-purple-strong) !important;
-}
-
-select.text-input option,
-.alert-threshold select option {
-  background: var(--c-1c1b1f) !important;
-  color: var(--purple-ink) !important;
-  padding: 8px 12px !important;
-}
-
-.alert-threshold select:hover,
 .text-input:not(.has-error):hover,
-.alert-threshold select:focus,
 .text-input:not(.has-error):focus {
   border-color: var(--obsidian-purple-strong) !important;
 }
@@ -2141,7 +1912,6 @@ select.text-input option,
   cursor: pointer;
   text-align: left;
   outline: none;
-  box-sizing: border-box;
   transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
@@ -2168,7 +1938,8 @@ select.text-input option,
   flex: 1 1 auto;
 }
 
-.custom-dropdown-icon {
+.custom-dropdown-icon,
+.custom-dropdown-item-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2176,7 +1947,8 @@ select.text-input option,
   color: var(--obsidian-purple);
 }
 
-.custom-dropdown-trigger-text {
+.custom-dropdown-trigger-text,
+.custom-dropdown-item-content {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -2238,7 +2010,6 @@ select.text-input option,
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  box-sizing: border-box;
 }
 
 .custom-dropdown-container.open {
@@ -2298,21 +2069,6 @@ select.text-input option,
   background-color: rgb(var(--purple-accent-rgb) / 0.22);
 }
 
-.custom-dropdown-item-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: var(--obsidian-purple);
-}
-
-.custom-dropdown-item-content {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
 .custom-dropdown-item-label {
   font-size: 13px;
   font-weight: 600;
@@ -2351,8 +2107,6 @@ select.text-input option,
   max-width: 48px;
   height: 24px;
   flex: 0 0 48px !important;
-  flex-shrink: 0;
-  box-sizing: border-box;
   margin: 0;
   outline: 1px solid var(--obsidian-border-strong);
   outline-offset: 0;
@@ -2389,7 +2143,6 @@ select.text-input option,
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  box-sizing: border-box;
   padding: 20px;
   scrollbar-gutter: stable both-edges;
 }
@@ -2398,29 +2151,13 @@ select.text-input option,
   width: var(--scrollbar-size);
 }
 
-.modal-backdrop::-webkit-scrollbar-track {
-  background: transparent;
-}
-
 .modal-backdrop::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
-  border-radius: 999px;
 }
 
 .modal-backdrop::-webkit-scrollbar-thumb:hover,
 .modal-backdrop::-webkit-scrollbar-thumb:active {
   background-color: var(--scrollbar-thumb-hover);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .modal-backdrop::-webkit-scrollbar {
-    width: var(--scrollbar-hit-size);
-  }
-
-  .modal-backdrop::-webkit-scrollbar-thumb {
-    border: 4px solid transparent;
-    background-clip: content-box;
-  }
 }
 
 .modal-card.provider-connection-modal {
@@ -2438,15 +2175,12 @@ select.text-input option,
   background: var(--modal-field-bg);
 }
 
-.bucket-modal-card .text-input.has-error,
-.provider-connection-modal .text-input.has-error {
+.bucket-modal-card .text-input.has-error {
   border-color: var(--modal-field-error-border);
 }
 
 .bucket-modal-card .text-input.has-error:hover,
-.bucket-modal-card .text-input.has-error:focus,
-.provider-connection-modal .text-input.has-error:hover,
-.provider-connection-modal .text-input.has-error:focus {
+.bucket-modal-card .text-input.has-error:focus {
   border-color: var(--obsidian-red);
   box-shadow: 0 0 0 3px rgb(var(--tint-red-rgb) / 0.14);
 }
@@ -2494,7 +2228,9 @@ select.text-input option,
 }
 
 .provider-dropdown-icon svg,
-.provider-dropdown-icon img {
+.provider-dropdown-icon img,
+.bucket-account-provider-icon svg,
+.bucket-account-provider-icon img {
   width: 24px;
   height: 24px;
   max-width: 24px;
@@ -2524,7 +2260,6 @@ select.text-input option,
   overflow: visible;
   margin: auto;
   flex-shrink: 0;
-  box-sizing: border-box;
 }
 
 .notification-only-modal {
@@ -2572,7 +2307,6 @@ select.text-input option,
 .update-notes-content {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding-right: 8px;
   margin-bottom: 20px;
   border-top: 1px solid var(--c-2d2c2c);
   border-bottom: 1px solid var(--c-2d2c2c);
@@ -2592,7 +2326,6 @@ select.text-input option,
 
 .update-notes-content::-webkit-scrollbar-thumb {
   background-color: var(--c-3a373f);
-  border-radius: 999px;
 }
 
 .update-notes-content::-webkit-scrollbar-thumb:hover,
@@ -2601,13 +2334,12 @@ select.text-input option,
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .update-notes-content::-webkit-scrollbar {
+  .modal-backdrop::-webkit-scrollbar {
     width: var(--scrollbar-hit-size);
   }
 
-  .update-notes-content::-webkit-scrollbar-thumb {
-    border: 4px solid transparent;
-    background-clip: content-box;
+  .update-notes-content::-webkit-scrollbar {
+    width: var(--scrollbar-hit-size);
   }
 }
 
@@ -2676,7 +2408,8 @@ select.text-input option,
   margin: 0 1px;
 }
 
-.update-notes-link {
+.update-notes-link,
+.bucket-select-all-btn:hover:not(:disabled) {
   color: var(--obsidian-purple-strong);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -2702,6 +2435,10 @@ select.text-input option,
 }
 
 @media (max-width: 640px) {
+  .empty-provider-grid {
+    max-width: 340px;
+  }
+
   .update-notes-modal {
     width: calc(100vw - 24px) !important;
     max-height: 86vh !important;
@@ -2723,7 +2460,6 @@ select.text-input option,
   align-items: center;
   justify-content: center;
   height: 16px;
-  box-sizing: border-box;
   padding: 0 6px;
   border-radius: 3px;
   font-size: 10px;
@@ -2780,12 +2516,6 @@ select.text-input option,
   transition: color 120ms ease, opacity 120ms ease;
 }
 
-.bucket-select-all-btn:hover:not(:disabled) {
-  color: var(--obsidian-purple-strong);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 .bucket-select-all-btn:disabled {
   opacity: 0.45;
   cursor: default;
@@ -2830,7 +2560,6 @@ select.text-input option,
 
 .bucket-filter-actions .custom-dropdown-item-content {
   flex: 1 1 auto;
-  min-width: 0;
 }
 
 .bucket-filter-actions .custom-dropdown-item-label {
@@ -2865,7 +2594,8 @@ select.text-input option,
   color: var(--c-ded8df) !important;
 }
 
-.alert-threshold .custom-dropdown-label {
+.alert-threshold .custom-dropdown-label,
+.alert-threshold .custom-dropdown-item-label {
   font-size: 13px !important;
   color: var(--c-ded8df) !important;
 }
@@ -2892,7 +2622,6 @@ select.text-input option,
 
 .alert-threshold .custom-dropdown-item {
   width: 100%;
-  box-sizing: border-box;
   justify-content: flex-start;
   gap: 12px;
   padding: 6px 6px 6px 10px !important;
@@ -2901,11 +2630,6 @@ select.text-input option,
 
 .alert-threshold .custom-dropdown-item-content {
   flex: 0 0 auto;
-}
-
-.alert-threshold .custom-dropdown-item-label {
-  font-size: 13px !important;
-  color: var(--c-ded8df) !important;
 }
 
 .alert-threshold .custom-dropdown-item.highlighted:not(.selected) .custom-dropdown-item-label,
@@ -2978,7 +2702,6 @@ select.text-input option,
   overflow-x: hidden;
   overflow-y: auto;
   padding: var(--bucket-list-pad-y) var(--bucket-list-pad-x);
-  box-sizing: border-box;
 }
 
 .bucket-account-picker-scroll.has-overflow {
@@ -2987,7 +2710,6 @@ select.text-input option,
 
 .bucket-account-item {
   position: relative;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3030,7 +2752,6 @@ select.text-input option,
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  box-sizing: border-box;
   width: 16px;
   height: 16px;
   border: 1.5px solid var(--obsidian-border-strong);
@@ -3069,16 +2790,6 @@ select.text-input option,
   height: 26px;
   color: var(--c-f2efef);
   flex: 0 0 auto;
-}
-
-.bucket-account-provider-icon svg,
-.bucket-account-provider-icon img {
-  width: 24px;
-  height: 24px;
-  max-width: 24px;
-  max-height: 24px;
-  object-fit: contain;
-  display: block;
 }
 
 .bucket-account-info {
@@ -3137,12 +2848,6 @@ select.text-input option,
 
 .modal-card .bucket-modal-form > .modal-error:last-child {
   margin-bottom: -9px;
-}
-
-@media (max-width: 860px) {
-  .modal-card .bucket-modal-form > .modal-error:last-child {
-    margin-bottom: -5px;
-  }
 }
 
 .bucket-modal-save-group {
@@ -3226,7 +2931,8 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   line-height: 1.48;
 }
 
-.confirm-dialog-note.is-inline strong {
+.confirm-dialog-note.is-inline strong,
+.discoverable-dialog .confirm-dialog-body p strong {
   color: var(--text);
   font-weight: 650;
 }
@@ -3235,11 +2941,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   color: var(--obsidian-muted);
   font-size: 0.85rem;
   line-height: 1.45;
-}
-
-.discoverable-dialog .confirm-dialog-body p strong {
-  color: var(--text);
-  font-weight: 650;
 }
 
 .discoverable-note-icon {
@@ -3255,7 +2956,8 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   color: var(--obsidian-blue);
 }
 
-.discoverable-note-icon svg {
+.discoverable-note-icon svg,
+.mobile-sidebar-toggle-btn svg {
   width: 20px;
   height: 20px;
 }
@@ -3306,7 +3008,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   flex-shrink: 0;
   box-shadow: none;
   transition: background 150ms ease, transform 100ms ease, border-color 150ms ease, color 150ms ease;
-  -webkit-tap-highlight-color: transparent;
 }
 
 @media (hover: hover) {
@@ -3315,11 +3016,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     background: var(--c-2a2929);
     color: var(--c-ffffff);
   }
-}
-
-.mobile-sidebar-toggle-btn svg {
-  width: 20px;
-  height: 20px;
 }
 
 .sidebar-mobile-header {
@@ -3369,9 +3065,23 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   100% { background-position: -100% 0; }
 }
 
+/* Mobile: keep the version label on one line even with prerelease
+   suffixes (e.g. "0.3.6-unrel"); desktop keeps the larger 15px size. */
 @media (max-width: 860px) {
-  :root {
-    --sidebar-width: 300px;
+  .dashboard-description {
+    display: none;
+  }
+  .settings-updates-subcard-info .settings-installed-version {
+    font-size: 12px !important;
+    white-space: nowrap;
+  }
+
+  .settings-updates-subcard .settings-update-action {
+    white-space: nowrap;
+  }
+
+  .modal-card .bucket-modal-form > .modal-error:last-child {
+    margin-bottom: -5px;
   }
 
   .obsidian-shell {
@@ -3407,9 +3117,7 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     left: 0;
     z-index: 250;
     width: var(--sidebar-width) !important;
-    min-width: 0;
     max-width: calc(100vw - 48px);
-    height: auto;
     max-height: none;
     padding-top: calc(var(--safe-area-top, env(safe-area-inset-top, 0px)) + 10px) !important;
     padding-bottom: max(36px, calc(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)) + 24px));
@@ -3419,7 +3127,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     border-radius: 0;
     transform: translateX(-100%);
     transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 260ms ease;
-    box-shadow: none;
   }
 
   /* Open, it has no transform at all (the slide still animates to it): a transformed layer is
@@ -3441,15 +3148,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   }
 
   .sidebar-mobile-header .mobile-sidebar-close-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    margin: 4px;
-    padding: 0;
-    flex-shrink: 0;
-    cursor: pointer;
     pointer-events: auto;
     position: relative;
     z-index: 301;
@@ -3457,88 +3155,60 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
 
   .mobile-sidebar-toggle-btn {
     display: inline-flex;
-    -webkit-tap-highlight-color: transparent;
-    box-shadow: none;
     user-select: none;
     -webkit-touch-callout: none;
     transition: none;
   }
 
-  .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):hover,
-  .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):focus,
-  .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):active,
-  .mobile-sidebar-toggle-btn:not(.mobile-sidebar-close-btn):focus-visible {
-    border-color: rgb(var(--purple-text-rgb) / 0.75);
-    background: var(--obsidian-surface-container);
-    color: var(--purple-ink);
-    box-shadow: none;
-  }
-
   .obsidian-shell .main-stage {
     width: 100%;
-    min-width: 0;
     /* The height that clears the bottom bar is in ui-refinements.css. A calc here
        would lose to the later height: 100% on this same selector. */
   }
 
   .dashboard-content {
     padding: 0 !important;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
   }
 
   .modal-backdrop {
     padding: max(28px, calc(var(--safe-area-top, env(safe-area-inset-top, 0px)) + 16px)) 16px max(24px, calc(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)) + 16px)) 16px !important;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
   }
 
   .modal-card {
     width: min(100%, 540px) !important;
     max-width: 100%;
     padding: 20px 16px !important;
-    overflow: visible;
   }
 
   .dashboard-header {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .dashboard-header {
     gap: 8px;
     padding: calc(var(--safe-area-top, env(safe-area-inset-top, 0px)) + 10px) max(16px, calc(var(--safe-area-right, env(safe-area-inset-right, 0px)) + 14px)) 10px max(16px, calc(var(--safe-area-left, env(safe-area-inset-left, 0px)) + 14px));
     margin: 0;
-    flex: 0 0 auto;
     position: relative;
     width: 100%;
-    box-sizing: border-box;
     z-index: 10;
     background: var(--obsidian-surface-low);
+    border-top: 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--obsidian-border);
+    padding-bottom: 10px;
   }
 
   .dashboard-scroll {
     flex: 1 1 auto;
     min-height: 0;
-    overflow-y: overlay;
-    overflow-y: auto;
-    overflow-x: hidden;
     padding: 10px max(16px, calc(var(--safe-area-right, env(safe-area-inset-right, 0px)) + 14px)) max(16px, calc(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)) + 16px)) max(16px, calc(var(--safe-area-left, env(safe-area-inset-left, 0px)) + 14px)) !important;
     margin-bottom: 0;
-    box-sizing: border-box;
-    scrollbar-gutter: auto;
   }
 
   .settings-style-content .dashboard-scroll {
     margin-bottom: 0 !important;
-    padding-bottom: max(16px, calc(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)) + 16px));
   }
 
   .dashboard-header .dashboard-title-row {
-    display: flex;
-    align-items: center;
     gap: 8px;
     min-height: 40px;
     margin-bottom: 0 !important;
@@ -3569,12 +3239,10 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     line-height: 1.15;
     font-weight: 800;
     letter-spacing: 0.12em;
-    text-transform: uppercase;
     margin: 0;
   }
 
   .dashboard-header p {
-    font-size: 13px;
     line-height: 1.2;
     color: var(--obsidian-muted);
     margin: 0;
@@ -3590,17 +3258,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     margin-top: 0 !important;
   }
 
-  .dashboard-header {
-    border-top: 0;
-    border-left: 0;
-    border-right: 0;
-    border-bottom: 1px solid var(--obsidian-border);
-  }
-
-  .dashboard-header {
-    padding-bottom: 10px;
-  }
-
   .summary-strip {
     flex-direction: column;
     align-items: stretch;
@@ -3608,20 +3265,10 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     min-height: 36px;
     margin: 0 0 10px 0;
     padding: 7px 10px;
-    width: 100%;
-    max-width: 100%;
-    box-sizing: border-box;
   }
 
   .summary-strip.is-empty {
     justify-content: center;
-  }
-
-  .summary-strip.has-attention.is-filtering {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    padding: 0;
   }
 
   /* On a phone the status and "Next reset" always sit on two lines, so every state splits them the way the
@@ -3634,7 +3281,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   .summary-strip:not(.is-empty):not(.is-filtering) > .summary-status-cluster {
     min-height: 36px;
     padding: 7px 10px;
-    box-sizing: border-box;
   }
 
   .summary-strip:not(.is-empty):not(.is-filtering) > .next-reset-inline {
@@ -3642,7 +3288,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     border-top: 1px solid var(--obsidian-border);
     border-radius: 0 0 7px 7px;
     background: var(--obsidian-surface-container);
-    box-sizing: border-box;
   }
 
   .summary-strip.has-attention.is-filtering .summary-strip-toggle {
@@ -3705,19 +3350,7 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     padding: 8px 6px 8px 12px;
   }
 
-  .provider-account-cards {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    padding: 0;
-    scrollbar-gutter: auto;
-  }
-
-  .provider-account-card {
-    --account-card-inline-padding: 12px;
-  }
-
   .provider-account-card-header {
-    align-items: flex-end;
     padding: 6px var(--account-card-inline-padding) 14px var(--account-card-inline-padding);
     gap: 6px;
   }
@@ -3745,39 +3378,19 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     min-height: 40px;
     height: auto;
     flex: 1 1 0;
-    min-width: 0;
     overflow: visible;
     gap: 2px;
   }
 
   .account-card-name-row {
-    display: flex;
-    align-items: center;
     height: auto;
     min-height: 0;
     /* 8px, as between the name and the plan pill on the Usage page (.activity-consolidated-title-row). */
-    gap: 8px;
   }
 
   .account-card-name-row h2 {
     font-size: 15px;
     line-height: 18px;
-    margin: 0;
-  }
-
-  .account-name-edit,
-  .account-name-confirm,
-  .account-name-cancel {
-    width: 18px;
-    height: 18px;
-    min-width: 18px;
-  }
-
-  .account-name-edit svg,
-  .account-name-confirm svg,
-  .account-name-cancel svg {
-    width: 12px;
-    height: 12px;
   }
 
   .account-card-name-edit-wrap .account-card-name-input {
@@ -3789,81 +3402,34 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
     display: block;
     height: auto;
     min-height: 0;
-    font-size: 11px;
-    line-height: 14px;
     margin: 0 !important;
     padding-bottom: 2px;
   }
 
   .account-card-header-actions {
-    flex-direction: row;
-    flex-shrink: 0;
     height: auto;
   }
 
-  .account-card-header-meta {
-    flex-shrink: 0;
-  }
-
-  
-  .account-plan-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 20px;
-    min-height: 20px;
-    box-sizing: border-box;
-    padding: 1px 4px;
-    font-size: 9px;
-    line-height: 1;
-  }
-
   .account-card-action-stack {
-    flex-direction: column;
-    align-items: flex-end;
-    justify-content: flex-end;
     gap: 6px !important;
-    margin: 0;
-    flex-shrink: 0;
     height: auto;
   }
 
   .account-card-updated {
-    display: flex;
-    align-items: center;
     justify-content: flex-end;
-    height: auto;
-    min-height: 0;
-    font-size: 10px;
-    line-height: 14px;
-    margin: 0;
-    padding-right: 3px;
   }
 
   .account-card-name-actions {
-    display: flex;
-    align-items: center;
     height: 26px;
     min-height: 26px;
-    flex-shrink: 0;
   }
 
-  .account-card-action {
-    width: 26px;
-    height: 26px;
-    min-width: 26px;
-    border-radius: 5px;
-  }
-
-  .account-card-action svg,
-  .account-card-action.remove-action::before,
-  .account-card-action .mini-spinner {
+  .account-card-action.remove-action::before {
     width: 14px;
     height: 14px;
   }
 
   .account-card-metrics {
-    grid-template-columns: 1fr;
     padding-left: var(--account-card-inline-padding);
     padding-right: var(--account-card-inline-padding);
   }
@@ -3888,8 +3454,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   }
 
   .toggle {
-    flex: 0 0 auto;
-    flex-shrink: 0;
     height: 28px;
   }
 
@@ -3899,13 +3463,7 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   }
 
   .settings-row {
-    align-items: center;
     gap: 14px;
-  }
-
-  .settings-row > div:first-child {
-    flex: 1 1 auto;
-    min-width: 0;
   }
 
   .settings-style-content .settings-row > .button {
@@ -3943,20 +3501,16 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   }
 
   .settings-account-refresh {
-    width: auto;
-    max-width: max-content;
     flex: 0 0 auto;
   }
 
   .settings-account-refresh .custom-dropdown-container,
   .settings-account-refresh .custom-dropdown-trigger {
-    width: auto;
     min-width: 6.75rem;
   }
 
   .settings-appearance-dropdown .custom-dropdown-container,
   .settings-appearance-dropdown .custom-dropdown-trigger {
-    width: auto;
     min-width: 6.375rem;
   }
 
@@ -3965,27 +3519,13 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   }
 
   .bucket-account-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
     margin-bottom: 8px;
   }
 
-  .bucket-filter-actions {
-    width: 100%;
-  }
-
   .sr-only {
-    position: absolute;
     width: 1px;
-    height: 1px;
-    padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
 }
 
@@ -4008,13 +3548,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   }
 
   /* The inset switches match 7D / 30D, whose selected label is --purple-on-fill, not pure white. */
-  
-  .provider-window-toggle.is-mobile-header button.active,
-  .provider-window-toggle.is-mobile-header button.active:hover,
-  .provider-window-toggle.is-mobile-header button.active:focus,
-  .provider-window-toggle.is-mobile-header button.active:focus-visible {
-    color: var(--purple-on-fill) !important;
-  }
 }
 
 /* Delete local app data: what goes and what stays in one paragraph, then an amber warning. */
@@ -4098,6 +3631,8 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   flex: 0 0 auto;
   width: 18px;
   height: 18px;
+  margin-top: 2px;
+  color: var(--obsidian-amber);
 }
 
 /* Subtle borderless inline warning callout with a faint translucent orange-red tint and orange icon. */
@@ -4110,11 +3645,6 @@ body:has(.modal-backdrop:not(.confirm-dialog-backdrop)) .confirm-dialog-backdrop
   border: 0;
   border-radius: 8px;
   background: color-mix(in srgb, rgb(var(--tint-amber-rgb) / 0.08) 55%, rgb(var(--tint-red-rgb) / 0.08));
-}
-
-.delete-data-warning-icon {
-  margin-top: 2px;
-  color: var(--obsidian-amber);
 }
 
 .confirm-dialog-backdrop .modal-card .delete-data-warning p {

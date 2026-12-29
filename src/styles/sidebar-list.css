@@ -101,6 +101,18 @@
     border-color: var(--purple-fill-hover);
     background: var(--purple-fill-hover);
   }
+  .provider-summary-row.provider-summary-row:not(.selected):hover {
+    background: rgb(var(--purple-accent-rgb) / 0.08) !important;
+    border-color: transparent !important;
+  }
+  .provider-summary-row:not(.selected):hover .provider-summary-icon {
+    border-color: var(--obsidian-purple-strong);
+  }
+  .provider-summary-row .sidebar-group-edit-btn:hover:not(:disabled) {
+    border-color: var(--purple-fill);
+    background: var(--purple-fill);
+    color: var(--purple-on-fill);
+  }
 }
 
 .sidebar-section-button:active {
@@ -175,7 +187,6 @@
   .dashboard-header-actions .provider-window-toggle.is-mobile-header {
     gap: 2px;
     height: 40px;
-    box-sizing: border-box;
     margin-left: 0;
     padding: 3px;
     border-radius: 9px;
@@ -255,7 +266,6 @@
   /* Mobile Settings scrolls as one page (header + cards together) so the borderless title scrolls
      off with the content instead of pinning at the top. */
   .obsidian-shell .settings-style-content {
-    overflow-y: overlay;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: auto;
@@ -268,19 +278,13 @@
     display: block;
   }
 
-  .obsidian-shell .settings-style-content::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
   .obsidian-shell .settings-style-content::-webkit-scrollbar-thumb {
     border: 0;
     background-color: var(--scrollbar-thumb);
-    border-radius: 999px;
   }
 
   .obsidian-shell .settings-style-content::-webkit-scrollbar-thumb:hover,
   .obsidian-shell .settings-style-content::-webkit-scrollbar-thumb:active {
-    border: 0;
     background-color: var(--scrollbar-thumb-hover);
   }
 
@@ -353,7 +357,6 @@
     min-width: 0;
     max-width: 100%;
     overflow: visible;
-    margin: 0;
     font-size: 15px;
     font-weight: 650;
     letter-spacing: normal;
@@ -404,12 +407,18 @@
      24px pen, 8px) and the pen is placed over that room. Only the pill's own area opens the
      filter; the pen sits above it. (The selector outweighs the shared tooltip rule's
      `position: relative`.) */
+  /* The pen takes the resting colors of the New group button in the same row
+     (.sidebar-section-button), in every theme. Read by the pen's rule in
+     account-card-responsive.css. */
   .mobile-filter-with-edit {
     position: relative;
     display: inline-flex;
     align-items: center;
     min-width: 0;
     max-width: 100%;
+    --group-pen-edge: var(--obsidian-border-strong);
+    --group-pen-fill: var(--obsidian-surface-low, var(--c-1c1b1b));
+    --group-pen-ink: var(--c-f7f4ff);
   }
 
   .dashboard-header > div:first-child .mobile-filter-with-edit > .mobile-sidebar-toggle-btn.has-filter-label {
@@ -434,22 +443,6 @@
     height: 40px;
     min-height: 40px;
   }
-
-  /* The pen takes the resting colors of the New group button in the same row
-     (.sidebar-section-button), in every theme. Read by the pen's rule in
-     account-card-responsive.css. */
-  .mobile-filter-with-edit {
-    --group-pen-edge: var(--obsidian-border-strong);
-    --group-pen-fill: var(--obsidian-surface-low, var(--c-1c1b1b));
-    --group-pen-ink: var(--c-f7f4ff);
-  }
-}
-
-@media (hover: hover) {
-  .provider-summary-row.provider-summary-row:not(.selected):hover {
-    background: rgb(var(--purple-accent-rgb) / 0.08) !important;
-    border-color: transparent !important;
-  }
 }
 
 .provider-summary-row.provider-summary-row:not(.selected):focus-visible,
@@ -465,13 +458,9 @@
 .provider-summary-row.provider-summary-row.selected:focus-visible {
   background: var(--purple-surface) !important;
   border-color: transparent !important;
-  box-shadow: none !important;
 }
 
 /* The All row is not positioned by the reorder rules, so the bar below needs this. */
-.provider-summary-row.is-all-row {
-  position: relative;
-}
 
 /* The bar on the selected row's left edge. */
 .provider-summary-row.selected::before {
@@ -567,12 +556,6 @@
 .provider-summary-row .provider-summary-icon > img {
   width: 22px;
   height: 22px;
-}
-
-@media (hover: hover) {
-  .provider-summary-row:not(.selected):hover .provider-summary-icon {
-    border-color: var(--obsidian-purple-strong);
-  }
 }
 
 .provider-summary-row.selected .provider-summary-icon {
@@ -674,14 +657,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .provider-summary-row .s
   width: 13px;
   height: 13px;
   color: inherit;
-}
-
-@media (hover: hover) {
-  .provider-summary-row .sidebar-group-edit-btn:hover:not(:disabled) {
-    border-color: var(--purple-fill);
-    background: var(--purple-fill);
-    color: var(--purple-on-fill);
-  }
 }
 
 .provider-summary-row .sidebar-group-edit-btn:focus-visible,

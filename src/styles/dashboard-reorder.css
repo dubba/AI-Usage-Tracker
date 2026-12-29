@@ -36,10 +36,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .activity-card a {
   cursor: pointer !important;
 }
 
-.provider-summary-row[data-reorder-enabled="true"] {
-  padding-left: 22px;
-}
-
 .provider-account-card[data-reorder-enabled="true"] {
   padding-left: 0;
 }
@@ -120,9 +116,6 @@ html:not(.dashboard-reordering):not(.dashboard-holding) .activity-card a {
 }
 
 @media (max-width: 860px), (pointer: coarse) {
-  .provider-summary-row[data-reorder-enabled="true"] {
-    padding-left: 10px !important;
-  }
   .provider-account-card[data-reorder-enabled="true"] .provider-account-card-header {
     padding-left: var(--account-card-inline-padding, 16px) !important;
   }
@@ -152,6 +145,7 @@ html.dashboard-reordering *::after {
 
 html.dashboard-reordering {
   touch-action: none !important;
+  overscroll-behavior: none;
 }
 
 /* Override more-specific cursor !important rules on controls during press/drag. */
@@ -160,7 +154,6 @@ html.dashboard-holding button,
 html.dashboard-holding button:disabled,
 html.dashboard-holding input,
 html.dashboard-holding label,
-html.dashboard-holding select,
 html.dashboard-holding svg,
 html.dashboard-holding textarea,
 html.dashboard-holding [role="button"],
@@ -189,7 +182,6 @@ html.dashboard-reordering button,
 html.dashboard-reordering button:disabled,
 html.dashboard-reordering input,
 html.dashboard-reordering label,
-html.dashboard-reordering select,
 html.dashboard-reordering svg,
 html.dashboard-reordering textarea,
 html.dashboard-reordering [role="button"],
@@ -217,10 +209,6 @@ html.dashboard-reordering .sidebar-resize-grip span,
 html.dashboard-reordering .sidebar-resize-handle,
 html.dashboard-reordering .sidebar-resize-handle * {
   cursor: grabbing !important;
-}
-
-html.dashboard-reordering {
-  overscroll-behavior: none;
 }
 
 html.dashboard-reordering .dashboard-scroll,
@@ -260,7 +248,6 @@ html.dashboard-reordering .provider-list {
 }
 
 .dashboard-reorder-placeholder {
-  box-sizing: border-box;
   width: 100%;
   grid-column: 1 / -1;
   border: 0;
