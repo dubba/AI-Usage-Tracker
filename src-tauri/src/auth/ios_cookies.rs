@@ -31,11 +31,11 @@ const COOKIE_STORE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Every cookie in the WebView's store, with its name, value, and domain.
 pub(crate) fn all_cookies(window: &WebviewWindow) -> Result<Vec<Cookie<'static>>, String> {
-    ensure_off_main_thread()?;
-    let (sender, receiver) = mpsc::channel();
-    window
-        .with_webview(move |webview| {
-            let store = cookie_store(&webview);
+    ask_webkit(
+        window,
+        "Timed out reading the page session.",
+        move |webview, sender| {
+            let store = cookie_store(webview);
             let completion = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
                 // SAFETY: WebKit passes a valid array for the duration of the call.
                 let cookies = unsafe { cookies.as_ref() };
@@ -48,11 +48,8 @@ pub(crate) fn all_cookies(window: &WebviewWindow) -> Result<Vec<Cookie<'static>>
             });
             // SAFETY: called on the main thread, as `with_webview` guarantees.
             unsafe { store.getAllCookies(&completion) };
-        })
-        .map_err(|error| format!("Unable to reach the page session: {error}"))?;
-    receiver
-        .recv_timeout(COOKIE_STORE_TIMEOUT)
-        .map_err(|_| "Timed out reading the page session.".to_string())
+        },
+    )
 }
 
 /// Deletes every cookie whose domain `should_delete` accepts, and returns how
@@ -61,11 +58,11 @@ pub(crate) fn delete_cookies(
     window: &WebviewWindow,
     should_delete: fn(&str) -> bool,
 ) -> Result<usize, String> {
-    ensure_off_main_thread()?;
-    let (sender, receiver) = mpsc::channel();
-    window
-        .with_webview(move |webview| {
-            let store = cookie_store(&webview);
+    ask_webkit(
+        window,
+        "Timed out clearing the page session.",
+        move |webview, sender| {
+            let store = cookie_store(webview);
             let delete_from = store.clone();
             let completion = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
                 // SAFETY: WebKit passes a valid array for the duration of the call.
@@ -98,11 +95,8 @@ pub(crate) fn delete_cookies(
             });
             // SAFETY: called on the main thread, as `with_webview` guarantees.
             unsafe { store.getAllCookies(&completion) };
-        })
-        .map_err(|error| format!("Unable to reach the page session: {error}"))?;
-    receiver
-        .recv_timeout(COOKIE_STORE_TIMEOUT)
-        .map_err(|_| "Timed out clearing the page session.".to_string())
+        },
+    )
 }
 
 /// Deletes everything WebKit keeps for each site `should_delete` accepts:
@@ -114,14 +108,14 @@ pub(crate) fn delete_site_data(
     window: &WebviewWindow,
     should_delete: fn(&str) -> bool,
 ) -> Result<usize, String> {
-    ensure_off_main_thread()?;
-    let (sender, receiver) = mpsc::channel();
-    window
-        .with_webview(move |webview| {
+    ask_webkit(
+        window,
+        "Timed out clearing the page's site data.",
+        move |webview, sender| {
             let Some(main_thread) = MainThreadMarker::new() else {
                 return;
             };
-            let store = website_data_store(&webview);
+            let store = website_data_store(webview);
             let remove_from = store.clone();
             // SAFETY: called on the main thread, as `with_webview` guarantees.
             let types = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(main_thread) };
@@ -156,20 +150,29 @@ pub(crate) fn delete_site_data(
             });
             // SAFETY: called on the main thread, as `with_webview` guarantees.
             unsafe { store.fetchDataRecordsOfTypes_completionHandler(&types, &completion) };
-        })
-        .map_err(|error| format!("Unable to reach the page session: {error}"))?;
-    receiver
-        .recv_timeout(COOKIE_STORE_TIMEOUT)
-        .map_err(|_| "Timed out clearing the page's site data.".to_string())
+        },
+    )
 }
 
-/// The calling thread waits for a completion handler that runs on the main
-/// thread, so waiting on the main thread itself would never finish.
-fn ensure_off_main_thread() -> Result<(), String> {
+/// Runs `ask` on the main thread and waits here for the answer it sends from WebKit's
+/// completion handler; `timed_out` is the error when none comes.
+fn ask_webkit<T: Send + 'static>(
+    window: &WebviewWindow,
+    timed_out: &str,
+    ask: impl FnOnce(&PlatformWebview, mpsc::Sender<T>) + Send + 'static,
+) -> Result<T, String> {
+    // The completion handler runs on the main thread, so waiting on the main thread itself
+    // would never finish.
     if MainThreadMarker::new().is_some() {
         return Err("The page session cannot be read from the main thread.".to_string());
     }
-    Ok(())
+    let (sender, receiver) = mpsc::channel();
+    window
+        .with_webview(move |webview| ask(&webview, sender))
+        .map_err(|error| format!("Unable to reach the page session: {error}"))?;
+    receiver
+        .recv_timeout(COOKIE_STORE_TIMEOUT)
+        .map_err(|_| timed_out.to_string())
 }
 
 fn cookie_store(webview: &PlatformWebview) -> Retained<WKHTTPCookieStore> {

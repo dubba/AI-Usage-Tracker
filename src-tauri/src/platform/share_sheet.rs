@@ -150,6 +150,20 @@ pub async fn share_file(
         .map_err(failed)
 }
 
+/// Waits for the main thread to say whether the share menu opened.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+async fn menu_opened(
+    receiver: tokio::sync::oneshot::Receiver<Result<(), String>>,
+) -> Result<(), String> {
+    receiver
+        .await
+        .map_err(|_| FAILED.to_string())?
+        .map_err(|error| {
+            crate::diagnostics::warn(&format!("Share menu failed: {error}"));
+            FAILED.to_string()
+        })
+}
+
 /// Shows the share menu for the file at `path`. Returns once the menu is open; what became of it
 /// (AirDrop sent, failed, or the menu closed) is reported to the page ([`ShareOutcome`]).
 #[cfg(target_os = "macos")]
@@ -165,13 +179,7 @@ pub async fn share_file(
             let _ = sender.send(macos::show_picker(&target, &path));
         })
         .map_err(|_| FAILED.to_string())?;
-    receiver
-        .await
-        .map_err(|_| FAILED.to_string())?
-        .map_err(|error| {
-            crate::diagnostics::warn(&format!("Share menu failed: {error}"));
-            FAILED.to_string()
-        })
+    menu_opened(receiver).await
 }
 
 /// Shows the share sheet for the file at `path` over the app. Returns once it is asked to open;
@@ -191,13 +199,7 @@ pub async fn share_file(
             let _ = sender.send(ios::show_sheet(webview.view_controller(), &path, report));
         })
         .map_err(|_| FAILED.to_string())?;
-    receiver
-        .await
-        .map_err(|_| FAILED.to_string())?
-        .map_err(|error| {
-            crate::diagnostics::warn(&format!("Share sheet failed: {error}"));
-            FAILED.to_string()
-        })
+    menu_opened(receiver).await
 }
 
 #[cfg(not(any(target_os = "macos", windows, target_os = "android", target_os = "ios")))]
