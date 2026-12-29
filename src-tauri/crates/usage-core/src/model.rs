@@ -179,6 +179,26 @@ pub struct UsageWindow {
 }
 
 impl UsageWindow {
+    /// A window from the share the provider says is used, which must already be in 0–100. What
+    /// remains follows from it.
+    pub fn from_used(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        used_percent: Option<f64>,
+        resets_at: Option<String>,
+        window_seconds: Option<u64>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            used_percent,
+            remaining_percent: used_percent.map(|used| (100.0 - used).max(0.0)),
+            resets_at,
+            window_seconds,
+            kind: None,
+        }
+    }
+
     /// Sets `kind` from the id, label and length.
     pub fn classify(&mut self) {
         self.kind = WindowKind::classify(&self.id, &self.label, self.window_seconds);

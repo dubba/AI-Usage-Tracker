@@ -8,8 +8,8 @@ use crate::{
     providers::{
         body_too_large, classify_status,
         oauth_refresh::{IdToken, Lifetime},
-        read_capped_text, save_refreshed, CappedBodyError, Forbidden, ProviderError, ProviderUsage,
-        StatusPolicy, MAX_PROVIDER_BODY_BYTES, REFRESH_SKEW_SECS,
+        read_capped_text, retry_after_header, save_refreshed, CappedBodyError, Forbidden,
+        ProviderError, ProviderUsage, StatusPolicy, MAX_PROVIDER_BODY_BYTES, REFRESH_SKEW_SECS,
     },
     state::AppState,
 };
@@ -601,11 +601,7 @@ async fn google_json<T: DeserializeOwned>(
 ) -> Result<T, ProviderError> {
     let response = request.send().await.map_err(|_| network_error(context))?;
     let status = response.status();
-    let retry_after = response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
+    let retry_after = retry_after_header(&response);
     let body = match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
         Ok(body) => body,
         Err(CappedBodyError::TooLarge) => return Err(body_too_large("Google")),
@@ -676,29 +672,16 @@ fn filter_trackable_models(models: Vec<GoogleModel>) -> Vec<TrackableModel> {
 fn model_windows(models: Vec<TrackableModel>) -> Vec<UsageWindow> {
     models
         .into_iter()
-        .map(|model| UsageWindow {
-            id: model.name,
-            label: model.label,
-            used_percent: None,
-            remaining_percent: None,
-            resets_at: None,
-            window_seconds: None,
-            kind: None,
-        })
+        .map(|model| UsageWindow::from_used(model.name, model.label, None, None, None))
         .collect()
 }
 
 fn waiting_windows(models: Vec<TrackableModel>) -> Vec<UsageWindow> {
     models
         .into_iter()
-        .map(|model| UsageWindow {
-            id: format!("{}:waiting", model.name),
-            label: model.label,
-            used_percent: None,
-            remaining_percent: None,
-            resets_at: None,
-            window_seconds: None,
-            kind: None,
+        .map(|model| {
+            let id = format!("{}:waiting", model.name);
+            UsageWindow::from_used(id, model.label, None, None, None)
         })
         .collect()
 }

@@ -198,10 +198,7 @@ pub fn open_in_main_webview(
         "x.ai",
         "opencode.ai",
     ];
-    if !allowed_hosts
-        .iter()
-        .any(|&h| host == h || host.ends_with(&format!(".{h}")))
-    {
+    if !crate::auth::signin_navigation::is_within(host, &allowed_hosts) {
         return Err(format!("Disallowed host for in-app sign-in: {host}"));
     }
 

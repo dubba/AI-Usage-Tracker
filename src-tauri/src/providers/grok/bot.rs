@@ -20,16 +20,14 @@ pub(super) fn bot_usage_window(bot: &BotUsage) -> UsageWindow {
         }
         _ => crate::model::WEEKLY_WINDOW_SECONDS,
     };
-    UsageWindow {
-        id: GROK_BOT_WINDOW_ID.into(),
+    UsageWindow::from_used(
+        GROK_BOT_WINDOW_ID,
         // "<name> weekly" renders as its own "Grok Bot" group in the dashboard.
-        label: "Grok Bot weekly".into(),
-        used_percent: Some(bot.used_percent),
-        remaining_percent: Some((100.0 - bot.used_percent).max(0.0)),
-        resets_at: bot.resets_at.map(|value| value.to_rfc3339()),
-        window_seconds: Some(window_seconds),
-        kind: None,
-    }
+        "Grok Bot weekly",
+        Some(bot.used_percent),
+        bot.resets_at.map(|value| value.to_rfc3339()),
+        Some(window_seconds),
+    )
 }
 
 /// Grok Bot weekly limit, read from the `bot.usage` relay method.

@@ -129,17 +129,14 @@ pub(super) fn normalize_quota_windows(
             continue;
         }
         let used_percent = used_percent.clamp(0.0, 100.0);
-        let window = UsageWindow {
-            id: format!("{}:{}", model.name, kind.label().to_ascii_lowercase()),
-            label: format!("{} · {}", model.label, kind.label()),
-            used_percent: Some(used_percent),
-            remaining_percent: Some((100.0 - used_percent).clamp(0.0, 100.0)),
-            resets_at: kind
-                .is_daily()
+        let window = UsageWindow::from_used(
+            format!("{}:{}", model.name, kind.label().to_ascii_lowercase()),
+            format!("{} · {}", model.label, kind.label()),
+            Some(used_percent),
+            kind.is_daily()
                 .then(|| next_pacific_midnight(now).to_rfc3339()),
-            window_seconds: Some(kind.window_seconds()),
-            kind: None,
-        };
+            Some(kind.window_seconds()),
+        );
         let key = (model.name.clone(), kind);
         let candidate = WindowCandidate {
             window,

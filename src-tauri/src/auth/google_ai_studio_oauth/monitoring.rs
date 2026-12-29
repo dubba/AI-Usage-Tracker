@@ -16,42 +16,39 @@ pub(super) struct OperationResponse {
     error: Option<Value>,
 }
 
-// Short-lived value moved straight into a `LoginStatus`; boxing would only
-// add indirection.
+impl OperationResponse {
+    /// What a finished operation came to.
+    fn result(&self) -> Result<(), String> {
+        match self.error {
+            Some(_) => Err("Google could not enable Cloud Monitoring for this project.".into()),
+            None => Ok(()),
+        }
+    }
+}
 
 pub(super) async fn monitoring_enabled(
     app: &AppState,
     project: &CloudProjectOption,
     access_token: &str,
 ) -> Result<bool, String> {
-    let response = app
+    let request = app
         .client
         .get(format!(
             "https://serviceusage.googleapis.com/v1/projects/{}/services/{MONITORING_SERVICE}",
             project.project_number
         ))
-        .bearer_auth(access_token)
-        .send()
-        .await
-        .map_err(|error| {
-            crate::providers::request_failed("Unable to check Cloud Monitoring", &error)
-        })?;
-    let status = response.status();
-    let body = read_google_body(response).await?;
-    if status == StatusCode::UNAUTHORIZED {
-        return Err("Google authorization expired while checking Cloud Monitoring.".into());
+        .bearer_auth(access_token);
+    let service: ServiceResponse = GoogleCall {
+        unreachable: "Unable to check Cloud Monitoring",
+        name: "Cloud Monitoring status",
+        invalid: "Google returned an invalid service status.",
+        refusals: &[
+            (401, "Google authorization expired while checking Cloud Monitoring."),
+            (403, "The signed-in account cannot inspect services for this project. Ask a project owner for Service Usage Viewer access."),
+        ],
     }
-    if status == StatusCode::FORBIDDEN {
-        return Err("The signed-in account cannot inspect services for this project. Ask a project owner for Service Usage Viewer access.".into());
-    }
-    if !status.is_success() {
-        return Err(format!(
-            "Cloud Monitoring status returned HTTP {}.",
-            status.as_u16()
-        ));
-    }
-    let service: ServiceResponse = serde_json::from_str(&body)
-        .map_err(|_| String::from("Google returned an invalid service status."))?;
+    .send(request)
+    .await?;
     Ok(service.state.as_deref() == Some("ENABLED"))
 }
 
@@ -60,37 +57,25 @@ pub(super) async fn enable_monitoring(
     project: &CloudProjectOption,
     access_token: &str,
 ) -> Result<(), String> {
-    let response = app
+    let request = app
         .client
         .post(format!(
             "https://serviceusage.googleapis.com/v1/projects/{}/services/{MONITORING_SERVICE}:enable",
             project.project_number
         ))
         .bearer_auth(access_token)
-        .json(&json!({}))
-        .send()
-        .await
-        .map_err(|error| {
-            crate::providers::request_failed("Unable to enable Cloud Monitoring", &error)
-        })?;
-    let status = response.status();
-    let body = read_google_body(response).await?;
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return Err("Google did not allow this account to enable Cloud Monitoring. A project owner or Service Usage Admin must enable it.".into());
+        .json(&json!({}));
+    const NOT_ALLOWED: &str = "Google did not allow this account to enable Cloud Monitoring. A project owner or Service Usage Admin must enable it.";
+    let operation: OperationResponse = GoogleCall {
+        unreachable: "Unable to enable Cloud Monitoring",
+        name: "Enabling Cloud Monitoring",
+        invalid: "Google returned an invalid enable operation.",
+        refusals: &[(401, NOT_ALLOWED), (403, NOT_ALLOWED)],
     }
-    if !status.is_success() {
-        return Err(format!(
-            "Enabling Cloud Monitoring returned HTTP {}.",
-            status.as_u16()
-        ));
-    }
-    let operation: OperationResponse = serde_json::from_str(&body)
-        .map_err(|_| String::from("Google returned an invalid enable operation."))?;
+    .send(request)
+    .await?;
     if operation.done == Some(true) {
-        if operation.error.is_some() {
-            return Err("Google could not enable Cloud Monitoring for this project.".into());
-        }
-        return Ok(());
+        return operation.result();
     }
     let Some(name) = operation.name.filter(|value| !value.trim().is_empty()) else {
         return Ok(());
@@ -105,34 +90,20 @@ pub(super) async fn poll_operation(
 ) -> Result<(), String> {
     for _ in 0..30 {
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        let response = app
+        let request = app
             .client
             .get(format!("https://serviceusage.googleapis.com/v1/{name}"))
-            .bearer_auth(access_token)
-            .send()
-            .await
-            .map_err(|error| {
-                crate::providers::request_failed(
-                    "Unable to check Cloud Monitoring enablement",
-                    &error,
-                )
-            })?;
-        let status = response.status();
-        let body = read_google_body(response).await?;
-        if !status.is_success() {
-            return Err(format!(
-                "Cloud Monitoring enablement check returned HTTP {}.",
-                status.as_u16()
-            ));
+            .bearer_auth(access_token);
+        let operation: OperationResponse = GoogleCall {
+            unreachable: "Unable to check Cloud Monitoring enablement",
+            name: "Cloud Monitoring enablement check",
+            invalid: "Google returned an invalid operation status.",
+            refusals: &[],
         }
-        let operation: OperationResponse = serde_json::from_str(&body)
-            .map_err(|_| String::from("Google returned an invalid operation status."))?;
+        .send(request)
+        .await?;
         if operation.done == Some(true) {
-            return if operation.error.is_some() {
-                Err("Google could not enable Cloud Monitoring for this project.".into())
-            } else {
-                Ok(())
-            };
+            return operation.result();
         }
     }
     Err("Cloud Monitoring is still being enabled. Wait a minute and connect usage again.".into())

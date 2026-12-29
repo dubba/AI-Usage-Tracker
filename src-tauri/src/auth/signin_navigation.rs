@@ -67,16 +67,19 @@ pub(crate) fn sign_in_sites() -> &'static [&'static str] {
     SIGN_IN_HOSTS
 }
 
+/// True when `host` (lowercase) is one of `sites` or a subdomain of one.
+pub(crate) fn is_within(host: &str, sites: &[&str]) -> bool {
+    sites.iter().any(|site| {
+        host.strip_suffix(site)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+    })
+}
+
 /// True when `host` is one of [`SIGN_IN_HOSTS`] or a subdomain of one.
 /// Look-alikes (`google.com.evil.test`, `notgoogle.com`) do not match.
 pub(crate) fn host_is_sign_in(host: &str) -> bool {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() {
-        return false;
-    }
-    SIGN_IN_HOSTS
-        .iter()
-        .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
+    is_within(&host, SIGN_IN_HOSTS)
 }
 
 /// True when `url` is a page a sign-in may show, in the main window or in a popup: HTTPS on a

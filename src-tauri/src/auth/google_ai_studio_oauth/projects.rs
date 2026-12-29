@@ -89,22 +89,15 @@ pub(super) async fn list_projects(
         if let Some(token) = page_token.as_deref() {
             request = request.query(&[("pageToken", token)]);
         }
-        let response = request.send().await.map_err(|error| {
-            crate::providers::request_failed("Google Cloud project search failed", &error)
-        })?;
-        let status = response.status();
-        let body = read_google_body(response).await?;
-        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-            return Err("Google did not allow this account to list Cloud projects.".into());
+        const NOT_ALLOWED: &str = "Google did not allow this account to list Cloud projects.";
+        let page: ProjectSearchResponse = GoogleCall {
+            unreachable: "Google Cloud project search failed",
+            name: "Google Cloud project search",
+            invalid: "Google returned an invalid project list.",
+            refusals: &[(401, NOT_ALLOWED), (403, NOT_ALLOWED)],
         }
-        if !status.is_success() {
-            return Err(format!(
-                "Google Cloud project search returned HTTP {}.",
-                status.as_u16()
-            ));
-        }
-        let page: ProjectSearchResponse = serde_json::from_str(&body)
-            .map_err(|_| String::from("Google returned an invalid project list."))?;
+        .send(request)
+        .await?;
         projects.extend(page.projects.into_iter().filter_map(project_option));
         page_token = pager
             .next(page.next_page_token, projects.len())
@@ -138,33 +131,25 @@ pub(super) async fn resolve_project_resource(
     resource: &str,
     access_token: &str,
 ) -> Result<CloudProjectOption, String> {
-    let response = app
+    let request = app
         .client
         .get(format!(
             "https://cloudresourcemanager.googleapis.com/v3/{resource}"
         ))
-        .bearer_auth(access_token)
-        .send()
-        .await
-        .map_err(|error| {
-            crate::providers::request_failed("Google Cloud project lookup failed", &error)
-        })?;
-    let status = response.status();
-    let body = read_google_body(response).await?;
-    if status == StatusCode::NOT_FOUND {
-        return Err("Google Cloud could not find that project.".into());
+        .bearer_auth(access_token);
+    const NOT_VISIBLE: &str = "The signed-in Google account cannot view that Cloud project.";
+    let project: ProjectResponse = GoogleCall {
+        unreachable: "Google Cloud project lookup failed",
+        name: "Google Cloud project lookup",
+        invalid: "Google returned invalid project information.",
+        refusals: &[
+            (404, "Google Cloud could not find that project."),
+            (401, NOT_VISIBLE),
+            (403, NOT_VISIBLE),
+        ],
     }
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return Err("The signed-in Google account cannot view that Cloud project.".into());
-    }
-    if !status.is_success() {
-        return Err(format!(
-            "Google Cloud project lookup returned HTTP {}.",
-            status.as_u16()
-        ));
-    }
-    let project: ProjectResponse = serde_json::from_str(&body)
-        .map_err(|_| String::from("Google returned invalid project information."))?;
+    .send(request)
+    .await?;
     project_option(project).ok_or_else(|| "The selected Google Cloud project is not active.".into())
 }
 

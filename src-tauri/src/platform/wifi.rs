@@ -22,19 +22,9 @@ pub fn is_enabled() -> Result<bool, String> {
 
 #[cfg(target_os = "android")]
 fn android_is_enabled() -> Result<bool, String> {
-    crate::platform::android_context::with_activity("Unable to check Wi-Fi", |env, activity| {
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-        }
-        let result = env.call_method(activity, "isWifiEnabled", "()Z", &[]);
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-            return Ok(true);
-        }
-        match result {
-            Ok(value) => value.z().or(Ok(true)),
-            Err(_) => Ok(true),
-        }
+    use crate::platform::android_context::{call_on, with_activity};
+    with_activity("Unable to check Wi-Fi", |env, activity| {
+        Ok(call_on(env, activity, "isWifiEnabled", "()Z", &[]).unwrap_or(true))
     })
 }
 

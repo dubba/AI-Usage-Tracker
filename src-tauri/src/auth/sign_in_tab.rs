@@ -15,6 +15,8 @@
 
 #[cfg(any(test, target_os = "android"))]
 use crate::model::Provider;
+#[cfg(target_os = "android")]
+use crate::platform::android_context::{call, Arg};
 #[cfg(any(test, target_os = "android"))]
 use crate::state::AppState;
 use parking_lot::Mutex;
@@ -181,64 +183,26 @@ fn forget(attempt_id: &str) {
 
 #[cfg(target_os = "android")]
 fn launch(target: &Url, fresh_session: bool) -> Result<i32, String> {
-    const PREFIX: &str = "Unable to open the sign-in tab";
-    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let url = env
-            .new_string(target.as_str())
-            .map_err(|_| PREFIX.to_string())?;
-        let result = env.call_method(
-            activity,
-            "openSignInTab",
-            "(Ljava/lang/String;Z)I",
-            &[
-                jni::objects::JValue::Object(&url.into()),
-                fresh_session.into(),
-            ],
-        );
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-            return Err(PREFIX.to_string());
-        }
-        result
-            .and_then(|value| value.i())
-            .map_err(|_| PREFIX.to_string())
-    })
+    call(
+        "Unable to open the sign-in tab",
+        "openSignInTab",
+        "(Ljava/lang/String;Z)I",
+        &[Arg::Str(target.as_str()), Arg::Bool(fresh_session)],
+    )
 }
 
 /// Whether the user closed `tab` before the app returned over it, reported once.
 #[cfg(target_os = "android")]
 fn take_closed_by_user(tab: i32) -> bool {
-    crate::platform::android_context::with_activity("takeSignInTabClosed", |env, activity| {
-        let result = env.call_method(
-            activity,
-            "takeSignInTabClosed",
-            "(I)Z",
-            &[jni::objects::JValue::Int(tab)],
-        );
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-            return Ok(false);
-        }
-        Ok(result.and_then(|value| value.z()).unwrap_or(false))
-    })
-    .unwrap_or(false)
+    let args = [Arg::Int(tab)];
+    call("takeSignInTabClosed", "takeSignInTabClosed", "(I)Z", &args).unwrap_or(false)
 }
 
 /// Brings the app back over `tab`. Does nothing when that tab is already gone.
 #[cfg(target_os = "android")]
 fn return_to_app(tab: i32) {
-    let _ = crate::platform::android_context::with_activity("closeSignInTab", |env, activity| {
-        let _ = env.call_method(
-            activity,
-            "closeSignInTab",
-            "(I)V",
-            &[jni::objects::JValue::Int(tab)],
-        );
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-        }
-        Ok(())
-    });
+    let args = [Arg::Int(tab)];
+    let _ = call::<()>("closeSignInTab", "closeSignInTab", "(I)V", &args);
 }
 
 #[cfg(test)]

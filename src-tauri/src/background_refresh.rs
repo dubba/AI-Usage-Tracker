@@ -76,9 +76,10 @@ pub(crate) use android::{queue_alert, update_schedule};
 #[cfg(target_os = "android")]
 mod android {
     use super::refresh_in_background;
+    use crate::platform::android_context::{call_explained, Arg};
     use crate::{diagnostics, refresh_loop, state::AppState, usage::StopSignal};
     use jni::{
-        objects::{JClass, JObject, JObjectArray, JString, JValue},
+        objects::{JClass, JObject, JObjectArray, JString},
         JNIEnv,
     };
     use parking_lot::Mutex;
@@ -119,17 +120,13 @@ mod android {
     }
 
     fn schedule(period: Option<u64>) -> Result<(), String> {
-        const PREFIX: &str = "The background refresh could not be scheduled";
         let minutes = period.map_or(0, |minutes| i32::try_from(minutes).unwrap_or(i32::MAX));
-        crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-            let result = env.call_method(
-                activity,
-                "scheduleBackgroundRefresh",
-                "(I)V",
-                &[JValue::Int(minutes)],
-            );
-            crate::platform::lan_binding::check_call(env, result, PREFIX)
-        })
+        call_explained(
+            "The background refresh could not be scheduled",
+            "scheduleBackgroundRefresh",
+            "(I)V",
+            &[Arg::Int(minutes)],
+        )
     }
 
     /// One run never works longer than this, however many accounts there are. The

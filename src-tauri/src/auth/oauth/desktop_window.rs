@@ -113,10 +113,10 @@ pub(crate) fn is_allowed_provider_login_start(url: &Url) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    let host = host.to_ascii_lowercase();
-    ["openai.com", "claude.ai", "anthropic.com", "google.com"]
-        .iter()
-        .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
+    crate::auth::signin_navigation::is_within(
+        &host.to_ascii_lowercase(),
+        &["openai.com", "claude.ai", "anthropic.com", "google.com"],
+    )
 }
 
 /// Pages the desktop sign-in window may load after it opens: provider and

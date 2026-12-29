@@ -17,10 +17,7 @@ pub(super) fn open_mobile_oauth(
     }
     let host = target.host_str().unwrap_or("");
     let allowed = ["auth.openai.com", "claude.ai", "accounts.google.com"];
-    if !allowed
-        .iter()
-        .any(|&h| host == h || host.ends_with(&format!(".{h}")))
-    {
+    if !crate::auth::signin_navigation::is_within(host, &allowed) {
         return Err("Disallowed authorization URL host".to_string());
     }
     // Google refuses sign-in in the app's WebView, so Android uses the browser's tab when it can.

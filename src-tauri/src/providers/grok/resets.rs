@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::providers::limit_resets::{is_valid_grant_id, RedeemOutcome};
-use crate::providers::{read_capped_bytes, CappedBodyError, MAX_PROVIDER_BODY_BYTES};
+use crate::providers::{read_capped_bytes, MAX_PROVIDER_BODY_BYTES};
 
 pub(super) const RESETS_ENDPOINT: &str =
     "https://grok.com/prod_mc_billing.ConsumerUiSvc/GetRemainingResets";
@@ -29,7 +29,7 @@ const WAIT_BEFORE_RETRY: &str = "The provider asked to wait before trying that l
 pub(super) type ResetToken = (Option<String>, Option<DateTime<Utc>>);
 
 /// The grpc-web POST both calls share: grok.com's own headers, and the session cookie.
-fn grpc_request(
+pub(super) fn grpc_request(
     app: &AppState,
     url: &str,
     cookie_header: String,
@@ -68,10 +68,9 @@ pub(super) async fn fetch_remaining_resets(
         .map_err(|_| ())?;
     let status = response.status();
     let header_status = header_grpc_status(&response);
-    let body = match read_capped_bytes(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge | CappedBodyError::Unreadable(_)) => return Err(()),
-    };
+    let body = read_capped_bytes(response, MAX_PROVIDER_BODY_BYTES)
+        .await
+        .map_err(|_| ())?;
     if !status.is_success() || grpc_status_failed(header_status.as_deref()) {
         return Err(());
     }
@@ -199,34 +198,22 @@ pub(super) fn parse_remaining_resets(data: &[u8]) -> Result<Vec<ResetToken>, ()>
 fn parse_frames(data: &[u8]) -> Result<(Vec<ResetToken>, Option<i32>), ()> {
     let mut tokens = Vec::new();
     let mut trailer = None;
-    let mut index = 0usize;
-    while index < data.len() {
-        if index + 5 > data.len() {
-            return Err(());
+    let (frames, complete) = super::billing::grpc_frames(data);
+    if !complete {
+        return Err(());
+    }
+    for (flags, frame) in frames {
+        match flags {
+            0 => {
+                for (field, value) in message_fields(frame)? {
+                    if let (TOKEN, Field::Bytes(token)) = (field, value) {
+                        tokens.push(parse_token(token)?);
+                    }
+                }
+            }
+            0x80 => trailer = trailer_status(frame)?.or(trailer),
+            _ => return Err(()),
         }
-        let flags = data[index];
-        let length = u32::from_be_bytes([
-            data[index + 1],
-            data[index + 2],
-            data[index + 3],
-            data[index + 4],
-        ]) as usize;
-        let start = index + 5;
-        let Some(end) = start.checked_add(length) else {
-            return Err(());
-        };
-        if end > data.len() {
-            return Err(());
-        }
-        let frame = &data[start..end];
-        if flags == 0 {
-            parse_message(frame, &mut tokens)?;
-        } else if flags == 0x80 {
-            trailer = trailer_status(frame)?.or(trailer);
-        } else {
-            return Err(());
-        }
-        index = end;
     }
     Ok((tokens, trailer))
 }
@@ -251,115 +238,76 @@ fn trailer_status(frame: &[u8]) -> Result<Option<i32>, ()> {
     Ok(None)
 }
 
-fn parse_message(data: &[u8], tokens: &mut Vec<ResetToken>) -> Result<(), ()> {
-    let mut index = 0usize;
-    while index < data.len() {
-        let key = read_varint(data, &mut index)?;
-        if key == 0 {
-            return Err(());
-        }
-        let field = key >> 3;
-        let wire = key & 0x07;
-        if field == TOKEN && wire == 2 {
-            let token = take_bytes(data, &mut index)?;
-            tokens.push(parse_token(token)?);
-            continue;
-        }
-        skip_field(data, &mut index, wire)?;
-    }
-    Ok(())
-}
-
 /// One token. An id that is not a plain id (letters, digits, `-`, `_`) is dropped as raw bytes,
 /// so it is never turned into text, stored, or sent back.
 fn parse_token(data: &[u8]) -> Result<ResetToken, ()> {
-    let mut index = 0usize;
     let mut id = None;
     let mut expiry = None;
-    while index < data.len() {
-        let key = read_varint(data, &mut index)?;
-        if key == 0 {
-            return Err(());
-        }
-        let field = key >> 3;
-        let wire = key & 0x07;
-        if field == TOKEN_ID {
-            if wire != 2 {
-                return Err(());
+    for (field, value) in message_fields(data)? {
+        match (field, value) {
+            (TOKEN_ID, Field::Bytes(bytes)) => {
+                id = std::str::from_utf8(bytes)
+                    .ok()
+                    .filter(|text| is_valid_grant_id(text))
+                    .map(str::to_string);
             }
-            let bytes = take_bytes(data, &mut index)?;
-            id = std::str::from_utf8(bytes)
-                .ok()
-                .filter(|text| is_valid_grant_id(text))
-                .map(str::to_string);
-            continue;
+            (TOKEN_ID, _) => return Err(()),
+            (VALIDITY_END, Field::Bytes(stamp)) => expiry = timestamp_seconds(stamp)?,
+            _ => {}
         }
-        if field == VALIDITY_END && wire == 2 {
-            let stamp = take_bytes(data, &mut index)?;
-            expiry = timestamp_seconds(stamp)?;
-            continue;
-        }
-        skip_field(data, &mut index, wire)?;
     }
     Ok((id, expiry))
 }
 
 fn timestamp_seconds(data: &[u8]) -> Result<Option<DateTime<Utc>>, ()> {
-    let mut index = 0usize;
     let mut seconds = None;
+    for (field, value) in message_fields(data)? {
+        if let (TIMESTAMP_SECONDS, Field::Varint(raw)) = (field, value) {
+            seconds = i64::try_from(raw)
+                .ok()
+                .and_then(|value| DateTime::from_timestamp(value, 0));
+        }
+    }
+    Ok(seconds)
+}
+
+enum Field<'a> {
+    Varint(u64),
+    Bytes(&'a [u8]),
+    /// Four or eight fixed bytes, which nothing here reads.
+    Fixed,
+}
+
+/// The numbered fields of one protobuf message. Anything malformed refuses the whole message.
+fn message_fields(data: &[u8]) -> Result<Vec<(u64, Field<'_>)>, ()> {
+    let mut fields = Vec::new();
+    let mut index = 0usize;
     while index < data.len() {
         let key = read_varint(data, &mut index)?;
         if key == 0 {
             return Err(());
         }
-        let field = key >> 3;
-        let wire = key & 0x07;
-        if field == TIMESTAMP_SECONDS && wire == 0 {
-            let raw = read_varint(data, &mut index)?;
-            seconds = i64::try_from(raw)
-                .ok()
-                .and_then(|value| DateTime::from_timestamp(value, 0));
-            continue;
-        }
-        skip_field(data, &mut index, wire)?;
+        let value = match key & 0x07 {
+            0 => Field::Varint(read_varint(data, &mut index)?),
+            1 => take(data, &mut index, 8).map(|_| Field::Fixed)?,
+            2 => {
+                let length = read_varint(data, &mut index)?;
+                Field::Bytes(take(data, &mut index, length)?)
+            }
+            5 => take(data, &mut index, 4).map(|_| Field::Fixed)?,
+            _ => return Err(()),
+        };
+        fields.push((key >> 3, value));
     }
-    Ok(seconds)
+    Ok(fields)
 }
 
-fn take_bytes<'a>(data: &'a [u8], index: &mut usize) -> Result<&'a [u8], ()> {
-    let length = usize::try_from(read_varint(data, index)?).map_err(|_| ())?;
+fn take<'a>(data: &'a [u8], index: &mut usize, length: u64) -> Result<&'a [u8], ()> {
+    let length = usize::try_from(length).map_err(|_| ())?;
     let end = index.checked_add(length).ok_or(())?;
-    if end > data.len() {
-        return Err(());
-    }
-    let bytes = &data[*index..end];
+    let bytes = data.get(*index..end).ok_or(())?;
     *index = end;
     Ok(bytes)
-}
-
-fn skip_field(data: &[u8], index: &mut usize, wire: u64) -> Result<(), ()> {
-    match wire {
-        0 => {
-            read_varint(data, index)?;
-            Ok(())
-        }
-        1 => advance(index, 8, data.len()),
-        2 => {
-            let _ = take_bytes(data, index)?;
-            Ok(())
-        }
-        5 => advance(index, 4, data.len()),
-        _ => Err(()),
-    }
-}
-
-fn advance(index: &mut usize, count: usize, len: usize) -> Result<(), ()> {
-    let end = index.checked_add(count).ok_or(())?;
-    if end > len {
-        return Err(());
-    }
-    *index = end;
-    Ok(())
 }
 
 fn read_varint(data: &[u8], index: &mut usize) -> Result<u64, ()> {

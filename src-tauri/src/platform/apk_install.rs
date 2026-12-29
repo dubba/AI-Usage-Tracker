@@ -1,10 +1,9 @@
 use std::path::Path;
 
-use jni::objects::{JObject, JValue};
-use jni::JNIEnv;
+use crate::platform::android_context::{call_on, with_activity, Arg, CallError, FromJava};
 
 pub fn update_download_path() -> Result<std::path::PathBuf, String> {
-    let path = call("updateDownloadPath", "()Ljava/lang/String;", &[], true)?;
+    let path = call::<String>("updateDownloadPath", "()Ljava/lang/String;", &[])?;
     if path.is_empty() {
         Err("Unable to save the update.".into())
     } else {
@@ -13,15 +12,19 @@ pub fn update_download_path() -> Result<std::path::PathBuf, String> {
 }
 
 pub fn prompt_apk_install(path: &Path) -> Result<(), String> {
-    call_path(path, "installDownloadedApk", "(Ljava/lang/String;)V", false).map(|_| ())
+    let path = path.to_string_lossy();
+    call(
+        "installDownloadedApk",
+        "(Ljava/lang/String;)V",
+        &[Arg::Str(&path)],
+    )
 }
 
 pub fn show_update_available(version: &str) -> Result<(), String> {
-    let result = call_string(
+    let result: String = call(
         "showUpdateAvailable",
         "(Ljava/lang/String;)Ljava/lang/String;",
-        version,
-        true,
+        &[Arg::Str(version)],
     )?;
     if result == "shown" {
         Ok(())
@@ -31,11 +34,10 @@ pub fn show_update_available(version: &str) -> Result<(), String> {
 }
 
 pub fn verify_apk_signature(path: &Path) -> Result<(), String> {
-    let result = call_path(
-        path,
+    let result: String = call(
         "verifyDownloadedApk",
         "(Ljava/lang/String;)Ljava/lang/String;",
-        true,
+        &[Arg::Str(&path.to_string_lossy())],
     )?;
     if result == "ok" {
         Ok(())
@@ -45,92 +47,25 @@ pub fn verify_apk_signature(path: &Path) -> Result<(), String> {
 }
 
 pub fn show_download_progress(percent: i32, indeterminate: bool) {
-    let args = [JValue::Int(percent), JValue::Bool(u8::from(indeterminate))];
-    let _ = call("showUpdateDownloadProgress", "(IZ)V", &args, false);
+    let args = [Arg::Int(percent), Arg::Bool(indeterminate)];
+    let _ = call::<()>("showUpdateDownloadProgress", "(IZ)V", &args);
 }
 
 pub fn show_installing() {
-    let _ = call("showUpdateInstalling", "()V", &[], false);
+    let _ = call::<()>("showUpdateInstalling", "()V", &[]);
 }
 
 pub fn clear_update_notification() {
-    let _ = call("clearUpdateNotification", "()V", &[], false);
+    let _ = call::<()>("clearUpdateNotification", "()V", &[]);
 }
 
-fn call_path(path: &Path, name: &str, sig: &str, expect_string: bool) -> Result<String, String> {
-    call_string(name, sig, path.to_string_lossy().as_ref(), expect_string)
-}
-
-const UNAVAILABLE: &str = "Unable to start the Android installer.";
-
-fn call_string(name: &str, sig: &str, value: &str, expect_string: bool) -> Result<String, String> {
-    crate::platform::android_context::with_activity(UNAVAILABLE, |env, activity| {
-        let value = env
-            .new_string(value)
-            .map_err(|error| format!("Unable to start the Android installer: {error}"))?;
-        let value_obj = JObject::from(value);
-        invoke(
-            env,
-            activity,
-            name,
-            sig,
-            &[JValue::Object(&value_obj)],
-            expect_string,
-        )
-    })
-}
-
-fn call(name: &str, sig: &str, args: &[JValue], expect_string: bool) -> Result<String, String> {
-    crate::platform::android_context::with_activity(UNAVAILABLE, |env, activity| {
-        invoke(env, activity, name, sig, args, expect_string)
-    })
-}
-
-fn invoke(
-    env: &mut JNIEnv,
-    activity: &JObject,
-    name: &str,
-    sig: &str,
-    args: &[JValue],
-    expect_string: bool,
-) -> Result<String, String> {
-    match env.call_method(activity, name, sig, args) {
-        Ok(value) => {
-            if env.exception_check().unwrap_or(false) {
-                Err(jni_exception_message(env))
-            } else if expect_string {
-                let obj = value
-                    .l()
-                    .map_err(|error| format!("Unable to start the Android installer: {error}"))?;
-                env.get_string((&obj).into())
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .map_err(|error| format!("Unable to start the Android installer: {error}"))
-            } else {
-                Ok(String::new())
-            }
-        }
-        Err(_) => Err(jni_exception_message(env)),
-    }
-}
-
-pub(crate) fn jni_exception_message(env: &mut JNIEnv) -> String {
-    let fallback = "Unable to start the Android installer.".to_string();
-    let Ok(true) = env.exception_check() else {
-        return fallback;
-    };
-    let Ok(throwable) = env.exception_occurred() else {
-        let _ = env.exception_clear();
-        return fallback;
-    };
-    let _ = env.exception_clear();
-    env.call_method(&throwable, "getMessage", "()Ljava/lang/String;", &[])
-        .ok()
-        .and_then(|value| value.l().ok())
-        .and_then(|message| {
-            env.get_string((&message).into())
-                .ok()
-                .map(|value| value.to_string_lossy().into_owned())
+/// Kotlin's exception message is a sentence for the person, so it is passed on as it is.
+fn call<T: FromJava>(method: &str, signature: &str, args: &[Arg]) -> Result<T, String> {
+    const UNAVAILABLE: &str = "Unable to start the Android installer.";
+    with_activity(UNAVAILABLE, |env, activity| {
+        call_on(env, activity, method, signature, args).map_err(|error| match error {
+            CallError::Threw(message) => message.unwrap_or_else(|| UNAVAILABLE.into()),
+            error => error.explain("Unable to start the Android installer"),
         })
-        .filter(|message| !message.is_empty())
-        .unwrap_or(fallback)
+    })
 }

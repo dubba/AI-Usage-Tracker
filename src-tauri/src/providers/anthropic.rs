@@ -1,17 +1,17 @@
 use super::limit_resets::{self, RedeemOutcome};
 use super::{
-    body_too_large, classify_status,
+    classify_status,
     oauth_refresh::{
         refresh_oauth_secret, IdToken, InvalidGrant, Lifetime, RefreshBody, RefreshRequest,
     },
-    read_capped_text, with_fresh_secret, CappedBodyError, Forbidden, ProviderError, ProviderUsage,
-    StatusPolicy, MAX_PROVIDER_BODY_BYTES,
+    read_capped_text, read_provider_text, retry_after_header, with_fresh_secret, Forbidden,
+    ProviderError, ProviderUsage, StatusPolicy, MAX_PROVIDER_BODY_BYTES,
 };
 use crate::{
     model::{Account, OAuthSecret, ProviderSecret, UsageWindow},
     state::AppState,
 };
-use reqwest::{header::RETRY_AFTER, StatusCode};
+use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -188,20 +188,11 @@ async fn call_usage(app: &AppState, secret: &OAuthSecret) -> Result<RawUsage, Pr
             ))
         })?;
     let status = response.status();
-    let retry_after = response
-        .headers()
-        .get(RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
-    let body = match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge) => return Err(body_too_large("Anthropic")),
-        Err(CappedBodyError::Unreadable(reason)) => {
-            return Err(ProviderError::Transient(format!(
-                "Unable to read the Anthropic usage response: {reason}."
-            )))
-        }
-    };
+    let retry_after = retry_after_header(&response);
+    let body = read_provider_text(response, "Anthropic", |reason| {
+        format!("Unable to read the Anthropic usage response: {reason}.")
+    })
+    .await?;
 
     if let Some(error) = usage_status_error(status, retry_after) {
         return Err(error);
@@ -276,15 +267,10 @@ async fn fetch_profile_url(
             response.status()
         )));
     }
-    let body = match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge) => return Err(body_too_large("Anthropic")),
-        Err(CappedBodyError::Unreadable(_)) => {
-            return Err(ProviderError::Transient(
-                "Invalid Anthropic profile response.".into(),
-            ))
-        }
-    };
+    let body = read_provider_text(response, "Anthropic", |_| {
+        "Invalid Anthropic profile response.".into()
+    })
+    .await?;
     serde_json::from_str(&body)
         .map_err(|_| ProviderError::Transient("Invalid Anthropic profile response.".into()))
 }
@@ -355,15 +341,13 @@ fn windows_from_raw(raw: &RawUsage) -> Vec<UsageWindow> {
     if let Some(extra) = raw.extra_usage.as_ref() {
         if extra.is_enabled.unwrap_or(true) && extra.utilization.is_some() {
             let utilization = extra.utilization.unwrap_or_default().clamp(0.0, 100.0);
-            windows.push(UsageWindow {
-                id: "extra_usage".into(),
-                label: "Extra usage".into(),
-                used_percent: Some(utilization),
-                remaining_percent: Some((100.0 - utilization).max(0.0)),
-                resets_at: extra.resets_at.clone(),
-                window_seconds: None,
-                kind: None,
-            });
+            windows.push(UsageWindow::from_used(
+                "extra_usage",
+                "Extra usage",
+                Some(utilization),
+                extra.resets_at.clone(),
+                None,
+            ));
         }
     }
     windows
@@ -389,45 +373,47 @@ fn push_window(
         return;
     }
     let used = raw.utilization.map(|value| value.clamp(0.0, 100.0));
-    windows.push(UsageWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: used,
-        remaining_percent: used.map(|value| (100.0 - value).max(0.0)),
-        resets_at: raw.resets_at.clone(),
+    windows.push(UsageWindow::from_used(
+        id,
+        label,
+        used,
+        raw.resets_at.clone(),
         window_seconds,
-        kind: None,
-    });
+    ));
 }
 
-fn non_empty_str(value: Option<&Value>) -> Option<String> {
-    value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-}
-
-fn account_object(value: &Value) -> Option<&Value> {
-    value.get("account")
+/// The first of `pointers` that holds text.
+fn first_text(value: &Value, pointers: &[&str]) -> Option<String> {
+    pointers.iter().find_map(|pointer| {
+        let text = value.pointer(pointer)?.as_str()?.trim();
+        (!text.is_empty()).then(|| text.to_string())
+    })
 }
 
 pub(crate) fn email_from_profile(value: &Value) -> Option<String> {
-    let account = account_object(value);
-    non_empty_str(account.and_then(|account| account.get("email")))
-        .or_else(|| non_empty_str(account.and_then(|account| account.get("email_address"))))
-        .or_else(|| non_empty_str(value.get("email")))
-        .or_else(|| non_empty_str(value.get("email_address")))
-        .or_else(|| non_empty_str(value.get("account_email")))
+    first_text(
+        value,
+        &[
+            "/account/email",
+            "/account/email_address",
+            "/email",
+            "/email_address",
+            "/account_email",
+        ],
+    )
 }
 
 pub(crate) fn account_id_from_profile(value: &Value) -> Option<String> {
-    let account = account_object(value);
-    non_empty_str(account.and_then(|account| account.get("uuid")))
-        .or_else(|| non_empty_str(account.and_then(|account| account.get("account_id"))))
-        .or_else(|| non_empty_str(account.and_then(|account| account.get("id"))))
-        .or_else(|| non_empty_str(value.get("account_id")))
-        .or_else(|| non_empty_str(value.get("account_uuid")))
+    first_text(
+        value,
+        &[
+            "/account/uuid",
+            "/account/account_id",
+            "/account/id",
+            "/account_id",
+            "/account_uuid",
+        ],
+    )
 }
 
 /// Normalizes an Anthropic profile into a plan id (`claude_pro`,

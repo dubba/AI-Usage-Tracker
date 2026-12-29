@@ -1,6 +1,6 @@
 use super::*;
 use crate::model::LimitReset;
-use crate::providers::{read_capped_bytes, CappedBodyError, MAX_PROVIDER_BODY_BYTES};
+use crate::providers::{read_capped_bytes, retry_after_header, MAX_PROVIDER_BODY_BYTES};
 
 pub(super) const WEB_BILLING_ENDPOINT: &str =
     "https://grok.com/grok_api_v2.GrokBuildBilling/GetGrokCreditsConfig";
@@ -26,15 +26,13 @@ pub(super) fn usage_from_snapshot(
     );
     // The SuperGrok window stays first: the sidebar and alerts take the first
     // weekly window as the account's headline limit.
-    let mut windows = vec![UsageWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: Some(used),
-        remaining_percent: Some((100.0 - used).max(0.0)),
-        resets_at: snapshot.resets_at.map(|value| value.to_rfc3339()),
+    let mut windows = vec![UsageWindow::from_used(
+        id,
+        label,
+        Some(used),
+        snapshot.resets_at.map(|value| value.to_rfc3339()),
         window_seconds,
-        kind: None,
-    }];
+    )];
     if let Some(bot_usage) = bot.usage {
         windows.push(bot_usage_window(&bot_usage));
     }
@@ -62,32 +60,17 @@ pub(super) async fn fetch_web_billing(
 ) -> Result<BillingSnapshot, GrokFetchError> {
     let cookie_header =
         normalize_cookie_header(cookie_header).map_err(|_| GrokFetchError::Unavailable)?;
-    let response = app
-        .client
-        .post(WEB_BILLING_ENDPOINT)
-        .header(header::COOKIE, cookie_header)
-        .header(header::ORIGIN, "https://grok.com")
-        .header(header::REFERER, "https://grok.com/?_s=usage")
-        .header(header::ACCEPT, "*/*")
-        .header(header::CONTENT_TYPE, "application/grpc-web+proto")
-        .header("connect-protocol-version", "1")
-        .header("x-grpc-web", "1")
-        .body(vec![0u8; 5])
-        .send()
-        .await
-        .map_err(|_| GrokFetchError::Unavailable)?;
+    let response =
+        super::resets::grpc_request(app, WEB_BILLING_ENDPOINT, cookie_header, vec![0u8; 5])
+            .send()
+            .await
+            .map_err(|_| GrokFetchError::Unavailable)?;
     let status = response.status();
     let headers = response.headers().clone();
-    let retry_after = headers
-        .get(header::RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
-    let body = match read_capped_bytes(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge | CappedBodyError::Unreadable(_)) => {
-            return Err(GrokFetchError::Unavailable)
-        }
-    };
+    let retry_after = retry_after_header(&response);
+    let body = read_capped_bytes(response, MAX_PROVIDER_BODY_BYTES)
+        .await
+        .map_err(|_| GrokFetchError::Unavailable)?;
 
     if let Some(error) = billing_status_error(status, retry_after.as_deref()) {
         return Err(match error {
@@ -160,36 +143,31 @@ pub(super) fn validate_grpc_status(
     Err(GrokFetchError::Unavailable)
 }
 
-pub(super) fn grpc_trailer_fields(data: &[u8]) -> HashMap<String, String> {
-    let mut fields = HashMap::new();
-    let mut index = 0usize;
-    while index + 5 <= data.len() {
-        let flags = data[index];
-        let length = u32::from_be_bytes([
-            data[index + 1],
-            data[index + 2],
-            data[index + 3],
-            data[index + 4],
-        ]) as usize;
-        let start = index + 5;
-        let Some(end) = start.checked_add(length) else {
-            break;
+/// The `(flags, payload)` frames of a grpc-web body, and whether it ends where a frame does.
+pub(super) fn grpc_frames(mut data: &[u8]) -> (Vec<(u8, &[u8])>, bool) {
+    let mut frames = Vec::new();
+    while let Some((&[flags, a, b, c, d], rest)) = data.split_first_chunk::<5>() {
+        let length = u32::from_be_bytes([a, b, c, d]) as usize;
+        let Some((payload, rest)) = rest.split_at_checked(length) else {
+            return (frames, false);
         };
-        if end > data.len() {
-            break;
-        }
-        if flags & 0x80 != 0 {
-            if let Ok(text) = std::str::from_utf8(&data[start..end]) {
-                for line in text.lines() {
-                    if let Some((key, value)) = line.split_once(':') {
-                        fields.insert(key.trim().to_ascii_lowercase(), value.trim().to_string());
-                    }
-                }
-            }
-        }
-        index = end;
+        frames.push((flags, payload));
+        data = rest;
     }
-    fields
+    (frames, data.is_empty())
+}
+
+/// The `key: value` lines of the trailer frames, up to where the body is cut off.
+pub(super) fn grpc_trailer_fields(data: &[u8]) -> HashMap<String, String> {
+    grpc_frames(data)
+        .0
+        .into_iter()
+        .filter(|(flags, _)| flags & 0x80 != 0)
+        .filter_map(|(_, payload)| std::str::from_utf8(payload).ok())
+        .flat_map(str::lines)
+        .filter_map(|line| line.split_once(':'))
+        .map(|(key, value)| (key.trim().to_ascii_lowercase(), value.trim().to_string()))
+        .collect()
 }
 
 #[derive(Default)]
@@ -293,33 +271,17 @@ pub(super) fn parse_web_billing_response(data: &[u8]) -> Result<WebBilling, Grok
     Ok((used_percent, period_start, resets_at))
 }
 
+/// The message frames, or none when the body is cut off.
 pub(super) fn grpc_data_frames(data: &[u8]) -> Vec<Vec<u8>> {
-    let mut frames = Vec::new();
-    let mut index = 0usize;
-    while index < data.len() {
-        if index + 5 > data.len() {
-            return Vec::new();
-        }
-        let flags = data[index];
-        let length = u32::from_be_bytes([
-            data[index + 1],
-            data[index + 2],
-            data[index + 3],
-            data[index + 4],
-        ]) as usize;
-        let start = index + 5;
-        let Some(end) = start.checked_add(length) else {
-            return Vec::new();
-        };
-        if end > data.len() {
-            return Vec::new();
-        }
-        if flags & 0x80 == 0 {
-            frames.push(data[start..end].to_vec());
-        }
-        index = end;
+    let (frames, complete) = grpc_frames(data);
+    if !complete {
+        return Vec::new();
     }
     frames
+        .into_iter()
+        .filter(|(flags, _)| flags & 0x80 == 0)
+        .map(|(_, payload)| payload.to_vec())
+        .collect()
 }
 
 pub(super) fn looks_like_protobuf(data: &[u8]) -> bool {

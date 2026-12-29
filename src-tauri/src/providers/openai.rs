@@ -1,19 +1,18 @@
 use super::json_values::{value_as_f64, value_as_i64, value_as_u64};
 use super::limit_resets::{self, RedeemOutcome};
 use super::{
-    body_too_large, classify_status,
+    classify_status,
     oauth_refresh::{
         refresh_oauth_secret, IdToken, InvalidGrant, Lifetime, RefreshBody, RefreshRequest,
     },
-    read_capped_text, with_fresh_secret, CappedBodyError, Forbidden, ProviderError, ProviderUsage,
-    StatusPolicy, MAX_PROVIDER_BODY_BYTES,
+    read_capped_text, read_provider_text, retry_after_header, with_fresh_secret, Forbidden,
+    ProviderError, ProviderUsage, StatusPolicy, MAX_PROVIDER_BODY_BYTES,
 };
 use crate::{
     model::{Account, OAuthSecret, ProviderSecret, UsageWindow},
     state::AppState,
 };
 use chrono::{TimeZone, Utc};
-use reqwest::header::RETRY_AFTER;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -57,6 +56,17 @@ struct RawWindow {
     limit_window_seconds: Option<Value>,
 }
 
+impl RawWindow {
+    fn length_seconds(&self) -> Option<u64> {
+        let length = self.limit_window_seconds.as_ref().and_then(value_as_u64);
+        length.or_else(|| self.reset_after_seconds.as_ref().and_then(value_as_u64))
+    }
+}
+
+/// Id and label of the two limits either rate-limit window can turn out to be.
+const MONTHLY: (&str, &str) = ("monthly", "GPT · 30-Day Limit");
+const WEEKLY: (&str, &str) = ("weekly", "GPT · Weekly Limit");
+
 #[derive(Debug, Deserialize)]
 struct RawCredits {
     unlimited: Option<bool>,
@@ -83,56 +93,36 @@ pub async fn refresh(
         .or(account.plan.as_deref())
         .is_some_and(|p| p.eq_ignore_ascii_case("free"));
 
-    let mut windows = Vec::new();
-    if let Some(window) = raw
-        .rate_limit
-        .as_ref()
+    let rate_limit = raw.rate_limit.as_ref();
+    let primary = rate_limit
         .and_then(|rate| rate.primary_window.as_ref())
-    {
-        let window_seconds = window
-            .limit_window_seconds
-            .as_ref()
-            .and_then(value_as_u64)
-            .or_else(|| window.reset_after_seconds.as_ref().and_then(value_as_u64));
-        let (id, label) = if window_seconds.is_some_and(|s| s >= 2_000_000) || is_free_plan {
-            ("monthly", "GPT · 30-Day Limit")
-        } else if window_seconds.is_some_and(|s| s >= 500_000) {
-            ("weekly", "GPT · Weekly Limit")
-        } else {
-            ("session", "GPT · Session Limit")
-        };
-        if let Some(window) = normalize_window(id, label, window) {
-            windows.push(window);
-        }
-    }
-    if let Some(window) = raw
-        .rate_limit
-        .as_ref()
+        .and_then(|window| {
+            let seconds = window.length_seconds().unwrap_or(0);
+            let (id, label) = if seconds >= 2_000_000 || is_free_plan {
+                MONTHLY
+            } else if seconds >= 500_000 {
+                WEEKLY
+            } else {
+                ("session", "GPT · Session Limit")
+            };
+            normalize_window(id, label, window)
+        });
+    let secondary = rate_limit
         .and_then(|rate| rate.secondary_window.as_ref())
-    {
-        let window_seconds = window
-            .limit_window_seconds
-            .as_ref()
-            .and_then(value_as_u64)
-            .or_else(|| window.reset_after_seconds.as_ref().and_then(value_as_u64));
-        let (id, label) = if window_seconds.is_some_and(|s| s >= 2_000_000) {
-            ("monthly", "GPT · 30-Day Limit")
-        } else {
-            ("weekly", "GPT · Weekly Limit")
-        };
-        if let Some(window) = normalize_window(id, label, window) {
-            windows.push(window);
-        }
-    }
-    if let Some(window) = raw
+        .and_then(|window| {
+            let is_monthly = window.length_seconds().is_some_and(|s| s >= 2_000_000);
+            let (id, label) = if is_monthly { MONTHLY } else { WEEKLY };
+            normalize_window(id, label, window)
+        });
+    let code_review = raw
         .code_review_rate_limit
         .as_ref()
         .and_then(|rate| rate.primary_window.as_ref())
-    {
-        if let Some(window) = normalize_window("code_review", "Code Review · Limit", window) {
-            windows.push(window);
-        }
-    }
+        .and_then(|window| normalize_window("code_review", "Code Review · Limit", window));
+    let windows: Vec<_> = [primary, secondary, code_review]
+        .into_iter()
+        .flatten()
+        .collect();
     if windows.is_empty() {
         return Err(ProviderError::Transient(
             "The OpenAI response contained no usable usage windows.".into(),
@@ -184,15 +174,7 @@ async fn call_usage(
     account: &Account,
     secret: &OAuthSecret,
 ) -> Result<RawUsage, ProviderError> {
-    let mut request = app
-        .client
-        .get(USAGE_URL)
-        .bearer_auth(&secret.access_token)
-        .header("Accept", "application/json");
-    if let Some(account_id) = account.effective_account_id() {
-        request = request.header("ChatGPT-Account-Id", account_id);
-    }
-
+    let request = with_account_headers(app.client.get(USAGE_URL), account, secret);
     let response = request.send().await.map_err(|error| {
         ProviderError::Transient(format!(
             "Usage request failed: {}.",
@@ -200,20 +182,11 @@ async fn call_usage(
         ))
     })?;
     let status = response.status();
-    let retry_after = response
-        .headers()
-        .get(RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
-    let body = match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge) => return Err(body_too_large("OpenAI")),
-        Err(CappedBodyError::Unreadable(reason)) => {
-            return Err(ProviderError::Transient(format!(
-                "Unable to read the usage response: {reason}."
-            )))
-        }
-    };
+    let retry_after = retry_after_header(&response);
+    let body = read_provider_text(response, "OpenAI", |reason| {
+        format!("Unable to read the usage response: {reason}.")
+    })
+    .await?;
 
     let denied = if body.trim_start().starts_with('<') {
         "OpenAI returned an HTML access challenge. Cached usage is being kept."
@@ -383,15 +356,13 @@ fn normalize_window(id: &str, label: &str, raw: &RawWindow) -> Option<UsageWindo
                 raw.reset_after_seconds.as_ref().and_then(value_as_u64)
             }
         });
-    Some(UsageWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: Some(used),
-        remaining_percent: Some((100.0 - used).max(0.0)),
+    Some(UsageWindow::from_used(
+        id,
+        label,
+        Some(used),
         resets_at,
         window_seconds,
-        kind: None,
-    })
+    ))
 }
 
 #[cfg(test)]

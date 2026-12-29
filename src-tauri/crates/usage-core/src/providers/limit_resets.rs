@@ -92,16 +92,20 @@ pub fn from_cedar_ember(value: Option<&Value>, now: DateTime<Utc>) -> Vec<LimitR
     else {
         return Vec::new();
     };
-    let mut parsed = Vec::new();
+    finish(distinct(
+        grants.iter().filter_map(|grant| claude_grant(grant, now)),
+    ))
+}
+
+/// `grants` without a later one that repeats an id.
+fn distinct(grants: impl Iterator<Item = LimitReset>) -> Vec<LimitReset> {
+    let mut kept: Vec<LimitReset> = Vec::new();
     for grant in grants {
-        if let Some(grant) = claude_grant(grant, now) {
-            if parsed.iter().any(|kept: &LimitReset| kept.id == grant.id) {
-                continue;
-            }
-            parsed.push(grant);
+        if !kept.iter().any(|earlier| earlier.id == grant.id) {
+            kept.push(grant);
         }
     }
-    finish(parsed)
+    kept
 }
 
 /// Grants from `GET /backend-api/wham/rate-limit-reset-credits`. A wrong shape is no grants.
@@ -109,16 +113,11 @@ pub fn from_chatgpt_credits(value: &Value, now: DateTime<Utc>) -> Vec<LimitReset
     let Some(credits) = value.get("credits").and_then(Value::as_array) else {
         return Vec::new();
     };
-    let mut parsed = Vec::new();
-    for credit in credits {
-        if let Some(grant) = chatgpt_grant(credit, now) {
-            if parsed.iter().any(|kept: &LimitReset| kept.id == grant.id) {
-                continue;
-            }
-            parsed.push(grant);
-        }
-    }
-    finish(parsed)
+    finish(distinct(
+        credits
+            .iter()
+            .filter_map(|credit| chatgpt_grant(credit, now)),
+    ))
 }
 
 /// Drops anything an imported snapshot is not allowed to keep.

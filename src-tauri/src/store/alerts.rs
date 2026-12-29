@@ -68,41 +68,20 @@ impl AlertStore {
     }
 
     pub fn get(&self, account_id: &str) -> Vec<UsageAlertSetting> {
-        let mut settings = self
-            .accounts
+        self.accounts
             .read()
             .get(account_id)
-            .cloned()
+            .map(|stored| public_settings(stored))
             .unwrap_or_default()
-            .into_iter()
-            .map(|setting| UsageAlertSetting {
-                window_id: setting.window_id,
-                enabled: setting.enabled,
-                threshold_percent: setting.threshold_percent,
-            })
-            .collect::<Vec<_>>();
-        sort_settings(&mut settings, |setting| setting.window_id.as_str());
-        settings
     }
 
     pub fn export_all(&self) -> Vec<(String, Vec<UsageAlertSetting>)> {
-        let accounts = self.accounts.read().clone();
-        let mut out = Vec::new();
-        for (account_id, stored) in accounts {
-            let mut settings = stored
-                .into_iter()
-                .map(|setting| UsageAlertSetting {
-                    window_id: setting.window_id,
-                    enabled: setting.enabled,
-                    threshold_percent: setting.threshold_percent,
-                })
-                .collect::<Vec<_>>();
-            sort_settings(&mut settings, |setting| setting.window_id.as_str());
-            if !settings.is_empty() {
-                out.push((account_id, settings));
-            }
-        }
-        out
+        self.accounts
+            .read()
+            .iter()
+            .filter(|(_, stored)| !stored.is_empty())
+            .map(|(account_id, stored)| (account_id.clone(), public_settings(stored)))
+            .collect()
     }
 
     pub fn save(
@@ -255,6 +234,20 @@ impl AlertStore {
             accounts: accounts.clone(),
         })
     }
+}
+
+/// The settings the page and pairing see: what each one already notified about stays here.
+fn public_settings(stored: &[StoredUsageAlertSetting]) -> Vec<UsageAlertSetting> {
+    let mut settings = stored
+        .iter()
+        .map(|setting| UsageAlertSetting {
+            window_id: setting.window_id.clone(),
+            enabled: setting.enabled,
+            threshold_percent: setting.threshold_percent,
+        })
+        .collect::<Vec<_>>();
+    sort_settings(&mut settings, |setting| setting.window_id.as_str());
+    settings
 }
 
 fn sort_settings<T, F>(settings: &mut [T], window_id: F)

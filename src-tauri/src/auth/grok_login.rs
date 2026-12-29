@@ -457,44 +457,30 @@ fn is_allowed_login_navigation(url: &Url) -> bool {
     let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
         return false;
     };
-    host == "grok.com"
-        || host.ends_with(".grok.com")
-        || host == "x.ai"
-        || host.ends_with(".x.ai")
-        || host == "xai.com"
-        || host.ends_with(".xai.com")
-        || host == "x.com"
-        || host.ends_with(".x.com")
-        || host == "twitter.com"
-        || host.ends_with(".twitter.com")
-        || host == "t.co"
-        || host.ends_with(".t.co")
-        || host == "grokusercontent.com"
-        || host.ends_with(".grokusercontent.com")
-        || host == "twimg.com"
-        || host.ends_with(".twimg.com")
-        || host == "cloudflare.com"
-        || host.ends_with(".cloudflare.com")
-        || host == "challenges.cloudflare.com"
-        || host == "arkoselabs.com"
-        || host.ends_with(".arkoselabs.com")
-        || host == "hcaptcha.com"
-        || host.ends_with(".hcaptcha.com")
-        || host == "recaptcha.net"
-        || host.ends_with(".recaptcha.net")
-        || host == "google.com"
-        || host.ends_with(".google.com")
-        || host == "gstatic.com"
-        || host.ends_with(".gstatic.com")
-        // Google's sign-in passes through here to sign the account in to YouTube.
-        || host == "accounts.youtube.com"
-        || host == "apple.com"
-        || host.ends_with(".apple.com")
-        || host == "appleid.apple.com"
-        || host == "auth0.com"
-        || host.ends_with(".auth0.com")
-        || host == "okta.com"
-        || host.ends_with(".okta.com")
+    // Google's sign-in passes through accounts.youtube.com to sign the account in to YouTube.
+    host == "accounts.youtube.com"
+        || crate::auth::signin_navigation::is_within(
+            &host,
+            &[
+                "grok.com",
+                "x.ai",
+                "xai.com",
+                "x.com",
+                "twitter.com",
+                "t.co",
+                "grokusercontent.com",
+                "twimg.com",
+                "cloudflare.com",
+                "arkoselabs.com",
+                "hcaptcha.com",
+                "recaptcha.net",
+                "google.com",
+                "gstatic.com",
+                "apple.com",
+                "auth0.com",
+                "okta.com",
+            ],
+        )
 }
 
 /// True when the login window is still on an x.ai sign-in page. Checked by

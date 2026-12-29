@@ -1,5 +1,8 @@
 use super::error::CommandResult;
-use crate::{state::AppState, store::settings::AppSettings};
+use crate::{
+    state::AppState,
+    store::settings::{AppSettings, SettingsStore},
+};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
@@ -8,18 +11,25 @@ pub fn get_app_settings(state: State<'_, Arc<AppState>>) -> CommandResult<AppSet
     Ok(state.settings.get())
 }
 
+/// Saves one setting on the blocking pool and answers with all of them.
+async fn change(
+    state: State<'_, Arc<AppState>>,
+    set: impl FnOnce(&SettingsStore) -> Result<AppSettings, String> + Send + 'static,
+) -> CommandResult<AppSettings> {
+    let state = state.inner().clone();
+    super::on_blocking_thread(move || {
+        set(&state.settings).map_err(|error| crate::diagnostics::command_error(error).into())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn set_account_refresh_minutes(
     state: State<'_, Arc<AppState>>,
     minutes: u64,
 ) -> CommandResult<AppSettings> {
-    let state = state.inner().clone();
-    super::on_blocking_thread(move || {
-        state
-            .settings
-            .set_account_refresh_minutes(minutes)
-            .map_err(crate::diagnostics::command_error)
-            .map_err(Into::into)
+    change(state, move |settings| {
+        settings.set_account_refresh_minutes(minutes)
     })
     .await
 }
@@ -29,13 +39,8 @@ pub async fn set_automatic_updates_enabled(
     state: State<'_, Arc<AppState>>,
     enabled: bool,
 ) -> CommandResult<AppSettings> {
-    let state = state.inner().clone();
-    super::on_blocking_thread(move || {
-        state
-            .settings
-            .set_automatic_updates_enabled(enabled)
-            .map_err(crate::diagnostics::command_error)
-            .map_err(Into::into)
+    change(state, move |settings| {
+        settings.set_automatic_updates_enabled(enabled)
     })
     .await
 }
@@ -45,13 +50,8 @@ pub async fn set_include_beta_updates(
     state: State<'_, Arc<AppState>>,
     enabled: bool,
 ) -> CommandResult<AppSettings> {
-    let state = state.inner().clone();
-    super::on_blocking_thread(move || {
-        state
-            .settings
-            .set_include_beta_updates(enabled)
-            .map_err(crate::diagnostics::command_error)
-            .map_err(Into::into)
+    change(state, move |settings| {
+        settings.set_include_beta_updates(enabled)
     })
     .await
 }

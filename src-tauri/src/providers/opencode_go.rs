@@ -1,6 +1,6 @@
 use super::{
-    body_too_large, classify_status, read_capped_text, CappedBodyError, Forbidden, ProviderError,
-    ProviderUsage, StatusPolicy, MAX_PROVIDER_BODY_BYTES,
+    classify_status, read_provider_text, retry_after_header, Forbidden, ProviderError,
+    ProviderUsage, StatusPolicy,
 };
 use crate::{
     model::{Account, OpenCodeGoSecret, UsageWindow},
@@ -49,20 +49,11 @@ pub async fn refresh(
         .map_err(|_| ProviderError::Transient("OpenCode Go dashboard request failed.".into()))?;
     let status = response.status();
     let final_path = response.url().path().to_string();
-    let retry_after = response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
-    let body = match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge) => return Err(body_too_large("OpenCode Go")),
-        Err(CappedBodyError::Unreadable(_)) => {
-            return Err(ProviderError::Transient(
-                "Unable to read the OpenCode Go dashboard.".into(),
-            ))
-        }
-    };
+    let retry_after = retry_after_header(&response);
+    let body = read_provider_text(response, "OpenCode Go", |_| {
+        "Unable to read the OpenCode Go dashboard.".into()
+    })
+    .await?;
 
     if let Some(error) = opencode_status_error(status, retry_after.as_deref()) {
         return Err(error);
@@ -328,15 +319,7 @@ fn normalize_window(
     } else {
         None
     };
-    UsageWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: Some(used),
-        remaining_percent: Some((100.0 - used).max(0.0)),
-        resets_at,
-        window_seconds,
-        kind: None,
-    }
+    UsageWindow::from_used(id, label, Some(used), resets_at, window_seconds)
 }
 
 fn is_generic_service_email(email: &str) -> bool {

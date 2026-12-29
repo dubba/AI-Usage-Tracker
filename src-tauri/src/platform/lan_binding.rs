@@ -3,39 +3,28 @@
 //! the LAN traffic pairing relies on.
 
 #[cfg(target_os = "android")]
-use jni::{objects::JValue, JNIEnv};
+use crate::platform::android_context::{call_explained, Arg};
 
 #[cfg(target_os = "android")]
 pub fn set_pairing_lan_binding(enabled: bool) -> Result<(), String> {
-    const PREFIX: &str = "Unable to configure pairing network";
-    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let result = env.call_method(
-            activity,
-            "setPairingLanBinding",
-            "(Z)V",
-            &[JValue::Bool(enabled as u8)],
-        );
-        check_call(env, result, PREFIX)
-    })
+    call_explained(
+        "Unable to configure pairing network",
+        "setPairingLanBinding",
+        "(Z)V",
+        &[Arg::Bool(enabled)],
+    )
 }
 
 /// Keeps the pairing tie to Wi-Fi when `interface` is the Wi-Fi network's, and drops it
 /// otherwise (see `PairingNetwork.routePairingTo`).
 #[cfg(target_os = "android")]
 fn route_pairing_to(interface: &str) -> Result<(), String> {
-    const PREFIX: &str = "Unable to route the pairing connection";
-    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let name = env
-            .new_string(interface)
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        let result = env.call_method(
-            activity,
-            "routePairingTo",
-            "(Ljava/lang/String;)V",
-            &[JValue::Object(&name.into())],
-        );
-        check_call(env, result, PREFIX)
-    })
+    call_explained(
+        "Unable to route the pairing connection",
+        "routePairingTo",
+        "(Ljava/lang/String;)V",
+        &[Arg::Str(interface)],
+    )
 }
 
 /// Before a joiner connects to `peer`: while pairing, the process is tied to the Wi-Fi network
@@ -67,91 +56,40 @@ pub async fn route_pairing_connection(peer: std::net::IpAddr) {
     let _ = peer;
 }
 
-/// Maps a void JNI call result to `Err("{prefix}: {reason}")`, clearing any
-/// pending Java exception so the attached thread is left usable.
-#[cfg(target_os = "android")]
-pub(crate) fn check_call(
-    env: &mut JNIEnv,
-    result: jni::errors::Result<jni::objects::JValueOwned>,
-    prefix: &str,
-) -> Result<(), String> {
-    if env.exception_check().unwrap_or(false) {
-        let throwable = env.exception_occurred().map_err(|e| e.to_string())?;
-        let _ = env.exception_clear();
-        let message = jni_exception_message(env, &throwable);
-        return Err(format!("{prefix}: {message}"));
-    }
-    result
-        .map(|_| ())
-        .map_err(|error| format!("{prefix}: {error}"))
-}
-
-#[cfg(target_os = "android")]
-fn jni_exception_message(env: &mut JNIEnv, throwable: &jni::objects::JThrowable) -> String {
-    let fallback = "network configuration failed".to_string();
-    env.call_method(throwable, "getMessage", "()Ljava/lang/String;", &[])
-        .ok()
-        .and_then(|value| value.l().ok())
-        .map(|message| {
-            let message: &jni::objects::JString = (&message).into();
-            env.get_string(message)
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| fallback.clone())
-        })
-        .filter(|message| !message.is_empty())
-        .unwrap_or(fallback)
-}
-
 /// Posts a usage alert notification whose full text stays readable when the
 /// notification is expanded on Android (the Tauri notification plugin only
 /// sets the collapsed content text).
 #[cfg(target_os = "android")]
 pub fn post_expandable_notification(title: &str, body: &str) -> Result<(), String> {
-    const PREFIX: &str = "Unable to post notification";
-    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let title_j = env
-            .new_string(title)
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        let body_j = env
-            .new_string(body)
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        let result = env.call_method(
-            activity,
-            "postExpandableNotification",
-            "(Ljava/lang/String;Ljava/lang/String;)V",
-            &[
-                JValue::Object(&title_j.into()),
-                JValue::Object(&body_j.into()),
-            ],
-        );
-        check_call(env, result, PREFIX)
-    })
+    call_explained(
+        "Unable to post notification",
+        "postExpandableNotification",
+        "(Ljava/lang/String;Ljava/lang/String;)V",
+        &[Arg::Str(title), Arg::Str(body)],
+    )
 }
 
 /// Whether Android shows usage alerts: notifications are allowed for the app and the alerts
 /// channel is on.
 #[cfg(target_os = "android")]
 pub fn alerts_allowed() -> Result<bool, String> {
-    const PREFIX: &str = "Unable to check notification settings";
-    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let allowed = env
-            .call_method(activity, "alertNotificationsAllowed", "()Z", &[])
-            .and_then(|value| value.z());
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-        }
-        allowed.map_err(|error| format!("{PREFIX}: {error}"))
-    })
+    call_explained(
+        "Unable to check notification settings",
+        "alertNotificationsAllowed",
+        "()Z",
+        &[],
+    )
 }
 
 /// Opens Android's settings page for this app's notifications.
 #[cfg(target_os = "android")]
 pub fn open_alert_settings() -> Result<(), String> {
-    const PREFIX: &str = "Unable to open notification settings";
-    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let result = env.call_method(activity, "openAlertNotificationSettings", "()V", &[]);
-        check_call(env, result, PREFIX)
-    })
+    call_explained(
+        "Unable to open notification settings",
+        "openAlertNotificationSettings",
+        "()V",
+        &[],
+    )
 }
 
 #[cfg(not(target_os = "android"))]
@@ -182,59 +120,35 @@ pub fn register_nsd_service(
     nonce: &str,
     version: &str,
 ) -> Result<(), String> {
-    const PREFIX: &str = "Unable to advertise pairing service via Android NSD";
-    crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let j_instance = env
-            .new_string(instance)
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        let j_sid = env
-            .new_string(session_id)
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        let j_nonce = env
-            .new_string(nonce)
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        let j_version = env
-            .new_string(version)
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        let result = env.call_method(
-            activity,
-            "registerMdnsService",
-            "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
-            &[
-                JValue::Object(&j_instance.into()),
-                JValue::Int(i32::from(port)),
-                JValue::Object(&j_sid.into()),
-                JValue::Object(&j_nonce.into()),
-                JValue::Object(&j_version.into()),
-            ],
-        );
-        if env.exception_check().unwrap_or(false) {
-            let throwable = env.exception_occurred().map_err(|e| e.to_string())?;
-            let _ = env.exception_clear();
-            return Err(format!(
-                "{PREFIX}: {}",
-                jni_exception_message(env, &throwable)
-            ));
-        }
-        let ok = result
-            .and_then(|v| v.z())
-            .map_err(|error| format!("{PREFIX}: {error}"))?;
-        if ok {
-            Ok(())
-        } else {
-            Err(format!("{PREFIX}: registration failed"))
-        }
-    })
+    const FAILED: &str = "Unable to advertise pairing service via Android NSD";
+    let registered = call_explained(
+        FAILED,
+        "registerMdnsService",
+        "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+        &[
+            Arg::Str(instance),
+            Arg::Int(i32::from(port)),
+            Arg::Str(session_id),
+            Arg::Str(nonce),
+            Arg::Str(version),
+        ],
+    )?;
+    if registered {
+        Ok(())
+    } else {
+        Err(format!("{FAILED}: registration failed"))
+    }
 }
 
 /// Withdraws the active Android `NsdManager` pairing advertisement, if any.
 #[cfg(target_os = "android")]
 pub fn unregister_nsd_service() {
-    const PREFIX: &str = "Unable to stop Android NSD advertisement";
-    let _ = crate::platform::android_context::with_activity(PREFIX, |env, activity| {
-        let result = env.call_method(activity, "unregisterMdnsService", "()V", &[]);
-        check_call(env, result, PREFIX)
-    });
+    let _ = call_explained::<()>(
+        "Unable to stop Android NSD advertisement",
+        "unregisterMdnsService",
+        "()V",
+        &[],
+    );
 }
 
 /// Ensures Android's Wi-Fi binding and `MulticastLock` are active before mDNS

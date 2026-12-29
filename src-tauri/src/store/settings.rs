@@ -103,18 +103,29 @@ impl SettingsStore {
             return Err("Account updates must be 5, 10, 15, 30, 45 or 60 minutes.".into());
         }
 
+        self.change(Reschedule::Yes, |next| {
+            next.account_refresh_minutes = minutes
+        })
+    }
+
+    /// Saves what `edit` changes and then publishes it, all under the write lock. Nothing is
+    /// saved, and the refresh loop is not woken, when `edit` changes nothing.
+    fn change(
+        &self,
+        reschedule: Reschedule,
+        edit: impl FnOnce(&mut StoredAppSettings),
+    ) -> Result<AppSettings, String> {
         let mut settings = self.settings.write();
-        if settings.account_refresh_minutes == minutes {
-            return Ok(settings.public());
-        }
-
         let mut next = settings.clone();
-        next.account_refresh_minutes = minutes;
-        self.persist(&next)?;
-        *settings = next;
-        keep_secrets_for_refresh_interval(minutes);
-        self.refresh_schedule_changed.notify_one();
-
+        edit(&mut next);
+        if *settings != next {
+            self.file.save(&next)?;
+            *settings = next;
+            if matches!(reschedule, Reschedule::Yes) {
+                keep_secrets_for_refresh_interval(settings.account_refresh_minutes);
+                self.refresh_schedule_changed.notify_one();
+            }
+        }
         Ok(settings.public())
     }
 
@@ -127,17 +138,9 @@ impl SettingsStore {
     }
 
     pub fn set_automatic_updates_enabled(&self, enabled: bool) -> Result<AppSettings, String> {
-        let mut settings = self.settings.write();
-        if settings.automatic_updates_enabled == enabled {
-            return Ok(settings.public());
-        }
-
-        let mut next = settings.clone();
-        next.automatic_updates_enabled = enabled;
-        self.persist(&next)?;
-        *settings = next;
-
-        Ok(settings.public())
+        self.change(Reschedule::No, |next| {
+            next.automatic_updates_enabled = enabled
+        })
     }
 
     pub fn include_beta_updates(&self) -> bool {
@@ -145,17 +148,7 @@ impl SettingsStore {
     }
 
     pub fn set_include_beta_updates(&self, enabled: bool) -> Result<AppSettings, String> {
-        let mut settings = self.settings.write();
-        if settings.include_beta_updates == enabled {
-            return Ok(settings.public());
-        }
-
-        let mut next = settings.clone();
-        next.include_beta_updates = enabled;
-        self.persist(&next)?;
-        *settings = next;
-
-        Ok(settings.public())
+        self.change(Reschedule::No, |next| next.include_beta_updates = enabled)
     }
 
     #[allow(dead_code)]
@@ -164,34 +157,13 @@ impl SettingsStore {
     }
 
     pub fn set_autostart_enabled(&self, enabled: bool) -> Result<AppSettings, String> {
-        let mut settings = self.settings.write();
-        if settings.autostart_enabled == enabled {
-            return Ok(settings.public());
-        }
-
-        let mut next = settings.clone();
-        next.autostart_enabled = enabled;
-        self.persist(&next)?;
-        *settings = next;
-
-        Ok(settings.public())
+        self.change(Reschedule::No, |next| next.autostart_enabled = enabled)
     }
 
     /// Puts every setting back to its default, including what the app remembers (the last update
     /// announced). Wakes the refresh loop so it follows.
     pub fn reset(&self) -> Result<AppSettings, String> {
-        let mut settings = self.settings.write();
-        let next = StoredAppSettings::default();
-        if *settings == next {
-            return Ok(settings.public());
-        }
-
-        self.persist(&next)?;
-        *settings = next;
-        keep_secrets_for_refresh_interval(settings.account_refresh_minutes);
-        self.refresh_schedule_changed.notify_one();
-
-        Ok(settings.public())
+        self.change(Reschedule::Yes, |next| *next = StoredAppSettings::default())
     }
 
     pub fn update_notification_needed(&self, version: &str) -> bool {
@@ -199,21 +171,17 @@ impl SettingsStore {
     }
 
     pub fn mark_update_notified(&self, version: &str) -> Result<(), String> {
-        let mut settings = self.settings.write();
-        if settings.last_notified_update_version.as_deref() == Some(version) {
-            return Ok(());
-        }
-
-        let mut next = settings.clone();
-        next.last_notified_update_version = Some(version.to_string());
-        self.persist(&next)?;
-        *settings = next;
-        Ok(())
+        self.change(Reschedule::No, |next| {
+            next.last_notified_update_version = Some(version.to_string());
+        })
+        .map(|_| ())
     }
+}
 
-    fn persist(&self, settings: &StoredAppSettings) -> Result<(), String> {
-        self.file.save(settings)
-    }
+/// Whether a saved change moves the next scheduled refresh.
+enum Reschedule {
+    Yes,
+    No,
 }
 
 fn settings_version() -> u32 {

@@ -1,9 +1,9 @@
 use super::json_values::value_as_f64;
 use super::{
-    body_too_large, classify_status,
+    classify_status,
     oauth_refresh::{IdToken, Lifetime},
-    read_capped_bytes, read_capped_text, with_fresh_secret, CappedBodyError, Forbidden,
-    ProviderError, ProviderUsage, StatusPolicy, MAX_PROVIDER_BODY_BYTES,
+    read_capped_bytes, read_provider_text, retry_after_header, with_fresh_secret, Forbidden,
+    ProviderError, ProviderUsage, StatusPolicy,
 };
 use crate::auth::google_client::refresh_google_secret;
 use crate::{
@@ -268,20 +268,11 @@ async fn cloud_code_post(
         .await
         .map_err(|_| ProviderError::Transient("Antigravity quota request failed.".into()))?;
     let status = response.status();
-    let retry_after = response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
-    let body = match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge) => return Err(body_too_large("Antigravity")),
-        Err(CappedBodyError::Unreadable(_)) => {
-            return Err(ProviderError::Transient(
-                "Unable to read the Antigravity response.".into(),
-            ))
-        }
-    };
+    let retry_after = retry_after_header(&response);
+    let body = read_provider_text(response, "Antigravity", |_| {
+        "Unable to read the Antigravity response.".into()
+    })
+    .await?;
     if let Some(error) = quota_status_error(status, retry_after.as_deref(), path) {
         return Err(error);
     }
@@ -336,15 +327,10 @@ async fn fetch_email(app: &AppState, access_token: &str) -> Result<String, Provi
     ) {
         return Err(error);
     }
-    let body = match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(CappedBodyError::TooLarge) => return Err(body_too_large("Google")),
-        Err(CappedBodyError::Unreadable(_)) => {
-            return Err(ProviderError::Transient(
-                "Invalid Google user-info response.".into(),
-            ))
-        }
-    };
+    let body = read_provider_text(response, "Google", |_| {
+        "Invalid Google user-info response.".into()
+    })
+    .await?;
     let value: Value = serde_json::from_str(&body)
         .map_err(|_| ProviderError::Transient("Invalid Google user-info response.".into()))?;
     value

@@ -404,7 +404,7 @@ async fn complete_callback(
                 }
                 let api_key = stored.api_key.clone();
                 stored.cloud_oauth = Some(oauth.clone());
-                update_account_identity(context.app.as_ref(), &context.account_id, email.clone())?;
+                update_account_identity(context.app.as_ref(), &context.account_id, email.clone(), None)?;
                 Ok((stored, (oauth, email, api_key)))
             }
         })
@@ -538,33 +538,25 @@ async fn save_project_selection(
     stored.cloud_oauth.get_or_insert(oauth);
     save_provider_secret(account_id, &ProviderSecret::GoogleAiStudio(stored))
         .map_err(|error| error.to_string())?;
-    app.store
-        .mutate(account_id, |account| {
-            account.provider = Provider::GoogleAiStudio;
-            account.provider_account_id =
-                Some(format!("google-ai-studio-project:{}", project.project_id));
-            account.plan = Some("Google AI Studio".into());
-            if email.is_some() {
-                account.email = email.clone();
-            }
-            account.last_error = None;
-            account.auth_required = false;
-        })
-        .map_err(|error| error.to_string())?;
-    Ok(())
+    let project = format!("google-ai-studio-project:{}", project.project_id);
+    update_account_identity(app, account_id, email, Some(project))
 }
 
 fn update_account_identity(
     app: &AppState,
     account_id: &str,
     email: Option<String>,
+    provider_account_id: Option<String>,
 ) -> Result<(), String> {
     app.store
         .mutate(account_id, |account| {
             account.provider = Provider::GoogleAiStudio;
+            if provider_account_id.is_some() {
+                account.provider_account_id = provider_account_id;
+            }
             account.plan = Some("Google AI Studio".into());
             if email.is_some() {
-                account.email = email.clone();
+                account.email = email;
             }
             account.last_error = None;
             account.auth_required = false;
@@ -607,6 +599,43 @@ pub(super) async fn read_google_body(response: reqwest::Response) -> Result<Stri
     crate::providers::read_sign_in_body(response, "Google returned a response that is too large.")
         .await
         .map_err(str::to_string)
+}
+
+/// How one Google Cloud call words its failures.
+struct GoogleCall<'a> {
+    /// Starts the sentence for a request that got no answer.
+    unreachable: &'a str,
+    /// The call's name in "<name> returned HTTP <status>."
+    name: &'a str,
+    /// The sentence for an answer that is not the JSON it should be.
+    invalid: &'a str,
+    /// HTTP statuses that have a sentence of their own.
+    refusals: &'a [(u16, &'a str)],
+}
+
+impl GoogleCall<'_> {
+    async fn send<T: serde::de::DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<T, String> {
+        let response = request
+            .send()
+            .await
+            .map_err(|error| crate::providers::request_failed(self.unreachable, &error))?;
+        let status = response.status();
+        let body = read_google_body(response).await?;
+        if let Some((_, sentence)) = self
+            .refusals
+            .iter()
+            .find(|(code, _)| *code == status.as_u16())
+        {
+            return Err((*sentence).into());
+        }
+        if !status.is_success() {
+            return Err(format!("{} returned HTTP {}.", self.name, status.as_u16()));
+        }
+        serde_json::from_str(&body).map_err(|_| self.invalid.into())
+    }
 }
 
 async fn exchange_tokens(context: &LoginContext, code: &str) -> Result<TokenResponse, String> {

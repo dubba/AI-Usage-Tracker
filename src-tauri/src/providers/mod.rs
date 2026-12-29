@@ -139,6 +139,27 @@ pub(crate) async fn read_capped_text(
         .map_err(|_| CappedBodyError::Unreadable("the response could not be read"))
 }
 
+/// The provider's `Retry-After` header as sent; [`rate_limited`] parses it.
+pub(crate) fn retry_after_header(response: &reqwest::Response) -> Option<String> {
+    let value = response.headers().get(reqwest::header::RETRY_AFTER)?;
+    value.to_str().ok().map(str::to_string)
+}
+
+/// A provider's answer as text, up to [`MAX_PROVIDER_BODY_BYTES`]. `unreadable` words the error
+/// for one that broke off, from the reason.
+pub(crate) async fn read_provider_text(
+    response: reqwest::Response,
+    provider: &str,
+    unreadable: impl FnOnce(&str) -> String,
+) -> Result<String, ProviderError> {
+    read_capped_text(response, MAX_PROVIDER_BODY_BYTES)
+        .await
+        .map_err(|error| match error {
+            CappedBodyError::TooLarge => body_too_large(provider),
+            CappedBodyError::Unreadable(reason) => ProviderError::Transient(unreadable(reason)),
+        })
+}
+
 /// Reads a sign-in or profile response up to [`MAX_PROVIDER_BODY_BYTES`].
 ///
 /// An unreadable body is empty, so the caller keeps its existing

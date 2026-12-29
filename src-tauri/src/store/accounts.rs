@@ -181,16 +181,7 @@ impl AccountStore {
     where
         F: FnOnce(&mut Account),
     {
-        let saved = self.write_through(false, |next| {
-            let account = next
-                .iter_mut()
-                .find(|account| account.id == id)
-                .ok_or_else(|| StoreError::Invalid("account not found".into()))?;
-            update(account);
-            account.classify_windows();
-            account.touch();
-            Ok(Some(account.clone()))
-        })?;
+        let saved = self.write_through(false, |next| edit_account(next, id, update).map(Some))?;
         Ok(saved.expect("mutate always saves"))
     }
 
@@ -205,14 +196,10 @@ impl AccountStore {
     {
         let (result, version) = {
             let mut accounts = self.accounts.write();
-            let account = accounts
-                .iter_mut()
-                .find(|account| account.id == id)
-                .ok_or_else(|| StoreError::Invalid("account not found".into()))?;
-            update(account);
-            account.classify_windows();
-            account.touch();
-            (account.clone(), self.next_version())
+            (
+                edit_account(&mut accounts, id, update)?,
+                self.next_version(),
+            )
         };
         self.changes.record();
         if let Err(error) = self.write_pending(version) {
@@ -438,6 +425,22 @@ impl AccountStore {
             });
         target.or_else(|| self.find_duplicate(provider, account_id, email))
     }
+}
+
+/// Applies `update` to the account called `id` and returns the result.
+fn edit_account(
+    accounts: &mut [Account],
+    id: &str,
+    update: impl FnOnce(&mut Account),
+) -> Result<Account, StoreError> {
+    let account = accounts
+        .iter_mut()
+        .find(|account| account.id == id)
+        .ok_or_else(|| StoreError::Invalid("account not found".into()))?;
+    update(account);
+    account.classify_windows();
+    account.touch();
+    Ok(account.clone())
 }
 
 pub(crate) fn merge_account(existing: &mut Account, incoming: Account) {
