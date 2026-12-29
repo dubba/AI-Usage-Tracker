@@ -19,55 +19,16 @@ function makeWindow(remainingPercent: number | null): UsageWindow {
 }
 
 describe("AccountUsageMetric tone classes", () => {
-  it("applies tone-critical to the percentage when remaining is <= 15%", () => {
-    mount(
-      <AccountUsageMetric
-        window={makeWindow(10)}
-        provider="openai"
-      />
-    );
-
+  it.each([
+    [10, "tone-critical"],
+    [25, "tone-warning"],
+    [80, "tone-healthy"],
+  ])("at %i%% left, the percentage and the bar are %s", (remaining, tone) => {
+    mount(<AccountUsageMetric window={makeWindow(remaining)} provider="openai" />);
     const fullValue = document.querySelector(".metric-full-value");
-    expect(fullValue).not.toBeNull();
-    expect(fullValue?.textContent).toBe("10%");
-    expect(fullValue?.classList.contains("tone-critical")).toBe(true);
-
-    const bar = document.querySelector(".account-metric-track span");
-    expect(bar?.classList.contains("tone-critical")).toBe(true);
-  });
-
-  it("applies tone-warning to the percentage when remaining is <= 30% and > 15%", () => {
-    mount(
-      <AccountUsageMetric
-        window={makeWindow(25)}
-        provider="openai"
-      />
-    );
-
-    const fullValue = document.querySelector(".metric-full-value");
-    expect(fullValue).not.toBeNull();
-    expect(fullValue?.textContent).toBe("25%");
-    expect(fullValue?.classList.contains("tone-warning")).toBe(true);
-
-    const bar = document.querySelector(".account-metric-track span");
-    expect(bar?.classList.contains("tone-warning")).toBe(true);
-  });
-
-  it("applies tone-healthy to the percentage when remaining is > 30%", () => {
-    mount(
-      <AccountUsageMetric
-        window={makeWindow(80)}
-        provider="openai"
-      />
-    );
-
-    const fullValue = document.querySelector(".metric-full-value");
-    expect(fullValue).not.toBeNull();
-    expect(fullValue?.textContent).toBe("80%");
-    expect(fullValue?.classList.contains("tone-healthy")).toBe(true);
-
-    const bar = document.querySelector(".account-metric-track span");
-    expect(bar?.classList.contains("tone-healthy")).toBe(true);
+    expect(fullValue?.textContent).toBe(`${remaining}%`);
+    expect(fullValue?.classList.contains(tone)).toBe(true);
+    expect(document.querySelector(".account-metric-track span")?.classList.contains(tone)).toBe(true);
     expect(document.querySelector(".account-metric-track")?.classList.contains("is-hatched")).toBe(false);
     expect(document.querySelector(".account-usage-metric")?.classList.contains("is-stale")).toBe(false);
   });

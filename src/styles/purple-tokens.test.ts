@@ -1,7 +1,8 @@
 /// <reference types="node" />
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { filesUnder } from "../test-utils/source-files";
 
 /**
  * The app's purple is three tokens (--purple-fill, --purple-accent, --purple-text, defined in
@@ -12,22 +13,6 @@ import { describe, expect, it } from "vitest";
 const STYLES = __dirname;
 const SRC = join(__dirname, "..");
 const TOKENS = readFileSync(join(STYLES, "tokens.css"), "utf8");
-
-function cssFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name: string) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return cssFiles(path);
-    return path.endsWith(".css") ? [path] : [];
-  });
-}
-
-function rustFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name: string) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return rustFiles(path);
-    return path.endsWith(".rs") ? [path] : [];
-  });
-}
 
 function token(name: string): string {
   const match = TOKENS.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`));
@@ -63,7 +48,7 @@ function purpleLiterals(source: string): string[] {
 
 describe("purple tokens", () => {
   it("keeps raw purple colors in tokens.css and the generated theme palette", () => {
-    const offenders = cssFiles(SRC)
+    const offenders = filesUnder(SRC, ".css")
       .filter((file) => !/[\\/](tokens|theme-palette)\.css$/.test(file))
       .flatMap((file) =>
         purpleLiterals(readFileSync(file, "utf8")).map((literal) => `${file.slice(SRC.length + 1)}: ${literal}`),
@@ -91,7 +76,7 @@ describe("purple tokens", () => {
   it("keeps Rust-rendered pages on the token values", () => {
     const allowed = new Set([token("--purple-fill"), token("--purple-accent")]);
     const rustDir = join(SRC, "..", "src-tauri", "src");
-    const offenders = rustFiles(rustDir).flatMap((file) =>
+    const offenders = filesUnder(rustDir, ".rs").flatMap((file) =>
       purpleLiterals(readFileSync(file, "utf8"))
         .filter((literal) => !allowed.has(literal.toLowerCase()))
         .map((literal) => `${file.slice(rustDir.length + 1)}: ${literal}`),

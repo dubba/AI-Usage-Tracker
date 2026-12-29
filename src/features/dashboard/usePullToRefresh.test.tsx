@@ -5,6 +5,7 @@ import { mount } from "../../test-utils/react";
 import { usePullToRefresh } from "./usePullToRefresh";
 import { PullToRefreshIndicator } from "./PullToRefreshIndicator";
 import * as reorderActivity from "../../shared/lib/reorder-activity";
+import { phoneTouchScreen, touchEvent } from "../../test-utils/touch";
 
 function TestPullComponent({
   onRefresh,
@@ -34,28 +35,9 @@ function TestPullComponent({
 }
 
 describe("usePullToRefresh and PullToRefreshIndicator", () => {
-  beforeEach(() => {
-    Object.defineProperty(window, "innerWidth", { value: 400, writable: true, configurable: true });
-    Object.defineProperty(window, "ontouchstart", { value: {}, writable: true, configurable: true });
-  });
+  beforeEach(phoneTouchScreen());
 
   afterEach(() => { vi.restoreAllMocks(); });
-
-  function createTouchEvent(type: string, target: Element, clientX: number, clientY: number) {
-    const touch = {
-      clientX,
-      clientY,
-      identifier: 0,
-      target,
-    };
-    return new TouchEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      touches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-      targetTouches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-      changedTouches: [touch as unknown as Touch],
-    });
-  }
 
   it("does not show indicator initially in idle state", () => {
     mount(<TestPullComponent onRefresh={vi.fn()} />);
@@ -69,8 +51,8 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
     scrollEl.scrollTop = 50;
 
     act(() => {
-      container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-      window.dispatchEvent(createTouchEvent("touchmove", container, 100, 250));
+      container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+      window.dispatchEvent(touchEvent("touchmove", container, 100, 250));
     });
 
     expect(document.querySelector(".pull-to-refresh-indicator")).toBeNull();
@@ -82,8 +64,8 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
     const container = document.querySelector(".test-container")!;
 
     act(() => {
-      container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-      window.dispatchEvent(createTouchEvent("touchmove", container, 100, 250));
+      container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+      window.dispatchEvent(touchEvent("touchmove", container, 100, 250));
     });
 
     expect(document.querySelector(".pull-to-refresh-indicator")).toBeNull();
@@ -95,8 +77,8 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
 
     // Partial pull
     act(() => {
-      container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-      window.dispatchEvent(createTouchEvent("touchmove", container, 100, 160)); // deltaY = 60
+      container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+      window.dispatchEvent(touchEvent("touchmove", container, 100, 160)); // deltaY = 60
     });
 
     const indicator = document.querySelector(".pull-to-refresh-indicator");
@@ -105,7 +87,7 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
 
     // Long pull past threshold
     act(() => {
-      window.dispatchEvent(createTouchEvent("touchmove", container, 100, 260)); // deltaY = 160
+      window.dispatchEvent(touchEvent("touchmove", container, 100, 260)); // deltaY = 160
     });
 
     expect(indicator?.classList.contains("is-primed")).toBe(true);
@@ -119,9 +101,9 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
     const container = document.querySelector(".test-container")!;
 
     act(() => {
-      container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-      window.dispatchEvent(createTouchEvent("touchmove", container, 100, 260)); // primed
-      window.dispatchEvent(createTouchEvent("touchend", container, 100, 260));
+      container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+      window.dispatchEvent(touchEvent("touchmove", container, 100, 260)); // primed
+      window.dispatchEvent(touchEvent("touchend", container, 100, 260));
     });
 
     expect(onRefresh).toHaveBeenCalledTimes(1);
@@ -152,9 +134,9 @@ describe("usePullToRefresh and PullToRefreshIndicator", () => {
     const container = document.querySelector(".test-container")!;
 
     act(() => {
-      container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-      window.dispatchEvent(createTouchEvent("touchmove", container, 100, 140)); // deltaY = 40 (not primed)
-      window.dispatchEvent(createTouchEvent("touchend", container, 100, 140));
+      container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+      window.dispatchEvent(touchEvent("touchmove", container, 100, 140)); // deltaY = 40 (not primed)
+      window.dispatchEvent(touchEvent("touchend", container, 100, 140));
     });
 
     expect(onRefresh).not.toHaveBeenCalled();

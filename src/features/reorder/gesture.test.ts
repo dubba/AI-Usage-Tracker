@@ -8,43 +8,29 @@ const persisted = vi.hoisted(() => ({
 vi.mock("./persist", () => persisted);
 
 import { DROP_COOLDOWN_MS, isReordering, resetReorderingForTests } from "../../shared/lib/reorder-activity";
+import { rect } from "../../test-utils/dom";
 import { installDashboardReorder } from "./gesture";
 
 const CARD_HEIGHT = 100;
 
 function setRect(element: Element, top: number, height = CARD_HEIGHT) {
-  element.getBoundingClientRect = () =>
-    ({ left: 0, top, width: 300, height, right: 300, bottom: top + height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  element.getBoundingClientRect = () => rect(0, top, 300, height);
 }
 
-/** Cards a, b, c stacked 100px apart inside a scroll container; layout is static because happy-dom has none. */
-function mountAccounts(): { cards: HTMLElement[]; list: HTMLElement } {
-  document.body.innerHTML = `
-    <div class="dashboard-scroll"><div class="list" data-group-id="all">
-      ${["a", "b", "c"]
-        .map((id) => `<div class="provider-account-card" data-account-id="${id}" data-reorder-provider="openai" data-reorder-enabled="true"><p>${id}</p></div>`)
-        .join("")}
-    </div></div>`;
-  const list = document.querySelector<HTMLElement>(".list")!;
+/** Three things stacked 100px apart inside a scroll container; layout is static because happy-dom has none. */
+function mountStack(listClass: string, tag: string, itemClass: string): { cards: HTMLElement[]; list: HTMLElement } {
+  const item = (id: string) =>
+    `<${tag} class="${itemClass}" data-account-id="${id}" data-reorder-provider="openai" data-reorder-enabled="true"><p>${id}</p></${tag}>`;
+  document.body.innerHTML = `<div class="dashboard-scroll"><div class="${listClass}" data-group-id="all">${["a", "b", "c"].map(item).join("")}</div></div>`;
+  const list = document.querySelector<HTMLElement>(`.${listClass}`)!;
   const cards = Array.from(list.children) as HTMLElement[];
   cards.forEach((card, index) => setRect(card, index * CARD_HEIGHT));
   setRect(document.querySelector(".dashboard-scroll")!, 0, 1000);
   return { cards, list };
 }
 
-function mountActivityGrid(): { cards: HTMLElement[]; list: HTMLElement } {
-  document.body.innerHTML = `
-    <div class="dashboard-scroll"><div class="activity-grid" data-group-id="all">
-      ${["a", "b", "c"]
-        .map((id) => `<article class="activity-card" data-account-id="${id}" data-reorder-provider="openai" data-reorder-enabled="true"><p>${id}</p></article>`)
-        .join("")}
-    </div></div>`;
-  const list = document.querySelector<HTMLElement>(".activity-grid")!;
-  const cards = Array.from(list.children) as HTMLElement[];
-  cards.forEach((card, index) => setRect(card, index * CARD_HEIGHT));
-  setRect(document.querySelector(".dashboard-scroll")!, 0, 1000);
-  return { cards, list };
-}
+const mountAccounts = () => mountStack("list", "div", "provider-account-card");
+const mountActivityGrid = () => mountStack("activity-grid", "article", "activity-card");
 
 function mountGroups(): HTMLElement[] {
   document.body.innerHTML = `<div class="sidebar-list">

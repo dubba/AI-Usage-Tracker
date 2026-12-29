@@ -18,6 +18,7 @@ import { ActivityView } from "./ActivityView";
 import { hintStorageKeys, storageGet, storageSet } from "../../shared/lib/storage";
 import { MAX_HINT_SESSIONS } from "../../shared/hooks/useSessionHint";
 import { RESUME_COALESCE_MS } from "../../shared/hooks/useOnAppResume";
+import { phoneTouchScreen, touchEvent } from "../../test-utils/touch";
 
 const api = vi.hoisted(() => ({ getWeeklyActivity: vi.fn() }));
 vi.mock("../../shared/lib/api", () => ({ bridgeApi: api }));
@@ -557,30 +558,10 @@ describe("ActivityView", () => {
   });
 
   describe("pull to refresh", () => {
-    const originalInnerWidth = window.innerWidth;
-    const hadOntouchstart = "ontouchstart" in window;
-
-    afterEach(() => {
-      Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, writable: true, configurable: true });
-      if (!hadOntouchstart && "ontouchstart" in window) {
-        delete (window as unknown as { ontouchstart?: unknown }).ontouchstart;
-      }
-    });
-
-    function createTouchEvent(type: string, target: Element, clientX: number, clientY: number) {
-      const touch = { clientX, clientY, identifier: 0, target };
-      return new TouchEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        touches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-        targetTouches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-        changedTouches: [touch as unknown as Touch],
-      });
-    }
+    const useTouchPhone = phoneTouchScreen();
 
     it("triggers onRefresh when pulled down on mobile and reloads activity", async () => {
-      Object.defineProperty(window, "innerWidth", { value: 400, writable: true, configurable: true });
-      Object.defineProperty(window, "ontouchstart", { value: {}, writable: true, configurable: true });
+      useTouchPhone();
 
       const onRefresh = vi.fn().mockResolvedValue(undefined);
       const { root } = renderView([work], { onRefresh });
@@ -588,8 +569,8 @@ describe("ActivityView", () => {
 
       const container = root.querySelector(".content-scroll")!;
       act(() => {
-        container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-        window.dispatchEvent(createTouchEvent("touchmove", container, 100, 260));
+        container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+        window.dispatchEvent(touchEvent("touchmove", container, 100, 260));
       });
 
       const indicator = root.querySelector(".pull-to-refresh-indicator");
@@ -597,15 +578,14 @@ describe("ActivityView", () => {
       expect(indicator?.classList.contains("is-primed")).toBe(true);
 
       await act(async () => {
-        window.dispatchEvent(createTouchEvent("touchend", container, 100, 260));
+        window.dispatchEvent(touchEvent("touchend", container, 100, 260));
       });
 
       expect(onRefresh).toHaveBeenCalledTimes(1);
     });
 
     it("does not enable pull-to-refresh when there are no accounts", async () => {
-      Object.defineProperty(window, "innerWidth", { value: 400, writable: true, configurable: true });
-      Object.defineProperty(window, "ontouchstart", { value: {}, writable: true, configurable: true });
+      useTouchPhone();
 
       const onRefresh = vi.fn().mockResolvedValue(undefined);
       const { root } = renderView([], { onRefresh });
@@ -613,8 +593,8 @@ describe("ActivityView", () => {
 
       const container = root.querySelector(".content-scroll")!;
       act(() => {
-        container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-        window.dispatchEvent(createTouchEvent("touchmove", container, 100, 260));
+        container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+        window.dispatchEvent(touchEvent("touchmove", container, 100, 260));
       });
 
       expect(root.querySelector(".pull-to-refresh-indicator")).toBeNull();
@@ -788,26 +768,7 @@ describe("ActivityView", () => {
   });
 
   describe("pull-to-refresh hint banner", () => {
-    const originalInnerWidth = window.innerWidth;
-    const hadOntouchstart = "ontouchstart" in window;
-
-    afterEach(() => {
-      Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, writable: true, configurable: true });
-      if (!hadOntouchstart && "ontouchstart" in window) {
-        delete (window as unknown as { ontouchstart?: unknown }).ontouchstart;
-      }
-    });
-
-    function createTouchEvent(type: string, target: Element, clientX: number, clientY: number) {
-      const touch = { clientX, clientY, identifier: 0, target };
-      return new TouchEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        touches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-        targetTouches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-        changedTouches: [touch as unknown as Touch],
-      });
-    }
+    const useTouchPhone = phoneTouchScreen();
 
     it("stays hidden on desktop non-touch viewports and when there are no accounts", async () => {
       api.getWeeklyActivity.mockResolvedValue(answer(1));
@@ -852,8 +813,7 @@ describe("ActivityView", () => {
     });
 
     it("permanently dismisses when the user performs a pull-to-refresh gesture", async () => {
-      Object.defineProperty(window, "innerWidth", { value: 400, writable: true, configurable: true });
-      Object.defineProperty(window, "ontouchstart", { value: {}, writable: true, configurable: true });
+      useTouchPhone();
       setNarrowWindow(true);
       api.getWeeklyActivity.mockResolvedValue(answer(1));
 
@@ -864,9 +824,9 @@ describe("ActivityView", () => {
 
       const container = root.querySelector(".content-scroll")!;
       await act(async () => {
-        container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-        window.dispatchEvent(createTouchEvent("touchmove", container, 100, 260));
-        window.dispatchEvent(createTouchEvent("touchend", container, 100, 260));
+        container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+        window.dispatchEvent(touchEvent("touchmove", container, 100, 260));
+        window.dispatchEvent(touchEvent("touchend", container, 100, 260));
       });
 
       expect(onRefresh).toHaveBeenCalledTimes(1);

@@ -1,7 +1,8 @@
 /// <reference types="node" />
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { filesUnder } from "../test-utils/source-files";
 
 /**
  * base.css gives every focused control a 2px purple ring (`:focus-visible`). These controls used to
@@ -18,14 +19,6 @@ const GUARDED = [
   "mobile-dropdown-item",
 ];
 
-function cssFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name: string) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return cssFiles(path);
-    return path.endsWith(".css") ? [path] : [];
-  });
-}
-
 /** Every `selector { body }` in a file, with comments removed and @media wrappers flattened. */
 function rules(source: string): Array<{ selector: string; body: string }> {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -37,7 +30,7 @@ function rules(source: string): Array<{ selector: string; body: string }> {
 }
 
 describe("keyboard focus rings", () => {
-  const all = cssFiles(SRC).flatMap((file) => rules(readFileSync(file, "utf8")).map((rule) => ({ file, ...rule })));
+  const all = filesUnder(SRC, ".css").flatMap((file) => rules(readFileSync(file, "utf8")).map((rule) => ({ file, ...rule })));
 
   it.each(GUARDED)("no rule switches off the focus ring of .%s", (name) => {
     const offenders = all

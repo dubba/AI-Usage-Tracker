@@ -9,6 +9,7 @@ vi.mock("../../layout/ui-state", () => ({ applyUiState: () => {} }));
 
 import { mount, settle } from "../../../test-utils/react";
 import { usePairingEvents } from "./usePairingEvents";
+import { pretendToBe } from "../../../test-utils/touch";
 
 const latest: { current: ReturnType<typeof usePairingEvents> | null } = { current: null };
 
@@ -30,7 +31,7 @@ const comeBack = async () => {
 beforeEach(() => {
   api.tappedFilePending.mockReset();
   api.tappedFilePending.mockResolvedValue(false);
-  Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
+  pretendToBe("android");
 });
 
 describe("a transfer file tapped in Quick Share", () => {
@@ -56,7 +57,7 @@ describe("a transfer file tapped in Quick Share", () => {
     expect(latest.current?.pairingOpen).toBe(false);
     mounted.unmount();
 
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh)", configurable: true });
+    pretendToBe("mac");
     api.tappedFilePending.mockClear();
     api.tappedFilePending.mockResolvedValue(true);
     mounted = mount(<Probe />);
@@ -64,7 +65,7 @@ describe("a transfer file tapped in Quick Share", () => {
     expect(latest.current?.pairingOpen).toBe(true);
     mounted.unmount();
 
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", configurable: true });
+    pretendToBe("windows");
     api.tappedFilePending.mockClear();
     api.tappedFilePending.mockResolvedValue(true);
     mounted = mount(<Probe />);

@@ -46,6 +46,7 @@ import { click, mount, settle, typeInto, type Mounted } from "../../test-utils/r
 import { PairingModal } from "./PairingModal";
 import { TRANSFER_FILE_TAPPED_EVENT } from "./hooks/useTappedTransferFile";
 import { rect } from "../../test-utils/dom";
+import { pretendToBe } from "../../test-utils/touch";
 
 const onClose = vi.fn();
 const onCompleted = vi.fn();
@@ -118,7 +119,7 @@ beforeEach(() => {
   api.importFile.mockResolvedValue({ added: 2, updated: 0, skipped: 0, warnings: [] });
   api.tappedFilePending.mockResolvedValue(false);
   api.openTappedFile.mockResolvedValue(null);
-  Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh)", configurable: true });
+  pretendToBe("mac");
   window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia;
 });
 
@@ -185,10 +186,7 @@ describe("choosing a role and a way to connect", () => {
 
 describe("no Wi-Fi check before a link code", () => {
   beforeEach(() => {
-    Object.defineProperty(navigator, "userAgent", {
-      value: "Mozilla/5.0 (Linux; Android 14)",
-      configurable: true,
-    });
+    pretendToBe("android");
   });
 
   it("shows the code at once when receiving, whatever the Wi-Fi", async () => {
@@ -801,7 +799,7 @@ describe("transfer by file", () => {
   });
 
   it("asks an Android receiver for file access in a popup, and nothing about being discoverable", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
+    pretendToBe("android");
     api.watchForFile.mockResolvedValue({ watching: false, needsAccess: true });
     render();
     await press("Receive on this device");
@@ -825,7 +823,7 @@ describe("transfer by file", () => {
   });
 
   it("tells an Android receiver where Quick Share's Who can share with you setting is, in place of a button", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
+    pretendToBe("android");
     render();
     await press("Receive on this device");
     const note = document.querySelector(".pairing-discover-note");
@@ -841,7 +839,7 @@ describe("transfer by file", () => {
   });
 
   it("shows the AirDrop version of that note on iPhone, with no popup", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
+    pretendToBe("iphone");
     api.watchForFile.mockResolvedValue({ watching: false, needsAccess: false });
     render();
     await press("Receive on this device");
@@ -865,7 +863,7 @@ describe("transfer by file", () => {
   });
 
   it("closes the file access popup from Not Now", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
+    pretendToBe("android");
     api.watchForFile.mockResolvedValue({ watching: false, needsAccess: true });
     render();
     await press("Receive on this device");
@@ -875,7 +873,7 @@ describe("transfer by file", () => {
   });
 
   it("asks nothing once file access is allowed, nor on the sending phone", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
+    pretendToBe("android");
     render();
     await press("Receive on this device");
     expect(popup()).toBeNull();
@@ -915,7 +913,7 @@ describe("transfer by file", () => {
   });
 
   it("points Windows to Quick Share's Receiving setting and opens Nearby sharing", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", configurable: true });
+    pretendToBe("windows");
     render();
     await press("Receive on this device");
     expect(popup()?.textContent).toContain("In the Quick Share app, set Receiving to Everyone, then return here.");
@@ -924,14 +922,14 @@ describe("transfer by file", () => {
   });
 
   it("asks nothing about visibility where there is no AirDrop or Quick Share", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (X11; Linux x86_64)", configurable: true });
+    pretendToBe("linux");
     render();
     await press("Receive on this device");
     expect(document.querySelector(".confirm-dialog-backdrop")).toBeNull();
   });
 
   it("offers no AirDrop or Quick Share where there is none", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (X11; Linux x86_64)", configurable: true });
+    pretendToBe("linux");
     render();
     await press("Receive on this device");
     expect(text()).not.toContain("Use Quick Share");
@@ -942,8 +940,6 @@ describe("transfer by file", () => {
   });
 
   describe("a file tapped in Quick Share", () => {
-    const android = () =>
-      Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
     /** The app comes back to the front with a tapped file waiting. */
     const comeBackWithTappedFile = async () => {
       api.tappedFilePending.mockResolvedValue(true);
@@ -954,7 +950,7 @@ describe("transfer by file", () => {
     };
 
     it("adds a tapped file on the device showing the code", async () => {
-      android();
+      pretendToBe("android");
       api.openTappedFile.mockResolvedValue(PREVIEW);
       render();
       await press("Receive on this device");
@@ -967,7 +963,7 @@ describe("transfer by file", () => {
     });
 
     it("says why a tapped file did not open", async () => {
-      android();
+      pretendToBe("android");
       api.openTappedFile.mockRejectedValue({
         code: "pairing",
         message: "This isn't a Sync Devices file. Choose the file the other device sent.",
@@ -977,35 +973,12 @@ describe("transfer by file", () => {
       expect(document.querySelector(".modal-error")?.textContent).toContain("isn't a Sync Devices file");
     });
 
-    it("opens a file Android says was tapped while the app was running", async () => {
-      android();
-      api.openTappedFile.mockResolvedValue(PREVIEW);
-      render();
-      await press("Receive on this device");
-      api.tappedFilePending.mockResolvedValue(true);
-      await act(async () => {
-        window.dispatchEvent(new Event(TRANSFER_FILE_TAPPED_EVENT));
-      });
-      await settle();
-      await press("Add Accounts");
-      expect(api.importFile).toHaveBeenCalledWith("ticket-1", true);
-    });
-
-    it("adds a file AirDropped to an iPhone while the app was running", async () => {
-      Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
-      api.openTappedFile.mockResolvedValue(PREVIEW);
-      render();
-      await press("Receive on this device");
-      api.tappedFilePending.mockResolvedValue(true);
-      await act(async () => {
-        window.dispatchEvent(new Event(TRANSFER_FILE_TAPPED_EVENT));
-      });
-      await settle();
-      await press("Add Accounts");
-      expect(api.importFile).toHaveBeenCalledWith("ticket-1", true);
-    });
-
-    it("adds a file AirDropped to a Mac while the app was running", async () => {
+    it.each([
+      ["tapped on Android", "android"],
+      ["AirDropped to an iPhone", "iphone"],
+      ["AirDropped to a Mac", "mac"],
+    ] as const)("adds a file %s while the app was running", async (_how, device) => {
+      pretendToBe(device);
       api.openTappedFile.mockResolvedValue(PREVIEW);
       render();
       await press("Receive on this device");
@@ -1021,10 +994,7 @@ describe("transfer by file", () => {
     it("polls the iOS inbox while showing a code even if no native event fires", async () => {
       vi.useFakeTimers();
       try {
-        Object.defineProperty(navigator, "userAgent", {
-          value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
-          configurable: true,
-        });
+        pretendToBe("iphone");
         api.openTappedFile.mockResolvedValue(PREVIEW);
         render();
         await press("Receive on this device");
@@ -1042,10 +1012,7 @@ describe("transfer by file", () => {
     });
 
     it("asks an iPhone receiver for one-time Downloads folder access when not granted yet", async () => {
-      Object.defineProperty(navigator, "userAgent", {
-        value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
-        configurable: true,
-      });
+      pretendToBe("iphone");
       api.watchForFile.mockResolvedValue({ watching: false, needsAccess: true });
       render();
       await press("Receive on this device");
@@ -1057,10 +1024,7 @@ describe("transfer by file", () => {
     });
 
     it("does not show the Open File from Files fallback button or Downloads copy on iPhone", async () => {
-      Object.defineProperty(navigator, "userAgent", {
-        value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
-        configurable: true,
-      });
+      pretendToBe("iphone");
       render();
       await press("Receive on this device");
       expect(text()).not.toContain("AirDrop files saved to Downloads are picked up automatically");
@@ -1068,7 +1032,7 @@ describe("transfer by file", () => {
     });
 
     it("is not looked for on Windows or Linux", async () => {
-      Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", configurable: true });
+      pretendToBe("windows");
       render();
       await comeBackWithTappedFile();
       expect(api.tappedFilePending).not.toHaveBeenCalled();
@@ -1077,7 +1041,7 @@ describe("transfer by file", () => {
   });
 
   it("is offered on iPhone, which shares by AirDrop and saves from the share sheet", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
+    pretendToBe("iphone");
     render();
     await press("Receive on this device");
     expect(text()).toContain("Waiting for the other device to connect…");
@@ -1110,7 +1074,7 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
 
   beforeEach(() => {
     vi.useFakeTimers();
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
+    pretendToBe("android");
     // The network search runs until the test ends it.
     api.startClientByCode.mockImplementation(
       () =>
@@ -1193,7 +1157,7 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
   });
 
   it("names AirDrop on iPhone", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", configurable: true });
+    pretendToBe("iphone");
     render();
     await press("Send from this device");
     expect(text()).toContain("Connects over Wi-Fi or hotspot, with AirDrop as a fallback.");
@@ -1220,8 +1184,8 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
   });
 
   it("sends by itself on a Mac and on Windows too", async () => {
-    for (const userAgent of ["Mozilla/5.0 (Macintosh)", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"]) {
-      Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true });
+    for (const device of ["mac", "windows"] as const) {
+      pretendToBe(device);
       api.sendFile.mockClear();
       await searchForCode();
       await notFound();
@@ -1231,7 +1195,7 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
   });
 
   it("keeps to Wi-Fi where there is neither", async () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (X11; Linux x86_64)", configurable: true });
+    pretendToBe("linux");
     await searchForCode();
     await notFound();
     expect(api.sendFile).not.toHaveBeenCalled();

@@ -36,6 +36,7 @@ vi.mock("../../shared/lib/safeUrl", () => ({ openSafeUrl }));
 
 import { click, mount, settle, typeInto, type Mounted } from "../../test-utils/react";
 import { AddAccountModal } from "./AddAccountModal";
+import { pretendToBe } from "../../test-utils/touch";
 
 const ACCOUNT = { id: "acc-1", label: "Work", provider: "openai" } as never;
 
@@ -74,7 +75,7 @@ beforeEach(() => {
   login.listeners.clear();
   login.retryLoginAttempt.mockReturnValue(false);
   api.startLogin.mockResolvedValue({ attemptId: "att-1", authorizationUrl: "https://auth.example/start" });
-  Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh)", configurable: true });
+  pretendToBe("mac");
   window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia;
 });
 
@@ -314,7 +315,7 @@ describe("browser sign-in providers", () => {
   });
 
   it("describes the sign-in differently on Android", () => {
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Linux; Android 14)", configurable: true });
+    pretendToBe("android");
     render({ initialProvider: "openai", initialLabel: "ChatGPT" });
     expect(document.body.textContent).toContain("The OpenAI ChatGPT sign-in page opens in a browser tab over the app.");
   });

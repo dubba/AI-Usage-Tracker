@@ -1,7 +1,8 @@
 /// <reference types="node" />
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import { filesUnder } from "../test-utils/source-files";
 
 const STYLES = __dirname;
 const SRC = join(STYLES, "..");
@@ -15,14 +16,6 @@ const SIDEBAR_LIST_CSS = readFileSync(join(STYLES, "sidebar-list.css"), "utf8");
 const PAIRING_CSS = readFileSync(join(STYLES, "../features/pairing/pairing.css"), "utf8");
 const TOKENS_CSS = readFileSync(join(STYLES, "tokens.css"), "utf8");
 const TOOLTIP_LAYER_CSS = readFileSync(join(STYLES, "../shared/ui/tooltip-layer.css"), "utf8");
-
-function allCssFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name: string) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return allCssFiles(path);
-    return path.endsWith(".css") ? [path] : [];
-  });
-}
 
 describe("Button hover and active state invariants", () => {
   it("excludes the green update button and other custom buttons from generic button:hover override", () => {
@@ -91,7 +84,7 @@ describe("Button hover and active state invariants", () => {
   });
 
   it("renders tooltips exclusively through the top-level portal above every UI layer, never as ::after pseudo-elements", () => {
-    const offenders = allCssFiles(SRC).flatMap((file) => {
+    const offenders = filesUnder(SRC, ".css").flatMap((file) => {
       const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
       if (/data-tooltip[^\n{]*::after/.test(css)) {
         return [relative(SRC, file).split(sep).join("/")];

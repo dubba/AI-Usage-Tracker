@@ -1,7 +1,8 @@
 /// <reference types="node" />
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import { filesUnder } from "../test-utils/source-files";
 
 /**
  * Two counts per stylesheet that may only go down: `!important` flags, and color literals
@@ -36,14 +37,6 @@ const BUDGET: Record<string, { important: number; rawColors: number }> = {
 const TOKEN_FILES = new Set(["styles/tokens.css", "styles/theme-palette.css"]);
 const SRC = join(__dirname, "..");
 
-function cssFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name: string) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return cssFiles(path);
-    return path.endsWith(".css") ? [path] : [];
-  });
-}
-
 /** Counts in one stylesheet, with comments left out. */
 function measure(source: string, countColors: boolean): { important: number; rawColors: number } {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -55,7 +48,7 @@ function measure(source: string, countColors: boolean): { important: number; raw
 }
 
 const measured = Object.fromEntries(
-  cssFiles(SRC).map((file) => {
+  filesUnder(SRC, ".css").map((file) => {
     const name = relative(SRC, file).split(sep).join("/");
     return [name, measure(readFileSync(file, "utf8"), !TOKEN_FILES.has(name))];
   }),

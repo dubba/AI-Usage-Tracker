@@ -1,8 +1,9 @@
 /// <reference types="node" />
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MOBILE_OVERLAY_QUERY } from "../features/sidebar/sidebar-width";
+import { filesUnder } from "../test-utils/source-files";
 
 /**
  * Every width used in a CSS media or container query. Keep this list, the table in
@@ -12,15 +13,7 @@ import { MOBILE_OVERLAY_QUERY } from "../features/sidebar/sidebar-width";
 const MAX_WIDTHS = [360, 480, 600, 640, 768, 860, 1180];
 const MIN_WIDTHS = [861];
 
-function cssFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name: string) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return cssFiles(path);
-    return path.endsWith(".css") ? [path] : [];
-  });
-}
-
-const cssSources = cssFiles(join(__dirname, "..")).map((file) => readFileSync(file, "utf8"));
+const cssSources = filesUnder(join(__dirname, ".."), ".css").map((file) => readFileSync(file, "utf8"));
 
 function widths(kind: "max" | "min"): number[] {
   const found = new Set<number>();

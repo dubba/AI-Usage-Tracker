@@ -10,18 +10,11 @@ import {
 } from "./dropdown-placement";
 import { rect } from "../../test-utils/dom";
 
-function rectOf(rect: { top: number; left: number; width: number; height: number }) {
-  return {
-    x: rect.left,
-    y: rect.top,
-    top: rect.top,
-    left: rect.left,
-    right: rect.left + rect.width,
-    bottom: rect.top + rect.height,
-    width: rect.width,
-    height: rect.height,
-    toJSON: () => ({}),
-  } as DOMRect;
+function elementAt(tag: string, place: DOMRect, className = ""): HTMLElement {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.getBoundingClientRect = () => place;
+  return element;
 }
 
 function styleWith(values: Record<string, string>) {
@@ -51,9 +44,7 @@ describe("dropdown-placement", () => {
     });
 
     it("intersects with named scroll containers like dashboard-scroll", () => {
-      const container = document.createElement("div");
-      container.className = "dashboard-scroll";
-      container.getBoundingClientRect = () => rect(0, 60, 400, 640);
+      const container = elementAt("div", rect(0, 60, 400, 640), "dashboard-scroll");
 
       const child = document.createElement("button");
       container.appendChild(child);
@@ -65,9 +56,7 @@ describe("dropdown-placement", () => {
     });
 
     it("bounds isFixed elements to the viewport", () => {
-      const container = document.createElement("div");
-      container.className = "dashboard-scroll";
-      container.getBoundingClientRect = () => rect(0, 60, 400, 440);
+      const container = elementAt("div", rect(0, 60, 400, 440), "dashboard-scroll");
 
       const child = document.createElement("div");
       container.appendChild(child);
@@ -121,7 +110,7 @@ describe("dropdown-placement", () => {
 
     it("measures the padding-box origin of a transformed ancestor, adjusted for scroll", () => {
       const backdrop = document.createElement("div");
-      backdrop.getBoundingClientRect = () => rectOf({ top: 100, left: 60, width: 400, height: 600 });
+      backdrop.getBoundingClientRect = () => rect(60, 100, 400, 600);
       Object.defineProperty(backdrop, "clientLeft", { value: 2, configurable: true });
       Object.defineProperty(backdrop, "clientTop", { value: 3, configurable: true });
       Object.defineProperty(backdrop, "clientHeight", { value: 593, configurable: true });
@@ -155,7 +144,7 @@ describe("dropdown-placement", () => {
       // both-edges` and a 6px scrollbar: Chromium reports clientLeft = 6 and
       // places fixed descendants from x = 6, not from its border edge at x = 0.
       const backdrop = document.createElement("div");
-      backdrop.getBoundingClientRect = () => rectOf({ top: 0, left: 0, width: 375, height: 812 });
+      backdrop.getBoundingClientRect = () => rect(0, 0, 375, 812);
       Object.defineProperty(backdrop, "clientLeft", { value: 6, configurable: true });
       Object.defineProperty(backdrop, "clientTop", { value: 0, configurable: true });
       Object.defineProperty(backdrop, "clientHeight", { value: 812, configurable: true });
@@ -184,7 +173,7 @@ describe("dropdown-placement", () => {
       for (const height of rowHeights) {
         const item = document.createElement("li");
         item.className = "custom-dropdown-item";
-        item.getBoundingClientRect = () => rectOf({ top: 0, left: 0, width: 300, height });
+        item.getBoundingClientRect = () => rect(0, 0, 300, height);
         menu.appendChild(item);
       }
       Object.defineProperty(menu, "scrollHeight", { value: scrollHeight, configurable: true });
@@ -231,7 +220,7 @@ describe("dropdown-placement", () => {
       for (let i = 0; i < 6; i += 1) {
         const item = document.createElement("li");
         item.className = "custom-dropdown-item";
-        item.getBoundingClientRect = () => rectOf({ top: 0, left: 0, width: 300, height: 48 });
+        item.getBoundingClientRect = () => rect(0, 0, 300, 48);
         scroll.appendChild(item);
       }
       frame.appendChild(scroll);
@@ -280,13 +269,9 @@ describe("dropdown-placement", () => {
 
   describe("computeDropdownPlacement", () => {
     it("opens downward when there is sufficient space below", () => {
-      const toggle = document.createElement("button");
-      toggle.getBoundingClientRect = () => rect(300, 100, 32, 32);
+      const toggle = elementAt("button", rect(300, 100, 32, 32));
 
-      const result = computeDropdownPlacement(toggle, null, {
-        gap: 8,
-        estimatedHeight: 200,
-      });
+      const result = computeDropdownPlacement(toggle, null, { gap: 8, estimatedHeight: 200 });
 
       expect(result.openUpward).toBe(false);
       expect(result.spaceBelow).toBe(800 - 132 - 8); // 660
@@ -295,15 +280,11 @@ describe("dropdown-placement", () => {
     });
 
     it("flips upward when space below is insufficient for the menu height", () => {
-      const toggle = document.createElement("button");
       // Placed near the bottom: bottom at 680, viewport is 800
-      toggle.getBoundingClientRect = () => rect(300, 648, 32, 32);
+      const toggle = elementAt("button", rect(300, 648, 32, 32));
 
       // Menu requires 215px, but space below is only 800 - 680 - 8 = 112px
-      const result = computeDropdownPlacement(toggle, null, {
-        gap: 8,
-        estimatedHeight: 215,
-      });
+      const result = computeDropdownPlacement(toggle, null, { gap: 8, estimatedHeight: 215 });
 
       expect(result.openUpward).toBe(true);
       expect(result.spaceBelow).toBe(112);
@@ -312,19 +293,15 @@ describe("dropdown-placement", () => {
     });
 
     it("uses measured menu height from DOM element over estimated height", () => {
-      const toggle = document.createElement("button");
       // Space below is 800 - 592 - 8 = 200px
-      toggle.getBoundingClientRect = () => rect(300, 560, 32, 32);
+      const toggle = elementAt("button", rect(300, 560, 32, 32));
 
       const menu = document.createElement("div");
       Object.defineProperty(menu, "scrollHeight", { value: 215, configurable: true });
 
       // With an old estimate of 195, 200px space below would NOT flip
       // But with actual measured height of 215px, it MUST flip upward!
-      const result = computeDropdownPlacement(toggle, menu, {
-        gap: 8,
-        estimatedHeight: 195,
-      });
+      const result = computeDropdownPlacement(toggle, menu, { gap: 8, estimatedHeight: 195 });
 
       expect(result.menuHeight).toBe(215);
       expect(result.openUpward).toBe(true);
@@ -333,22 +310,15 @@ describe("dropdown-placement", () => {
     });
 
     it("respects clipping container bounds (e.g. dashboard-scroll)", () => {
-      const container = document.createElement("div");
-      container.className = "dashboard-scroll";
-      container.getBoundingClientRect = () => rect(0, 50, 400, 550);
+      const container = elementAt("div", rect(0, 50, 400, 550), "dashboard-scroll");
 
-      const toggle = document.createElement("button");
       // Inside container: toggle bottom at 560, container bottom at 600 -> space below is 600 - 560 - 8 = 32px
-      toggle.getBoundingClientRect = () => rect(300, 528, 32, 32);
+      const toggle = elementAt("button", rect(300, 528, 32, 32));
 
       container.appendChild(toggle);
       document.body.appendChild(container);
 
-      const result = computeDropdownPlacement(toggle, null, {
-        gap: 8,
-        estimatedHeight: 200,
-        isFixed: false,
-      });
+      const result = computeDropdownPlacement(toggle, null, { gap: 8, estimatedHeight: 200, isFixed: false });
 
       expect(result.openUpward).toBe(true);
       expect(result.spaceBelow).toBe(32);
@@ -357,13 +327,9 @@ describe("dropdown-placement", () => {
     });
 
     it("respects maxHeightCap when set", () => {
-      const toggle = document.createElement("button");
-      toggle.getBoundingClientRect = () => rect(300, 100, 32, 32);
+      const toggle = elementAt("button", rect(300, 100, 32, 32));
 
-      const result = computeDropdownPlacement(toggle, null, {
-        gap: 5,
-        maxHeightCap: 280,
-      });
+      const result = computeDropdownPlacement(toggle, null, { gap: 5, maxHeightCap: 280 });
 
       expect(result.maxHeight).toBe(280);
     });

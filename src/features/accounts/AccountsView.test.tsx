@@ -9,6 +9,7 @@ import type { Account, AccountBucket } from "../../types";
 import { ALL_ACCOUNTS_GROUP_ID, type SidebarGroup } from "../sidebar/sidebar-groups";
 import { AccountsView } from "./AccountsView";
 import { makeAccount, usageWindow } from "../../test-utils/accounts";
+import { phoneTouchScreen, touchEvent } from "../../test-utils/touch";
 
 const account = makeAccount({ id: "acct-1", label: "Claude", provider: "anthropic", email: "ada@example.com" });
 
@@ -41,8 +42,13 @@ const bucketGroup: SidebarGroup = {
   bucket: workBucket,
 };
 
-function renderView(overrides: Partial<Parameters<typeof AccountsView>[0]> = {}): Mounted {
-  return mount(
+type ViewProps = Partial<Parameters<typeof AccountsView>[0]>;
+
+/** "All accounts" showing exactly these. */
+const showing = (...accounts: Account[]): ViewProps => ({ allAccounts: accounts, accounts, selectedGroup: { ...allGroup, accounts } });
+
+function view(overrides: ViewProps = {}) {
+  return (
     <AccountsView
       allAccounts={[]}
       accounts={[]}
@@ -57,9 +63,11 @@ function renderView(overrides: Partial<Parameters<typeof AccountsView>[0]> = {})
       onNotifications={() => undefined}
       busy={new Set()}
       {...overrides}
-    />,
+    />
   );
 }
+
+const renderView = (overrides?: ViewProps): Mounted => mount(view(overrides));
 
 describe("AccountsView empty dashboard", () => {
   it("offers Sync Devices next to Other Provider", () => {
@@ -106,9 +114,7 @@ describe("AccountsView empty dashboard", () => {
 
   it("hides Sync Devices when accounts are already listed", () => {
     renderView({
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
       onOpenPairing: vi.fn(),
     });
     expect(document.body.textContent).not.toContain("Connect an AI Account");
@@ -166,9 +172,7 @@ describe("AccountsView header", () => {
 
   it("describes what the page is for in the header subheader", () => {
     renderView({
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
     });
     expect(document.querySelector(".dashboard-description")?.textContent).toBe(
       "Monitor 5-hour & 7-day limits and reset times across all your AI subscriptions."
@@ -221,9 +225,7 @@ describe("AccountsView summary status strip", () => {
 
   it("renders a non-interactive status bar with the healthy account count and 'No upcoming reset' when healthy", () => {
     app = renderView({
-      allAccounts: [healthyAccount],
-      accounts: [healthyAccount],
-      selectedGroup: { ...allGroup, accounts: [healthyAccount] },
+      ...showing(healthyAccount),
     });
     expect(document.querySelector("button.summary-strip")).toBeNull();
     const strip = document.querySelector<HTMLDivElement>("div.summary-strip");
@@ -252,7 +254,7 @@ describe("AccountsView summary status strip", () => {
   });
 
   it("says 'No accounts yet' with an icon in the status bar when there are no accounts", () => {
-    app = renderView({ allAccounts: [], accounts: [], selectedGroup: { ...allGroup, accounts: [] } });
+    app = renderView({ ...showing() });
     const strip = document.querySelector<HTMLDivElement>("div.summary-strip");
     expect(strip?.classList.contains("is-empty")).toBe(true);
     expect(strip?.querySelector(".summary-status-text")?.textContent).toBe("No accounts yet");
@@ -283,9 +285,7 @@ describe("AccountsView summary status strip", () => {
     } as unknown as Account;
 
     app = renderView({
-      allAccounts: [withReset],
-      accounts: [withReset],
-      selectedGroup: { ...allGroup, accounts: [withReset] },
+      ...showing(withReset),
     });
     const desktopNext = document.querySelector(".summary-strip .next-reset-inline")!;
     expect(desktopNext.textContent).toContain("Next reset:");
@@ -297,9 +297,7 @@ describe("AccountsView summary status strip", () => {
     app.unmount();
     setNarrowWindow(true);
     app = renderView({
-      allAccounts: [withReset],
-      accounts: [withReset],
-      selectedGroup: { ...allGroup, accounts: [withReset] },
+      ...showing(withReset),
     });
     const phoneNext = document.querySelector(".summary-strip .next-reset-inline")!;
     expect(phoneNext.textContent).toContain("Next reset:");
@@ -330,9 +328,7 @@ describe("AccountsView summary status strip", () => {
       },
     } as unknown as Account;
     app = renderView({
-      allAccounts: [antigravityGemini],
-      accounts: [antigravityGemini],
-      selectedGroup: { ...allGroup, accounts: [antigravityGemini] },
+      ...showing(antigravityGemini),
     });
     const limitPills = document.querySelectorAll(".summary-strip .next-reset-limit");
     expect(limitPills).toHaveLength(1);
@@ -341,9 +337,7 @@ describe("AccountsView summary status strip", () => {
 
   it("combines status, next reset, and Show all into one amber box when filtering on desktop and mobile", () => {
     app = renderView({
-      allAccounts: [account, { ...account, id: "acct-2" }, healthyAccount],
-      accounts: [account, { ...account, id: "acct-2" }, healthyAccount],
-      selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }, healthyAccount] },
+      ...showing(account, { ...account, id: "acct-2" }, healthyAccount),
     });
     const attentionBtn = document.querySelector<HTMLButtonElement>("button.summary-strip.has-attention");
     expect(attentionBtn).not.toBeNull();
@@ -379,9 +373,7 @@ describe("AccountsView summary status strip", () => {
     app.unmount();
     setNarrowWindow(true);
     app = renderView({
-      allAccounts: [account, { ...account, id: "acct-2" }, healthyAccount],
-      accounts: [account, { ...account, id: "acct-2" }, healthyAccount],
-      selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }, healthyAccount] },
+      ...showing(account, { ...account, id: "acct-2" }, healthyAccount),
     });
     click(document.querySelector<HTMLButtonElement>("button.summary-strip.has-attention")!);
     const phoneBox = document.querySelector(".summary-strip.has-attention.is-filtering")!;
@@ -404,9 +396,7 @@ describe("AccountsView summary status strip", () => {
     const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
     try {
       app = renderView({
-        allAccounts: [account, healthyAccount],
-        accounts: [account, healthyAccount],
-        selectedGroup: { ...allGroup, accounts: [account, healthyAccount] },
+        ...showing(account, healthyAccount),
         highlightedAccount: { accountId: healthyAccount.id, seq: 1 },
       });
 
@@ -449,9 +439,7 @@ describe("AccountsView summary status strip", () => {
 
     const amberAccount = makeLiveWithRemaining("acct-amber", "Codex", 25);
     app = renderView({
-      allAccounts: [amberAccount],
-      accounts: [amberAccount],
-      selectedGroup: { ...allGroup, accounts: [amberAccount] },
+      ...showing(amberAccount),
     });
     let strip = document.querySelector<HTMLDivElement>("div.summary-strip")!;
     expect(strip).not.toBeNull();
@@ -479,9 +467,7 @@ describe("AccountsView summary status strip", () => {
       },
     };
     app = renderView({
-      allAccounts: [amberAccount, redAccount],
-      accounts: [amberAccount, redAccount],
-      selectedGroup: { ...allGroup, accounts: [amberAccount, redAccount] },
+      ...showing(amberAccount, redAccount),
     });
     strip = document.querySelector<HTMLDivElement>("div.summary-strip")!;
     expect(strip.classList.contains("has-attention")).toBe(false);
@@ -527,9 +513,7 @@ describe("AccountsView summary status strip", () => {
     // Attention needed stays higher priority when another account needs sign-in.
     app.unmount();
     app = renderView({
-      allAccounts: [account, redAccount],
-      accounts: [account, redAccount],
-      selectedGroup: { ...allGroup, accounts: [account, redAccount] },
+      ...showing(account, redAccount),
     });
     const attentionBtn = document.querySelector<HTMLButtonElement>("button.summary-strip.has-attention");
     expect(attentionBtn).not.toBeNull();
@@ -546,9 +530,7 @@ describe("AccountsView reorder hint banner", () => {
 
   it("shows the reorder hint banner on desktop and dismisses when clicked", () => {
     renderView({
-      allAccounts: [account, { ...account, id: "acct-2" }],
-      accounts: [account, { ...account, id: "acct-2" }],
-      selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }] },
+      ...showing(account, { ...account, id: "acct-2" }),
     });
     const banner = document.querySelector(".reorder-hint-banner");
     expect(banner).not.toBeNull();
@@ -564,9 +546,7 @@ describe("AccountsView reorder hint banner", () => {
   it("shows the reorder hint banner on mobile devices", () => {
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)" });
     renderView({
-      allAccounts: [account, { ...account, id: "acct-2" }],
-      accounts: [account, { ...account, id: "acct-2" }],
-      selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }] },
+      ...showing(account, { ...account, id: "acct-2" }),
     });
     const banner = document.querySelector(".reorder-hint-banner");
     expect(banner).not.toBeNull();
@@ -576,9 +556,7 @@ describe("AccountsView reorder hint banner", () => {
 
   it("appears on the first 2 opens and stops appearing on the 3rd open", () => {
     const props = {
-      allAccounts: [account, { ...account, id: "acct-2" }],
-      accounts: [account, { ...account, id: "acct-2" }],
-      selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }] },
+      ...showing(account, { ...account, id: "acct-2" }),
     };
 
     // Open #1
@@ -603,9 +581,7 @@ describe("AccountsView reorder hint banner", () => {
 
   it("permanently dismisses when an actual reorder event occurs", () => {
     const props = {
-      allAccounts: [account, { ...account, id: "acct-2" }],
-      accounts: [account, { ...account, id: "acct-2" }],
-      selectedGroup: { ...allGroup, accounts: [account, { ...account, id: "acct-2" }] },
+      ...showing(account, { ...account, id: "acct-2" }),
     };
 
     // Open #1: banner is shown
@@ -690,9 +666,7 @@ describe("AccountsView L / U switch", () => {
     setNarrowWindow(false);
     setCompactDashboardMode("off");
     renderView({
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
       onToggleSidebar: () => undefined,
     });
 
@@ -715,9 +689,7 @@ describe("AccountsView L / U switch", () => {
     setNarrowWindow(true);
     setCompactDashboardMode("on");
     renderView({
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
       onToggleSidebar: () => undefined,
     });
 
@@ -731,9 +703,7 @@ describe("AccountsView L / U switch", () => {
   it("uses the title as the phone filter pill and marks filtered groups while keeping add actions", () => {
     setNarrowWindow(true);
     const app = renderView({
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
       onToggleSidebar: () => undefined,
       onAddGroup: () => undefined,
     });
@@ -748,25 +718,7 @@ describe("AccountsView L / U switch", () => {
     expect(document.querySelector('.dashboard-header-actions [aria-label="Add new group"]')).not.toBeNull();
     expect(document.querySelector('.dashboard-header-actions [aria-label="Add new account"]')).not.toBeNull();
 
-    app.rerender(
-      <AccountsView
-        allAccounts={[account]}
-        accounts={[account]}
-        selectedGroup={bucketGroup}
-        refreshMinutes={15}
-        onToggleSidebar={() => undefined}
-        onAdd={() => undefined}
-        onAddGroup={() => undefined}
-        onEditBucket={() => undefined}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-        busy={new Set()}
-      />,
-    );
+    app.rerender(view({ allAccounts: [account], accounts: [account], selectedGroup: bucketGroup, onToggleSidebar: () => undefined, onAddGroup: () => undefined, onEditBucket: () => undefined }));
     const workPill = document.querySelector<HTMLButtonElement>(".dashboard-title-row h1.eyebrow .mobile-sidebar-toggle-btn")!;
     expect(workPill.querySelector(".mobile-sidebar-toggle-label")?.textContent).toBe("Work Acct");
     expect(workPill.classList.contains("is-filtered")).toBe(true);
@@ -780,24 +732,7 @@ describe("AccountsView L / U switch", () => {
       provider: "grok",
       accounts: [account],
     };
-    app.rerender(
-      <AccountsView
-        allAccounts={[account]}
-        accounts={[account]}
-        selectedGroup={grokGroup}
-        refreshMinutes={15}
-        onToggleSidebar={() => undefined}
-        onAdd={() => undefined}
-        onAddGroup={() => undefined}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-        busy={new Set()}
-      />,
-    );
+    app.rerender(view({ allAccounts: [account], accounts: [account], selectedGroup: grokGroup, onToggleSidebar: () => undefined, onAddGroup: () => undefined }));
     const grokPill = document.querySelector<HTMLButtonElement>(".dashboard-title-row h1.eyebrow .mobile-sidebar-toggle-btn")!;
     expect(grokPill.querySelector(".mobile-sidebar-toggle-label")?.textContent).toBe("Grok Accts");
     expect(grokPill.classList.contains("is-filtered")).toBe(true);
@@ -809,60 +744,25 @@ describe("AccountsView L / U switch", () => {
       provider: "anthropic",
       accounts: [{ ...account, provider: "anthropic", label: "Claude123" }],
     };
-    app.rerender(
-      <AccountsView
-        allAccounts={[account]}
-        accounts={[account]}
-        selectedGroup={claudeCustomCardGroup}
-        refreshMinutes={15}
-        onToggleSidebar={() => undefined}
-        onAdd={() => undefined}
-        onAddGroup={() => undefined}
-        onRefresh={() => undefined}
-        onReconnect={() => undefined}
-        onConnectGoogleUsage={() => undefined}
-        onRename={async () => undefined}
-        onRemove={() => undefined}
-        onNotifications={() => undefined}
-        busy={new Set()}
-      />,
-    );
+    app.rerender(view({ allAccounts: [account], accounts: [account], selectedGroup: claudeCustomCardGroup, onToggleSidebar: () => undefined, onAddGroup: () => undefined }));
     const claudePill = document.querySelector<HTMLButtonElement>(".dashboard-title-row h1.eyebrow .mobile-sidebar-toggle-btn")!;
     expect(claudePill.querySelector(".mobile-sidebar-toggle-label")?.textContent).toBe("Claude Accts");
   });
 });
 
 describe("AccountsView pull-to-refresh hint banner", () => {
-  const originalInnerWidth = window.innerWidth;
-  const hadOntouchstart = "ontouchstart" in window;
+  const useTouchPhone = phoneTouchScreen();
 
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, writable: true, configurable: true });
-    if (!hadOntouchstart && "ontouchstart" in window) {
-      delete (window as unknown as { ontouchstart?: unknown }).ontouchstart;
-    }
     localStorage.clear();
     sessionStorage.clear();
   });
 
-  function createTouchEvent(type: string, target: Element, clientX: number, clientY: number) {
-    const touch = { clientX, clientY, identifier: 0, target };
-    return new TouchEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      touches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-      targetTouches: type === "touchend" || type === "touchcancel" ? [] : [touch as unknown as Touch],
-      changedTouches: [touch as unknown as Touch],
-    });
-  }
-
   it("stays hidden on desktop non-touch viewports and when there are no accounts", () => {
     let app = renderView({
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
       onRefreshAll: vi.fn(),
     });
     expect(document.querySelector(".pull-refresh-hint-banner")).toBeNull();
@@ -881,9 +781,7 @@ describe("AccountsView pull-to-refresh hint banner", () => {
   it("shows on mobile for up to 2 sessions, dismisses for the session, and stops on the 3rd", () => {
     setNarrowWindow(true);
     const props = {
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
       onRefreshAll: vi.fn(),
     };
 
@@ -908,15 +806,12 @@ describe("AccountsView pull-to-refresh hint banner", () => {
   });
 
   it("permanently dismisses when the user performs a pull-to-refresh gesture", () => {
-    Object.defineProperty(window, "innerWidth", { value: 400, writable: true, configurable: true });
-    Object.defineProperty(window, "ontouchstart", { value: {}, writable: true, configurable: true });
+    useTouchPhone();
     setNarrowWindow(true);
 
     const onRefreshAll = vi.fn();
     const props = {
-      allAccounts: [account],
-      accounts: [account],
-      selectedGroup: { ...allGroup, accounts: [account] },
+      ...showing(account),
       onRefreshAll,
     };
 
@@ -925,9 +820,9 @@ describe("AccountsView pull-to-refresh hint banner", () => {
 
     const container = document.querySelector(".content-scroll")!;
     act(() => {
-      container.dispatchEvent(createTouchEvent("touchstart", container, 100, 100));
-      window.dispatchEvent(createTouchEvent("touchmove", container, 100, 260));
-      window.dispatchEvent(createTouchEvent("touchend", container, 100, 260));
+      container.dispatchEvent(touchEvent("touchstart", container, 100, 100));
+      window.dispatchEvent(touchEvent("touchmove", container, 100, 260));
+      window.dispatchEvent(touchEvent("touchend", container, 100, 260));
     });
 
     expect(onRefreshAll).toHaveBeenCalledTimes(1);
