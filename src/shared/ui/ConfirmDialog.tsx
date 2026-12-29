@@ -34,6 +34,7 @@ export function ConfirmDialog({
   busy = false,
   onConfirm,
   onCancel,
+  onDismiss = onCancel,
 }: {
   open: boolean;
   /** Small uppercase line above the title, e.g. "Delete group". */
@@ -62,13 +63,15 @@ export function ConfirmDialog({
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** The X, Escape and the backdrop, where the cancel button does more than close the dialog. */
+  onDismiss?: () => void;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
   const titleId = useId();
   const bodyId = useId();
   const noteId = useId();
-  const requestCancel = useModalClosePolicy(!busy, onCancel);
-  useModalA11y(dialogRef, open, requestCancel);
+  const requestDismiss = useModalClosePolicy(!busy, onDismiss);
+  useModalA11y(dialogRef, open, requestDismiss);
   if (!open) return null;
 
   return createPortal(
@@ -79,7 +82,7 @@ export function ConfirmDialog({
       describedBy={note ? `${bodyId} ${noteId}` : bodyId}
       className={className ? `remove-account-modal ${className}` : "remove-account-modal"}
       backdropClassName="confirm-dialog-backdrop"
-      onClose={requestCancel}
+      onClose={requestDismiss}
       closeDisabled={busy}
     >
       <div className="modal-kicker">{kicker}</div>
@@ -102,7 +105,7 @@ export function ConfirmDialog({
           type="button"
           className={splitActions ? "button ghost button-tertiary" : "button ghost"}
           disabled={busy}
-          onClick={requestCancel}
+          onClick={onCancel}
         >
           {cancelLabel}
         </button>

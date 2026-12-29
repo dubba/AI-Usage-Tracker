@@ -1321,6 +1321,15 @@ describe("a Mac or iPhone that keeps the app off the local network", () => {
     expect(api.startClientByCode).toHaveBeenLastCalledWith(CODE);
   });
 
+  it("sends nothing when the sender only closes the popup", async () => {
+    await sendRefused();
+    click(popup()!.querySelector<HTMLButtonElement>("[aria-label^=Close], .modal-close")!);
+    await settle();
+    expect(popup()).toBeNull();
+    expect(api.sendFile).not.toHaveBeenCalled();
+    expect(title()).toBe("Enter Link Code");
+  });
+
   it("sends by AirDrop when the sender prefers that", async () => {
     await sendRefused();
     await pressIn("Use AirDrop Instead");

@@ -645,6 +645,11 @@ export function PairingModal({
         setRefusedCode(null);
         fileTransfer.send(refusedCode, true);
       }}
+      onDismiss={() => {
+        // Closing it sends nothing: the sender is back at the code.
+        if (refusedCode === null) setNetworkAccessDismissed(true);
+        else setRefusedCode(null);
+      }}
     />
     <ConfirmDialog
       open={askFileAccess}
