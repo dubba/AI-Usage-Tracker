@@ -25,7 +25,6 @@ const WINDOWS_CREDENTIAL_BLOB_LIMIT_BYTES: usize = 2560;
 fn metadata_round_trip() {
     let dir = tempdir().unwrap();
     let store = AccountStore::load(dir.path().to_path_buf()).unwrap();
-    let now = now_rfc3339();
     store
         .upsert(Account {
             id: "one".into(),
@@ -35,8 +34,6 @@ fn metadata_round_trip() {
             provider_account_id: Some("account-1".into()),
             chatgpt_account_id: Some("account-1".into()),
             plan: Some("plus".into()),
-            created_at: now.clone(),
-            updated_at: now,
             ..Account::for_test()
         })
         .unwrap();
@@ -409,15 +406,7 @@ fn tombstone_list_is_capped_and_a_corrupt_file_is_rebuilt() {
 fn window_kinds_are_set_on_load_upsert_and_update() {
     use crate::model::{UsageWindow, WindowKind};
     let usage = |id: &str, label: &str| UsageSnapshot {
-        windows: vec![UsageWindow {
-            id: id.into(),
-            label: label.into(),
-            used_percent: None,
-            remaining_percent: None,
-            resets_at: None,
-            window_seconds: None,
-            kind: None,
-        }],
+        windows: vec![UsageWindow::from_used(id, label, None, None, None)],
         fetched_at: now_rfc3339(),
         ..UsageSnapshot::for_test()
     };

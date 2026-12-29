@@ -738,8 +738,6 @@ async fn test_bucket_account_remapping_on_import() {
                 label: "Claude Local".into(),
                 provider: Provider::Anthropic,
                 email: Some("claude@example.com".into()),
-                created_at: Utc::now().to_rfc3339(),
-                updated_at: Utc::now().to_rfc3339(),
                 ..Account::for_test()
             },
             &ProviderSecret::Anthropic(crate::model::OAuthSecret {

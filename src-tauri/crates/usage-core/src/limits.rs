@@ -359,7 +359,6 @@ mod tests {
 
     #[test]
     fn ordinary_accounts_are_left_alone() {
-        let now = now_rfc3339();
         let original = Account {
             id: "id".into(),
             label: "Work".into(),
@@ -367,8 +366,6 @@ mod tests {
             email: Some("me@example.com".into()),
             provider_account_id: Some("acct_123".into()),
             plan: Some("plus".into()),
-            created_at: now.clone(),
-            updated_at: now,
             last_error: Some("OpenAI rate-limited the usage request.".into()),
             ..Account::for_test()
         };

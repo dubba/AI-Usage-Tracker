@@ -765,14 +765,8 @@ mod tests {
 
     #[test]
     fn windows_sort_by_first_appearance_of_their_group_then_shortest_first() {
-        let window = |label: &str, seconds: u64| UsageWindow {
-            id: label.into(),
-            label: label.into(),
-            used_percent: Some(1.0),
-            remaining_percent: Some(99.0),
-            resets_at: None,
-            window_seconds: Some(seconds),
-            kind: None,
+        let window = |label: &str, seconds: u64| {
+            UsageWindow::from_used(label, label, Some(1.0), None, Some(seconds))
         };
         let mut windows = vec![
             window("B · Weekly", 604_800),

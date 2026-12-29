@@ -205,10 +205,9 @@ fn the_log_rotates_and_recent_lines_span_both_files() {
 
 #[test]
 fn the_report_lists_status_without_identity_or_secrets() {
-    use crate::model::{now_rfc3339, Account, OAuthSecret, Provider, ProviderSecret};
+    use crate::model::{Account, OAuthSecret, Provider, ProviderSecret};
 
     let state = TestApp::new();
-    let now = now_rfc3339();
     state
         .store
         .persist_account(
@@ -218,8 +217,6 @@ fn the_report_lists_status_without_identity_or_secrets() {
                 provider: Provider::Anthropic,
                 email: Some("someone@example.com".into()),
                 plan: Some("Pro".into()),
-                created_at: now.clone(),
-                updated_at: now,
                 last_error: Some("Anthropic returned 429 for someone@example.com".into()),
                 ..Account::for_test()
             },
@@ -248,24 +245,14 @@ fn the_report_lists_status_without_identity_or_secrets() {
     }
 
     let windows = describe_windows(&[
-        crate::model::UsageWindow {
-            id: "five_hour".into(),
-            label: "5 hour".into(),
-            used_percent: Some(0.0),
-            remaining_percent: Some(100.0),
-            resets_at: None,
-            window_seconds: Some(18_000),
-            kind: None,
-        },
-        crate::model::UsageWindow {
-            id: "weekly".into(),
-            label: "Weekly".into(),
-            used_percent: Some(40.0),
-            remaining_percent: Some(60.0),
-            resets_at: Some("2026-10-04T12:00:00Z".into()),
-            window_seconds: Some(604_800),
-            kind: None,
-        },
+        crate::model::UsageWindow::from_used("five_hour", "5 hour", Some(0.0), None, Some(18_000)),
+        crate::model::UsageWindow::from_used(
+            "weekly",
+            "Weekly",
+            Some(40.0),
+            Some("2026-10-04T12:00:00Z".into()),
+            Some(604_800),
+        ),
     ]);
     assert_eq!(windows, "five_hour 100% reset=no, weekly 60% reset=yes");
     assert_eq!(describe_windows(&[]), "none");

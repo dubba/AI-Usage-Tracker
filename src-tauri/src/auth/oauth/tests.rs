@@ -55,56 +55,31 @@ fn stored_openai(app: &AppState, email: Option<&str>, account_id: Option<&str>) 
 }
 
 #[test]
-fn reconnect_updates_the_account_even_when_sign_in_reports_a_different_id() {
-    let app = TestApp::new();
-    stored_openai(&app, Some("me@example.com"), Some("acct_old"));
-    let context = reconnect_context(app.clone(), Some("existing"));
-    let identity = ProviderIdentity {
-        email: Some("ME@example.com".into()),
-        account_id: Some("user-sub".into()),
-        plan: None,
-    };
-    assert_eq!(
-        find_account_to_update(&context, &identity).map(|a| a.id),
-        Some("existing".into())
-    );
-}
-
-#[test]
-fn reconnect_updates_the_account_when_sign_in_reports_no_identity() {
-    let app = TestApp::new();
-    stored_openai(&app, Some("me@example.com"), Some("acct_old"));
-    let context = reconnect_context(app.clone(), Some("existing"));
-    assert_eq!(
-        find_account_to_update(&context, &ProviderIdentity::default()).map(|a| a.id),
-        Some("existing".into())
-    );
-}
-
-#[test]
-fn reconnect_does_not_overwrite_an_account_when_a_different_person_signs_in() {
-    let app = TestApp::new();
-    stored_openai(&app, Some("me@example.com"), Some("acct_old"));
-    let context = reconnect_context(app.clone(), Some("existing"));
-    let identity = ProviderIdentity {
-        email: Some("other@example.com".into()),
-        account_id: Some("acct_other".into()),
-        plan: None,
-    };
-    assert!(find_account_to_update(&context, &identity).is_none());
-}
-
-#[test]
-fn reconnect_without_a_stored_email_rejects_a_conflicting_account_id() {
-    let app = TestApp::new();
-    stored_openai(&app, None, Some("acct_old"));
-    let context = reconnect_context(app.clone(), Some("existing"));
-    let identity = ProviderIdentity {
-        email: Some("other@example.com".into()),
-        account_id: Some("acct_other".into()),
-        plan: None,
-    };
-    assert!(find_account_to_update(&context, &identity).is_none());
+fn a_reconnect_updates_the_account_only_when_the_same_person_signs_in() {
+    let me = Some("me@example.com");
+    for (stored_email, email, account_id, updates) in [
+        // The provider may report another id for the same address, or no identity at all.
+        (me, Some("ME@example.com"), Some("user-sub"), true),
+        (me, None, None, true),
+        (me, Some("other@example.com"), Some("acct_other"), false),
+        // Without a stored address, a conflicting account id is refused.
+        (None, Some("other@example.com"), Some("acct_other"), false),
+    ] {
+        let app = TestApp::new();
+        stored_openai(&app, stored_email, Some("acct_old"));
+        let context = reconnect_context(app.clone(), Some("existing"));
+        let identity = ProviderIdentity {
+            email: email.map(str::to_string),
+            account_id: account_id.map(str::to_string),
+            plan: None,
+        };
+        let found = find_account_to_update(&context, &identity).map(|account| account.id);
+        assert_eq!(
+            found,
+            updates.then(|| "existing".to_string()),
+            "{identity:?}"
+        );
+    }
 }
 
 #[test]
@@ -134,28 +109,44 @@ fn openai_identity_comes_from_userinfo() {
 }
 
 #[test]
-fn oauth_redirects_use_loopback_ipv4() {
-    let openai: SocketAddr = "127.0.0.1:1455".parse().unwrap();
-    let openai_fallback: SocketAddr = "127.0.0.1:1457".parse().unwrap();
-    let anthropic: SocketAddr = "127.0.0.1:53692".parse().unwrap();
-    let antigravity: SocketAddr = "127.0.0.1:11451".parse().unwrap();
-    assert_eq!(
-        redirect_uri(&Provider::Openai, openai),
-        "http://localhost:1455/auth/callback"
-    );
-    assert_eq!(
-        redirect_uri(&Provider::Openai, openai_fallback),
-        "http://localhost:1457/auth/callback"
-    );
-    assert_eq!(
-        redirect_uri(&Provider::Anthropic, anthropic),
-        "http://localhost:53692/callback"
-    );
-    assert_eq!(
-        redirect_uri(&Provider::Antigravity, antigravity),
-        "http://127.0.0.1:11451"
-    );
-    assert_eq!(loopback_http_origin(antigravity), "http://127.0.0.1:11451");
+fn oauth_redirects_use_the_loopback_address() {
+    for (provider, address, expected) in [
+        (
+            Provider::Openai,
+            "127.0.0.1:1455",
+            "http://localhost:1455/auth/callback",
+        ),
+        (
+            Provider::Openai,
+            "127.0.0.1:1457",
+            "http://localhost:1457/auth/callback",
+        ),
+        (
+            Provider::Openai,
+            "[::1]:1455",
+            "http://localhost:1455/auth/callback",
+        ),
+        (
+            Provider::Anthropic,
+            "127.0.0.1:53692",
+            "http://localhost:53692/callback",
+        ),
+        (
+            Provider::Antigravity,
+            "127.0.0.1:11451",
+            "http://127.0.0.1:11451",
+        ),
+        // IPv6 addresses are bracketed.
+        (Provider::Antigravity, "[::1]:11451", "http://[::1]:11451"),
+    ] {
+        assert_eq!(redirect_uri(&provider, address.parse().unwrap()), expected);
+    }
+    for (address, origin) in [
+        ("127.0.0.1:11451", "http://127.0.0.1:11451"),
+        ("[::1]:11451", "http://[::1]:11451"),
+    ] {
+        assert_eq!(loopback_http_origin(address.parse().unwrap()), origin);
+    }
 }
 
 #[tokio::test]
@@ -177,78 +168,30 @@ async fn ephemeral_loopback_advertises_the_bound_address() {
     drop(listener);
 }
 
-#[test]
-fn oauth_redirects_bracket_loopback_ipv6() {
-    let antigravity: SocketAddr = "[::1]:11451".parse().unwrap();
-    let openai: SocketAddr = "[::1]:1455".parse().unwrap();
-    assert_eq!(
-        redirect_uri(&Provider::Antigravity, antigravity),
-        "http://[::1]:11451"
-    );
-    assert_eq!(loopback_http_origin(antigravity), "http://[::1]:11451");
-    assert_eq!(
-        redirect_uri(&Provider::Openai, openai),
-        "http://localhost:1455/auth/callback"
-    );
+/// The parameters of the page that `provider`'s sign-in opens.
+fn authorize_query(
+    provider: Provider,
+    redirect_uri: &str,
+    login_hint: Option<&str>,
+) -> std::collections::HashMap<String, String> {
+    let url = build_authorization_url(&provider, redirect_uri, "challenge", "state", login_hint);
+    let url = Url::parse(&url.unwrap()).unwrap();
+    url.query_pairs().into_owned().collect()
 }
 
 #[test]
 fn anthropic_authorize_url_omits_unused_scopes() {
-    let url = build_authorization_url(
-        &Provider::Anthropic,
-        "http://localhost:53692/callback",
-        "challenge",
-        "state",
-        None,
-    )
-    .unwrap();
-    let parsed = Url::parse(&url).unwrap();
-    let pairs: Vec<(String, String)> = parsed
-        .query_pairs()
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "client_id")
-            .map(|(_, value)| value.as_str()),
-        Some(ANTHROPIC_CLIENT_ID)
-    );
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "redirect_uri")
-            .map(|(_, value)| value.as_str()),
-        Some("http://localhost:53692/callback")
-    );
+    let query = authorize_query(Provider::Anthropic, "http://localhost:53692/callback", None);
+    assert_eq!(query["client_id"], ANTHROPIC_CLIENT_ID);
+    assert_eq!(query["redirect_uri"], "http://localhost:53692/callback");
     // `prompt=login` asks claude.ai to show its sign-in page even when a
     // session exists, so connecting a second account does not skip
     // straight to the consent screen for the first one.
-    assert!(pairs
-        .iter()
-        .any(|(key, value)| key == "prompt" && value == "login"));
-    assert!(pairs
-        .iter()
-        .any(|(key, value)| key == "code" && value == "true"));
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "response_type")
-            .map(|(_, value)| value.as_str()),
-        Some("code")
-    );
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "code_challenge_method")
-            .map(|(_, value)| value.as_str()),
-        Some("S256")
-    );
-    let scopes = pairs
-        .iter()
-        .find(|(key, _)| key == "scope")
-        .map(|(_, value)| value.as_str())
-        .unwrap();
+    assert_eq!(query["prompt"], "login");
+    assert_eq!(query["code"], "true");
+    assert_eq!(query["response_type"], "code");
+    assert_eq!(query["code_challenge_method"], "S256");
+    let scopes = &query["scope"];
     assert_eq!(scopes, ANTHROPIC_SCOPES);
     for unused in [
         "org:create_api_key",
@@ -262,43 +205,15 @@ fn anthropic_authorize_url_omits_unused_scopes() {
 
 #[test]
 fn antigravity_authorize_url_uses_cloud_platform_scope() {
-    let url = build_authorization_url(
-        &Provider::Antigravity,
-        "http://127.0.0.1:11451",
-        "challenge",
-        "state",
-        None,
-    )
-    .unwrap();
-    let parsed = Url::parse(&url).unwrap();
-    let pairs: Vec<(String, String)> = parsed
-        .query_pairs()
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
+    let query = authorize_query(Provider::Antigravity, "http://127.0.0.1:11451", None);
     // `select_account` forces Google's account chooser so a second account
     // can be added while one session is active; `consent` keeps the
     // refresh token coming for that second account.
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "prompt")
-            .map(|(_, value)| value.as_str()),
-        Some("select_account consent")
-    );
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "access_type")
-            .map(|(_, value)| value.as_str()),
-        Some("offline")
-    );
-    let scopes = pairs
-        .iter()
-        .find(|(key, _)| key == "scope")
-        .map(|(_, value)| value.as_str())
-        .unwrap();
+    assert_eq!(query["prompt"], "select_account consent");
+    assert_eq!(query["access_type"], "offline");
+    let scopes = &query["scope"];
     assert_eq!(scopes, ANTIGRAVITY_SCOPES);
-    assert!(!pairs.iter().any(|(key, _)| key == "include_granted_scopes"));
+    assert!(!query.contains_key("include_granted_scopes"));
     for unused in [
         "https://www.googleapis.com/auth/cclog",
         "https://www.googleapis.com/auth/experimentsandconfigs",
@@ -312,30 +227,25 @@ fn antigravity_authorize_url_uses_cloud_platform_scope() {
 
 #[test]
 fn detects_loopback_oauth_callback_urls() {
-    assert!(looks_like_oauth_callback(
-        &Url::parse("http://127.0.0.1:11451/?code=abc&state=xyz").unwrap()
-    ));
-    assert!(looks_like_oauth_callback(
-        &Url::parse("http://127.0.0.1:1455/auth/callback?error=access_denied").unwrap()
-    ));
-    assert!(looks_like_oauth_callback(
-        &Url::parse("http://localhost:1455/auth/callback?code=abc&state=xyz").unwrap()
-    ));
-    assert!(looks_like_oauth_callback(
-        &Url::parse("http://localhost:53692/callback?code=abc&state=xyz").unwrap()
-    ));
-    assert!(looks_like_oauth_callback(
-        &Url::parse("http://[::1]:11451/?code=abc&state=xyz").unwrap()
-    ));
-    assert!(looks_like_oauth_callback(
-        &Url::parse("http://[::1]:1455/auth/callback?error=access_denied").unwrap()
-    ));
-    assert!(!looks_like_oauth_callback(
-        &Url::parse("https://accounts.google.com/o/oauth2/auth?code=abc").unwrap()
-    ));
-    assert!(!looks_like_oauth_callback(
-        &Url::parse("http://127.0.0.1:11451/").unwrap()
-    ));
+    for (url, is_callback) in [
+        ("http://127.0.0.1:11451/?code=abc&state=xyz", true),
+        (
+            "http://127.0.0.1:1455/auth/callback?error=access_denied",
+            true,
+        ),
+        (
+            "http://localhost:1455/auth/callback?code=abc&state=xyz",
+            true,
+        ),
+        ("http://localhost:53692/callback?code=abc&state=xyz", true),
+        ("http://[::1]:11451/?code=abc&state=xyz", true),
+        ("http://[::1]:1455/auth/callback?error=access_denied", true),
+        ("https://accounts.google.com/o/oauth2/auth?code=abc", false),
+        ("http://127.0.0.1:11451/", false),
+    ] {
+        let parsed = Url::parse(url).unwrap();
+        assert_eq!(looks_like_oauth_callback(&parsed), is_callback, "{url}");
+    }
     let query =
         callback_query_from_url(&Url::parse("http://127.0.0.1:11451/?code=abc&state=xyz").unwrap());
     assert_eq!(query.code.as_deref(), Some("abc"));
@@ -344,121 +254,42 @@ fn detects_loopback_oauth_callback_urls() {
 
 #[test]
 fn openai_authorize_url_identifies_this_app() {
-    let url = build_authorization_url(
-        &Provider::Openai,
+    let query = authorize_query(
+        Provider::Openai,
         "http://localhost:1455/auth/callback",
-        "challenge",
-        "state",
         None,
-    )
-    .unwrap();
-    let parsed = Url::parse(&url).unwrap();
-    let pairs: Vec<(String, String)> = parsed
-        .query_pairs()
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "response_type")
-            .map(|(_, value)| value.as_str()),
-        Some("code")
     );
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "client_id")
-            .map(|(_, value)| value.as_str()),
-        Some(OPENAI_CLIENT_ID)
-    );
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "redirect_uri")
-            .map(|(_, value)| value.as_str()),
-        Some("http://localhost:1455/auth/callback")
-    );
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "scope")
-            .map(|(_, value)| value.as_str()),
-        Some("openid profile email offline_access")
-    );
-    assert_eq!(
-        pairs
-            .iter()
-            .find(|(key, _)| key == "code_challenge_method")
-            .map(|(_, value)| value.as_str()),
-        Some("S256")
-    );
-    assert!(pairs
-        .iter()
-        .any(|(key, value)| key == "id_token_add_organizations" && value == "true"));
-    assert!(pairs
-        .iter()
-        .any(|(key, value)| key == "codex_cli_simplified_flow" && value == "true"));
-    assert!(pairs
-        .iter()
-        .any(|(key, value)| key == "originator" && value == OPENAI_ORIGINATOR));
-    assert!(!pairs.iter().any(|(key, _)| key == "audience"));
+    assert_eq!(query["response_type"], "code");
+    assert_eq!(query["client_id"], OPENAI_CLIENT_ID);
+    assert_eq!(query["redirect_uri"], "http://localhost:1455/auth/callback");
+    assert_eq!(query["scope"], "openid profile email offline_access");
+    assert_eq!(query["code_challenge_method"], "S256");
+    assert_eq!(query["id_token_add_organizations"], "true");
+    assert_eq!(query["codex_cli_simplified_flow"], "true");
+    assert_eq!(query["originator"], OPENAI_ORIGINATOR);
+    assert!(!query.contains_key("audience"));
     // `prompt=login` makes Auth0 show the login page even when an SSO
     // session exists, so a different address can be entered for a second
     // account instead of silently reusing the first.
-    assert!(pairs
-        .iter()
-        .any(|(key, value)| key == "prompt" && value == "login"));
+    assert_eq!(query["prompt"], "login");
 }
 
 #[test]
 fn authorize_urls_carry_login_hint_for_the_intended_account() {
     for provider in [Provider::Openai, Provider::Anthropic, Provider::Antigravity] {
-        let without = build_authorization_url(
-            &provider,
-            "http://localhost:1455/auth/callback",
-            "challenge",
-            "state",
-            None,
-        )
-        .unwrap();
-        assert!(
-            !Url::parse(&without)
-                .unwrap()
-                .query_pairs()
-                .any(|(key, _)| key == "login_hint"),
-            "{provider:?} must omit login_hint without an email"
-        );
+        let hint = |email: Option<&str>| {
+            authorize_query(
+                provider.clone(),
+                "http://localhost:1455/auth/callback",
+                email,
+            )
+            .remove("login_hint")
+        };
+        assert_eq!(hint(None), None, "{provider:?}");
         // Blank or whitespace-only hints are dropped, never sent empty.
-        let blank = build_authorization_url(
-            &provider,
-            "http://localhost:1455/auth/callback",
-            "challenge",
-            "state",
-            Some("   "),
-        )
-        .unwrap();
-        assert!(
-            !Url::parse(&blank)
-                .unwrap()
-                .query_pairs()
-                .any(|(key, _)| key == "login_hint"),
-            "{provider:?} must drop a blank login_hint"
-        );
-        let with = build_authorization_url(
-            &provider,
-            "http://localhost:1455/auth/callback",
-            "challenge",
-            "state",
-            Some("  second@example.com  "),
-        )
-        .unwrap();
+        assert_eq!(hint(Some("   ")), None, "{provider:?}");
         assert_eq!(
-            Url::parse(&with)
-                .unwrap()
-                .query_pairs()
-                .find(|(key, _)| key == "login_hint")
-                .map(|(_, value)| value.into_owned())
-                .as_deref(),
+            hint(Some("  second@example.com  ")).as_deref(),
             Some("second@example.com"),
             "{provider:?} must hint the intended account, trimmed"
         );
@@ -628,27 +459,24 @@ fn unverified_id_token_claims_are_informational_only() {
     assert_eq!(identity.account_id.as_deref(), Some("google-user-id"));
 }
 
-#[tokio::test]
-async fn login_status_does_not_restore_authorization_code_after_poll() {
-    let app = TestApp::new();
-    *app.pending_login.write() = Some(LoginStatus {
+fn queued_exchange(provider: Provider) -> crate::state::PendingAuthExchange {
+    crate::state::PendingAuthExchange {
         attempt_id: "attempt".into(),
-        status: LoginState::Waiting,
-        message: None,
-        account: None,
-        projects: None,
-        selected_project_id: None,
-    });
-    *app.pending_auth_exchange.lock() = Some(crate::state::PendingAuthExchange {
-        attempt_id: "attempt".into(),
-        provider: Provider::GoogleAiStudio,
+        provider,
         label: "Test".into(),
         reconnect_account_id: None,
         code: "single-use-code".into(),
         verifier: "verifier".into(),
         expected_state: "state".into(),
-        redirect_uri: "http://127.0.0.1:1".into(),
-    });
+        redirect_uri: "http://localhost:1455/auth/callback".into(),
+    }
+}
+
+#[tokio::test]
+async fn login_status_does_not_restore_authorization_code_after_poll() {
+    let app = TestApp::new();
+    *app.pending_login.write() = Some(LoginStatus::waiting("attempt", None));
+    *app.pending_auth_exchange.lock() = Some(queued_exchange(Provider::GoogleAiStudio));
 
     let status = login_status(&app, "attempt").await.unwrap();
     assert_eq!(status.status, LoginState::Failed);
@@ -660,16 +488,7 @@ async fn abort_login_resources_stops_server_and_drops_queued_code() {
     let app = TestApp::new();
     let (tx, rx) = oneshot::channel();
     app.register_login_shutdown("attempt".into(), tx);
-    *app.pending_auth_exchange.lock() = Some(crate::state::PendingAuthExchange {
-        attempt_id: "attempt".into(),
-        provider: Provider::Openai,
-        label: "Test".into(),
-        reconnect_account_id: None,
-        code: "single-use-code".into(),
-        verifier: "verifier".into(),
-        expected_state: "state".into(),
-        redirect_uri: "http://localhost:1455/auth/callback".into(),
-    });
+    *app.pending_auth_exchange.lock() = Some(queued_exchange(Provider::Openai));
 
     app.abort_login_resources("attempt");
     assert!(app.pending_auth_exchange.lock().is_none());
@@ -686,12 +505,8 @@ async fn rejects_start_login_when_another_login_in_progress() {
         LoginState::MonitoringDisabled,
     ] {
         *app.pending_login.write() = Some(LoginStatus {
-            attempt_id: "active-attempt".into(),
             status,
-            message: None,
-            account: None,
-            projects: None,
-            selected_project_id: None,
+            ..LoginStatus::waiting("active-attempt", None)
         });
 
         let result = start_login(app.clone(), "Test".into(), Provider::Openai, None, None).await;
@@ -848,14 +663,7 @@ fn login_response_parse_errors_do_not_echo_the_reply() {
 #[tokio::test]
 async fn a_callback_without_this_attempts_state_changes_nothing() {
     let app = TestApp::new();
-    *app.pending_login.write() = Some(LoginStatus {
-        attempt_id: "attempt".into(),
-        status: LoginState::Waiting,
-        message: None,
-        account: None,
-        projects: None,
-        selected_project_id: None,
-    });
+    *app.pending_login.write() = Some(LoginStatus::waiting("attempt", None));
     let context = Arc::new(reconnect_context(app.clone(), None)); // state "s"
     let query = |state: Option<&str>| CallbackQuery {
         code: None,

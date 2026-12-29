@@ -1,15 +1,11 @@
 use super::*;
 use crate::model::{LoginState, LoginStatus};
-use crate::test_support::TestApp;
+use crate::test_support::{oauth_secret, TestApp};
 
 fn login(attempt_id: &str, status: LoginState) -> LoginStatus {
     LoginStatus {
-        attempt_id: attempt_id.into(),
         status,
-        message: None,
-        account: None,
-        projects: None,
-        selected_project_id: None,
+        ..LoginStatus::waiting(attempt_id, None)
     }
 }
 
@@ -203,21 +199,13 @@ fn login_state_matches_the_frontend_union() {
 async fn remove_account_waits_for_an_in_flight_refresh() {
     let state = TestApp::new();
     let id = "state-remove-waits";
-    let now = crate::model::now_rfc3339();
     let account = Account {
         id: id.into(),
         label: "Removal".into(),
         provider: crate::model::Provider::Openai,
-        created_at: now.clone(),
-        updated_at: now,
         ..Account::for_test()
     };
-    let secret = ProviderSecret::Openai(crate::model::OAuthSecret {
-        access_token: "a".into(),
-        refresh_token: "r".into(),
-        id_token: None,
-        expires_at: 1,
-    });
+    let secret = ProviderSecret::Openai(oauth_secret("r"));
     state.store.persist_account(account, &secret).unwrap();
 
     // An in-flight refresh holds the account lock.
@@ -243,21 +231,13 @@ async fn delete_all_local_data_removes_accounts_groups_alerts_and_settings() {
     let state = TestApp::new();
     let ids = ["state-wipe-one", "state-wipe-two"];
     for id in ids {
-        let now = crate::model::now_rfc3339();
         let account = Account {
             id: id.into(),
             label: id.into(),
             provider: crate::model::Provider::Openai,
-            created_at: now.clone(),
-            updated_at: now,
             ..Account::for_test()
         };
-        let secret = ProviderSecret::Openai(crate::model::OAuthSecret {
-            access_token: "a".into(),
-            refresh_token: "r".into(),
-            id_token: None,
-            expires_at: 1,
-        });
+        let secret = ProviderSecret::Openai(oauth_secret("r"));
         state.store.persist_account(account, &secret).unwrap();
     }
     state
@@ -403,62 +383,31 @@ fn a_pending_exchange_does_not_print_its_code_or_verifier() {
 #[test]
 fn update_login_account_updates_completed_login() {
     let state = TestApp::new();
-    let initial_account = Account {
-        id: "acc-1".into(),
-        label: "Test".into(),
-        provider: crate::model::Provider::Openai,
-        created_at: "2026-01-01T00:00:00Z".into(),
-        updated_at: "2026-01-01T00:00:00Z".into(),
-        ..Account::for_test()
-    };
-    *state.pending_login.write() = Some(LoginStatus {
-        attempt_id: "attempt-1".into(),
-        status: LoginState::Complete,
-        message: None,
-        account: Some(initial_account),
-        projects: None,
-        selected_project_id: None,
-    });
-
+    let initial = Account::for_test();
     let refreshed = Account {
-        id: "acc-1".into(),
-        label: "Test".into(),
-        provider: crate::model::Provider::Openai,
         plan: Some("ChatGPT Plus".into()),
-        created_at: "2026-01-01T00:00:00Z".into(),
-        updated_at: "2026-01-01T00:00:00Z".into(),
-        ..Account::for_test()
+        ..initial.clone()
+    };
+    *state.pending_login.write() = Some(LoginStatus::complete("attempt-1", initial));
+    let plan = || {
+        let login = state.pending_login.read();
+        login
+            .as_ref()
+            .unwrap()
+            .account
+            .as_ref()
+            .unwrap()
+            .plan
+            .clone()
     };
 
     // Mismatched attempt_id does not update
     state.update_login_account("attempt-2", refreshed.clone());
-    assert_eq!(
-        state
-            .pending_login
-            .read()
-            .as_ref()
-            .unwrap()
-            .account
-            .as_ref()
-            .unwrap()
-            .plan,
-        None
-    );
+    assert_eq!(plan(), None);
 
     // Matching attempt_id updates the account
     state.update_login_account("attempt-1", refreshed);
-    assert_eq!(
-        state
-            .pending_login
-            .read()
-            .as_ref()
-            .unwrap()
-            .account
-            .as_ref()
-            .unwrap()
-            .plan,
-        Some("ChatGPT Plus".into())
-    );
+    assert_eq!(plan().as_deref(), Some("ChatGPT Plus"));
 }
 
 /// An account whose last refresh was live and reported a weekly window, so it has a tracker.

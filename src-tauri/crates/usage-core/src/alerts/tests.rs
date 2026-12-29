@@ -2,15 +2,13 @@ use super::*;
 use crate::model::{now_rfc3339, Provider, UsageSnapshot};
 
 fn window(id: &str, label: &str, remaining: f64, resets_at: Option<&str>) -> UsageWindow {
-    UsageWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: Some(100.0 - remaining),
-        remaining_percent: Some(remaining),
-        resets_at: resets_at.map(Into::into),
-        window_seconds: None,
-        kind: None,
-    }
+    UsageWindow::from_used(
+        id,
+        label,
+        Some(100.0 - remaining),
+        resets_at.map(Into::into),
+        None,
+    )
     .classified()
 }
 

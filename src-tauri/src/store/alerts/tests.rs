@@ -10,15 +10,13 @@ fn account_with_weekly(remaining: f64) -> Account {
         created_at: now.clone(),
         updated_at: now.clone(),
         last_usage: Some(UsageSnapshot {
-            windows: vec![UsageWindow {
-                id: "weekly".into(),
-                label: "Weekly".into(),
-                used_percent: Some(100.0 - remaining),
-                remaining_percent: Some(remaining),
-                resets_at: Some("2026-07-20T00:00:00Z".into()),
-                window_seconds: Some(604_800),
-                kind: None,
-            }
+            windows: vec![UsageWindow::from_used(
+                "weekly",
+                "Weekly",
+                Some(100.0 - remaining),
+                Some("2026-07-20T00:00:00Z".into()),
+                Some(604_800),
+            )
             .classified()],
             fetched_at: now,
             ..UsageSnapshot::for_test()
@@ -27,20 +25,34 @@ fn account_with_weekly(remaining: f64) -> Account {
     }
 }
 
-#[test]
-fn notifies_once_per_period_below_threshold() {
+/// An alert for a window that falls to `threshold_percent` left.
+fn alert(window_id: &str, threshold_percent: u8) -> UsageAlertSetting {
+    UsageAlertSetting {
+        window_id: window_id.into(),
+        enabled: true,
+        threshold_percent,
+    }
+}
+
+/// The new readings of an account's first window.
+fn set_first_window(account: &mut Account, remaining: f64) -> &mut UsageSnapshot {
+    let usage = account.last_usage.as_mut().unwrap();
+    usage.windows[0].remaining_percent = Some(remaining);
+    usage.windows[0].used_percent = Some(100.0 - remaining);
+    usage
+}
+
+/// A store in its own folder.
+fn new_store() -> (tempfile::TempDir, AlertStore) {
     let directory = tempfile::tempdir().unwrap();
     let store = AlertStore::load(directory.path()).unwrap();
-    store
-        .save(
-            "account-1",
-            vec![UsageAlertSetting {
-                window_id: "weekly".into(),
-                enabled: true,
-                threshold_percent: 20,
-            }],
-        )
-        .unwrap();
+    (directory, store)
+}
+
+#[test]
+fn notifies_once_per_period_below_threshold() {
+    let (_directory, store) = new_store();
+    store.save("account-1", vec![alert("weekly", 20)]).unwrap();
     let account = account_with_weekly(18.0);
     assert_eq!(store.evaluate(&account).len(), 1);
     assert!(store.evaluate(&account).is_empty());
@@ -48,93 +60,60 @@ fn notifies_once_per_period_below_threshold() {
 
 #[test]
 fn rejects_unknown_windows() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
-    assert!(store
-        .save(
-            "account-1",
-            vec![UsageAlertSetting {
-                window_id: "daily".into(),
-                enabled: true,
-                threshold_percent: 20,
-            }],
-        )
-        .is_err());
+    let (_directory, store) = new_store();
+    assert!(store.save("account-1", vec![alert("daily", 20)],).is_err());
 }
 
 #[test]
 fn antigravity_multi_window_evaluation_triggers_alert_for_depleted_window() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
+    let (_directory, store) = new_store();
     store
         .save(
             "antigravity-1",
-            vec![
-                UsageAlertSetting {
-                    window_id: "five_hour".into(),
-                    enabled: true,
-                    threshold_percent: 20,
-                },
-                UsageAlertSetting {
-                    window_id: "weekly".into(),
-                    enabled: true,
-                    threshold_percent: 20,
-                },
-            ],
+            vec![alert("five_hour", 20), alert("weekly", 20)],
         )
         .unwrap();
 
-    let now = now_rfc3339();
     let mut account = Account {
         id: "antigravity-1".into(),
         label: "Work Antigravity".into(),
         provider: Provider::Antigravity,
-        created_at: now.clone(),
-        updated_at: now.clone(),
         last_usage: Some(UsageSnapshot {
             windows: vec![
-                UsageWindow {
-                    id: "five_hour_1".into(),
-                    label: "Claude models · 5-Hour Limit".into(),
-                    used_percent: Some(5.0),
-                    remaining_percent: Some(95.0),
-                    resets_at: Some("2026-09-05T06:00:00Z".into()),
-                    window_seconds: Some(18_000),
-                    kind: None,
-                }
+                UsageWindow::from_used(
+                    "five_hour_1",
+                    "Claude models · 5-Hour Limit",
+                    Some(5.0),
+                    Some("2026-09-05T06:00:00Z".into()),
+                    Some(18_000),
+                )
                 .classified(),
-                UsageWindow {
-                    id: "weekly_1".into(),
-                    label: "Claude models · Weekly Limit".into(),
-                    used_percent: Some(10.0),
-                    remaining_percent: Some(90.0),
-                    resets_at: Some("2026-09-12T00:00:00Z".into()),
-                    window_seconds: Some(604_800),
-                    kind: None,
-                }
+                UsageWindow::from_used(
+                    "weekly_1",
+                    "Claude models · Weekly Limit",
+                    Some(10.0),
+                    Some("2026-09-12T00:00:00Z".into()),
+                    Some(604_800),
+                )
                 .classified(),
-                UsageWindow {
-                    id: "five_hour_2".into(),
-                    label: "Gemini models · 5-Hour Limit".into(),
-                    used_percent: Some(85.0),
-                    remaining_percent: Some(15.0),
-                    resets_at: Some("2026-09-05T07:00:00Z".into()),
-                    window_seconds: Some(18_000),
-                    kind: None,
-                }
+                UsageWindow::from_used(
+                    "five_hour_2",
+                    "Gemini models · 5-Hour Limit",
+                    Some(85.0),
+                    Some("2026-09-05T07:00:00Z".into()),
+                    Some(18_000),
+                )
                 .classified(),
-                UsageWindow {
-                    id: "weekly_2".into(),
-                    label: "Gemini models · Weekly Limit".into(),
-                    used_percent: Some(92.0),
-                    remaining_percent: Some(8.0),
-                    resets_at: Some("2026-09-12T00:00:00Z".into()),
-                    window_seconds: Some(604_800),
-                    kind: None,
-                }
+                UsageWindow::from_used(
+                    "weekly_2",
+                    "Gemini models · Weekly Limit",
+                    Some(92.0),
+                    Some("2026-09-12T00:00:00Z".into()),
+                    Some(604_800),
+                )
                 .classified(),
             ],
-            fetched_at: now.clone(),
+            fetched_at: now_rfc3339(),
             source: "antigravity".into(),
             ..UsageSnapshot::for_test()
         }),
@@ -156,10 +135,7 @@ fn antigravity_multi_window_evaluation_triggers_alert_for_depleted_window() {
     assert!(alerts_second.is_empty());
 
     // Now Claude 5h also drops below threshold (to 10%)
-    if let Some(usage) = account.last_usage.as_mut() {
-        usage.windows[0].remaining_percent = Some(10.0);
-        usage.windows[0].used_percent = Some(90.0);
-    }
+    set_first_window(&mut account, 10.0);
 
     let alerts_third = store.evaluate(&account);
     assert_eq!(alerts_third.len(), 1);
@@ -169,38 +145,23 @@ fn antigravity_multi_window_evaluation_triggers_alert_for_depleted_window() {
 
 #[test]
 fn thirty_day_alert_triggers_and_formats_label() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
-    store
-        .save(
-            "openai-1",
-            vec![UsageAlertSetting {
-                window_id: "monthly".into(),
-                enabled: true,
-                threshold_percent: 20,
-            }],
-        )
-        .unwrap();
+    let (_directory, store) = new_store();
+    store.save("openai-1", vec![alert("monthly", 20)]).unwrap();
 
-    let now = now_rfc3339();
     let account = Account {
         id: "openai-1".into(),
         label: "Free ChatGPT".into(),
         provider: Provider::Openai,
-        created_at: now.clone(),
-        updated_at: now.clone(),
         last_usage: Some(UsageSnapshot {
-            windows: vec![UsageWindow {
-                id: "monthly".into(),
-                label: "GPT · 30-Day Limit".into(),
-                used_percent: Some(85.0),
-                remaining_percent: Some(15.0),
-                resets_at: Some("2026-10-01T00:00:00Z".into()),
-                window_seconds: Some(2_592_000),
-                kind: None,
-            }
+            windows: vec![UsageWindow::from_used(
+                "monthly",
+                "GPT · 30-Day Limit",
+                Some(85.0),
+                Some("2026-10-01T00:00:00Z".into()),
+                Some(2_592_000),
+            )
             .classified()],
-            fetched_at: now,
+            fetched_at: now_rfc3339(),
             source: "wham".into(),
             ..UsageSnapshot::for_test()
         }),
@@ -219,15 +180,8 @@ fn thirty_day_alert_triggers_and_formats_label() {
 
 #[test]
 fn a_window_is_alerted_under_its_kind() {
-    let weekly = UsageWindow {
-        id: "weekly_2".into(),
-        label: "Gemini models · 7-Day Limit".into(),
-        used_percent: None,
-        remaining_percent: None,
-        resets_at: None,
-        window_seconds: None,
-        kind: None,
-    };
+    let weekly =
+        UsageWindow::from_used("weekly_2", "Gemini models · 7-Day Limit", None, None, None);
     assert_eq!(
         usage_core::alerts::window_id(&weekly),
         None,
@@ -241,17 +195,9 @@ fn a_window_is_alerted_under_its_kind() {
 
 #[test]
 fn window_without_reset_time_notifies_once_and_does_not_repeat_on_subsequent_refreshes() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
+    let (_directory, store) = new_store();
     store
-        .save(
-            "account-no-reset",
-            vec![UsageAlertSetting {
-                window_id: "five_hour".into(),
-                enabled: true,
-                threshold_percent: 20,
-            }],
-        )
+        .save("account-no-reset", vec![alert("five_hour", 20)])
         .unwrap();
 
     let mut account = Account {
@@ -261,15 +207,13 @@ fn window_without_reset_time_notifies_once_and_does_not_repeat_on_subsequent_ref
         created_at: "2026-11-01T00:00:00Z".into(),
         updated_at: "2026-11-01T00:00:00Z".into(),
         last_usage: Some(UsageSnapshot {
-            windows: vec![UsageWindow {
-                id: "five_hour".into(),
-                label: "5-Hour Limit".into(),
-                used_percent: Some(85.0),
-                remaining_percent: Some(15.0),
-                resets_at: None,
-                window_seconds: Some(18_000),
-                kind: None,
-            }
+            windows: vec![UsageWindow::from_used(
+                "five_hour",
+                "5-Hour Limit",
+                Some(85.0),
+                None,
+                Some(18_000),
+            )
             .classified()],
             fetched_at: "2026-11-01T12:00:00Z".into(),
             ..UsageSnapshot::for_test()
@@ -290,19 +234,11 @@ fn window_without_reset_time_notifies_once_and_does_not_repeat_on_subsequent_ref
     assert!(store.evaluate(&account).is_empty());
 
     // Third evaluation: usage recovers above threshold (80% remaining)
-    if let Some(usage) = account.last_usage.as_mut() {
-        usage.windows[0].remaining_percent = Some(80.0);
-        usage.windows[0].used_percent = Some(20.0);
-        usage.fetched_at = "2026-11-01T12:10:00Z".into();
-    }
+    set_first_window(&mut account, 80.0).fetched_at = "2026-11-01T12:10:00Z".into();
     assert!(store.evaluate(&account).is_empty());
 
     // Fourth evaluation: usage drops below threshold again -> triggers again
-    if let Some(usage) = account.last_usage.as_mut() {
-        usage.windows[0].remaining_percent = Some(10.0);
-        usage.windows[0].used_percent = Some(90.0);
-        usage.fetched_at = "2026-11-01T12:15:00Z".into();
-    }
+    set_first_window(&mut account, 10.0).fetched_at = "2026-11-01T12:15:00Z".into();
     let alerts_recovered = store.evaluate(&account);
     assert_eq!(alerts_recovered.len(), 1);
     assert_eq!(alerts_recovered[0].remaining_percent, 10);
@@ -310,29 +246,15 @@ fn window_without_reset_time_notifies_once_and_does_not_repeat_on_subsequent_ref
 
 #[test]
 fn persists_milestone_alerts_across_reload_and_ignores_reset_jitter() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
-    store
-        .save(
-            "account-1",
-            vec![UsageAlertSetting {
-                window_id: "weekly".into(),
-                enabled: true,
-                threshold_percent: 20,
-            }],
-        )
-        .unwrap();
+    let (directory, store) = new_store();
+    store.save("account-1", vec![alert("weekly", 20)]).unwrap();
 
     let mut account = account_with_weekly(19.0);
     assert_eq!(store.evaluate(&account).len(), 1);
 
     // Reload from disk and jitter resets_at while above 15%: no alert.
     let reloaded = AlertStore::load(directory.path()).unwrap();
-    if let Some(usage) = account.last_usage.as_mut() {
-        usage.windows[0].remaining_percent = Some(16.0);
-        usage.windows[0].used_percent = Some(84.0);
-        usage.windows[0].resets_at = Some("2026-07-20T00:00:08Z".into());
-    }
+    set_first_window(&mut account, 16.0).windows[0].resets_at = Some("2026-07-20T00:00:08Z".into());
     assert!(reloaded.evaluate(&account).is_empty());
 
     // Reaching 15%, 5%, and 0% each emit one alert; 11%, 10%, 1% do not.
@@ -345,25 +267,13 @@ fn persists_milestone_alerts_across_reload_and_ignores_reset_jitter() {
         (0.0, "2026-07-20T00:00:30Z", 1),
         (0.0, "2026-07-20T00:00:35Z", 0),
     ] {
-        if let Some(usage) = account.last_usage.as_mut() {
-            usage.windows[0].remaining_percent = Some(pct);
-            usage.windows[0].used_percent = Some(100.0 - pct);
-            usage.windows[0].resets_at = Some(reset.into());
-        }
+        set_first_window(&mut account, pct).windows[0].resets_at = Some(reset.into());
         assert_eq!(
             reloaded.evaluate(&account).len(),
             expected,
             "unexpected alert count at {pct}%"
         );
     }
-}
-
-fn weekly_alert_at(threshold_percent: u8) -> Vec<UsageAlertSetting> {
-    vec![UsageAlertSetting {
-        window_id: "weekly".into(),
-        enabled: true,
-        threshold_percent,
-    }]
 }
 
 /// A directory where the file goes makes every save fail.
@@ -376,9 +286,8 @@ fn block_the_file(directory: &std::path::Path) -> std::path::PathBuf {
 
 #[test]
 fn an_alert_is_sent_even_when_its_record_cannot_be_saved_and_the_record_is_saved_later() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
-    store.save("account-1", weekly_alert_at(20)).unwrap();
+    let (directory, store) = new_store();
+    store.save("account-1", vec![alert("weekly", 20)]).unwrap();
     let blocked = block_the_file(directory.path());
 
     let account = account_with_weekly(18.0);
@@ -394,12 +303,11 @@ fn an_alert_is_sent_even_when_its_record_cannot_be_saved_and_the_record_is_saved
 
 #[test]
 fn a_settings_change_that_cannot_be_saved_changes_nothing() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
-    store.save("account-1", weekly_alert_at(20)).unwrap();
+    let (directory, store) = new_store();
+    store.save("account-1", vec![alert("weekly", 20)]).unwrap();
     let blocked = block_the_file(directory.path());
 
-    assert!(store.save("account-1", weekly_alert_at(50)).is_err());
+    assert!(store.save("account-1", vec![alert("weekly", 50)]).is_err());
     assert_eq!(store.get("account-1")[0].threshold_percent, 20);
     assert!(store.remove("account-1").is_err());
     assert_eq!(store.get("account-1").len(), 1);
@@ -416,12 +324,11 @@ fn a_settings_change_that_cannot_be_saved_changes_nothing() {
 
 #[test]
 fn saving_settings_keeps_what_was_already_notified() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = AlertStore::load(directory.path()).unwrap();
-    store.save("account-1", weekly_alert_at(20)).unwrap();
+    let (_directory, store) = new_store();
+    store.save("account-1", vec![alert("weekly", 20)]).unwrap();
     let account = account_with_weekly(18.0);
     assert_eq!(store.evaluate(&account).len(), 1);
     // Saving the same settings again (the page does on every edit) must not forget the alert.
-    store.save("account-1", weekly_alert_at(20)).unwrap();
+    store.save("account-1", vec![alert("weekly", 20)]).unwrap();
     assert!(store.evaluate(&account).is_empty());
 }

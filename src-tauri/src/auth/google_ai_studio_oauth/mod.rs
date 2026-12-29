@@ -868,15 +868,12 @@ mod tests {
         // temp dir for the overlap, including across the wait below.
         let _credentials = crate::store::pin_data_dir_for_test(app.path().to_path_buf());
         let account_id = "l45-cloud-oauth";
-        let now = crate::model::now_rfc3339();
         app.store
             .upsert(Account {
                 id: account_id.into(),
                 label: "Google AI Studio".into(),
                 provider: Provider::GoogleAiStudio,
                 plan: Some("Google AI Studio".into()),
-                created_at: now.clone(),
-                updated_at: now,
                 ..Account::for_test()
             })
             .unwrap();
