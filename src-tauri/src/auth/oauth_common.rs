@@ -189,6 +189,7 @@ pub(crate) fn spawn_login_timeout(
 mod tests {
     use super::*;
     use crate::model::LoginState;
+    use crate::test_support::TestApp;
 
     fn account(provider: Provider, email: Option<&str>, label: &str) -> Account {
         Account {
@@ -246,12 +247,6 @@ mod tests {
         assert!(!merged.auth_required);
     }
 
-    fn test_app() -> (Arc<AppState>, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
-        (app, dir)
-    }
-
     fn waiting(attempt_id: &str, status: LoginState) -> crate::model::LoginStatus {
         crate::model::LoginStatus {
             attempt_id: attempt_id.into(),
@@ -287,12 +282,19 @@ mod tests {
 
     #[tokio::test]
     async fn the_callback_server_refuses_a_request_addressed_to_another_name() {
-        let (app, _dir) = test_app();
+        let app = TestApp::new();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (_stop, shutdown) = oneshot::channel();
         let router = Router::new().route("/callback", axum::routing::get(|| async { "hello" }));
-        spawn_callback_server(app, "a1".into(), listener, router, shutdown, "failed");
+        spawn_callback_server(
+            app.clone(),
+            "a1".into(),
+            listener,
+            router,
+            shutdown,
+            "failed",
+        );
 
         let client = crate::http::client_builder().build().unwrap();
         let url = format!("http://{addr}/callback");
@@ -314,13 +316,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_callback_server_answers_until_it_is_shut_down() {
-        let (app, _dir) = test_app();
+        let app = TestApp::new();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (stop, shutdown) = oneshot::channel();
         let router = Router::new().route("/callback", axum::routing::get(|| async { "hello" }));
         spawn_callback_server(
-            app,
+            app.clone(),
             "a1".into(),
             listener,
             router,
@@ -349,7 +351,7 @@ mod tests {
             ("a1", LoginState::Complete, false),
             ("someone-else", LoginState::Waiting, false),
         ] {
-            let (app, _dir) = test_app();
+            let app = TestApp::new();
             *app.pending_login.write() = Some(waiting(attempt, status.clone()));
             spawn_login_timeout(
                 app.clone(),

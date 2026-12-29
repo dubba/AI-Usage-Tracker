@@ -1,5 +1,6 @@
 use super::*;
 use crate::model::{LoginState, LoginStatus};
+use crate::test_support::TestApp;
 
 fn login(attempt_id: &str, status: LoginState) -> LoginStatus {
     LoginStatus {
@@ -24,8 +25,7 @@ fn pending_state(state: &AppState) -> Option<(String, LoginState, Option<String>
 
 #[test]
 fn begin_login_claims_the_slot_only_when_no_login_is_in_progress() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
 
     state
         .begin_login("attempt-1", Some("Sign in".into()))
@@ -52,8 +52,7 @@ fn begin_login_claims_the_slot_only_when_no_login_is_in_progress() {
 
 #[test]
 fn clear_pending_login_only_clears_its_own_attempt() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     *state.pending_login.write() = Some(login("attempt-1", LoginState::Waiting));
 
     state.clear_pending_login("attempt-2");
@@ -66,8 +65,7 @@ fn clear_pending_login_only_clears_its_own_attempt() {
 
 #[test]
 fn a_dropped_login_guard_forgets_the_attempt_and_a_kept_one_leaves_it() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
 
     // An early return drops the guard, so the next attempt can begin.
     drop(state.begin_login_guarded("attempt-1", None).unwrap());
@@ -103,8 +101,7 @@ fn login_status_constructors_build_the_expected_states() {
 
 #[test]
 fn abandon_waiting_login_clears_in_progress_attempt() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     *state.pending_login.write() = Some(login("attempt-1", LoginState::Waiting));
 
     assert!(state.abandon_waiting_login("attempt-1"));
@@ -114,8 +111,7 @@ fn abandon_waiting_login_clears_in_progress_attempt() {
 
 #[test]
 fn fail_login_if_waiting_fails_only_the_waiting_attempt() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     *state.pending_login.write() = Some(login("attempt-1", LoginState::Waiting));
 
     state.fail_login_if_waiting("attempt-1", "timed out".into());
@@ -131,8 +127,7 @@ fn fail_login_if_waiting_fails_only_the_waiting_attempt() {
 
 #[test]
 fn fail_login_if_waiting_never_overwrites_a_finished_or_other_attempt() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     for (attempt, status) in [
         ("attempt-1", LoginState::Complete),
         ("attempt-1", LoginState::ChooseProject),
@@ -156,8 +151,7 @@ fn a_racing_finish_and_failure_never_both_win() {
     // Checking "still waiting?" and writing under separate locks let a
     // timeout overwrite a sign-in that had just completed. Exactly one side
     // may win, and the stored status must be the winner's.
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
     for _ in 0..500 {
         *state.pending_login.write() = Some(login("attempt-1", LoginState::Waiting));
         let barrier = Arc::new(std::sync::Barrier::new(2));
@@ -207,8 +201,7 @@ fn login_state_matches_the_frontend_union() {
 
 #[tokio::test]
 async fn remove_account_waits_for_an_in_flight_refresh() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
     let id = "state-remove-waits";
     let now = crate::model::now_rfc3339();
     let account = Account {
@@ -247,8 +240,7 @@ async fn remove_account_waits_for_an_in_flight_refresh() {
 
 #[tokio::test]
 async fn delete_all_local_data_removes_accounts_groups_alerts_and_settings() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
     let ids = ["state-wipe-one", "state-wipe-two"];
     for id in ids {
         let now = crate::model::now_rfc3339();
@@ -287,11 +279,11 @@ async fn delete_all_local_data_removes_accounts_groups_alerts_and_settings() {
     state.settings.set_account_refresh_minutes(45).unwrap();
     state.settings.set_include_beta_updates(true).unwrap();
     fs::write(
-        directory.path().join("accounts.json.invalid"),
+        state.path().join("accounts.json.invalid"),
         b"state-wipe-one",
     )
     .unwrap();
-    let outgoing = directory.path().join("cache").join("transfer-files");
+    let outgoing = state.path().join("cache").join("transfer-files");
     let transfer = crate::pairing::outgoing_file::write(&outgoing, b"sealed").unwrap();
     *state.pairing_file_outgoing.lock() = Some(transfer.clone());
 
@@ -300,7 +292,7 @@ async fn delete_all_local_data_removes_accounts_groups_alerts_and_settings() {
     // Nothing of the accounts is left in any file here.
     assert!(!transfer.exists());
     assert!(state.pairing_file_outgoing.lock().is_none());
-    for entry in fs::read_dir(directory.path()).unwrap().flatten() {
+    for entry in fs::read_dir(state.path()).unwrap().flatten() {
         if entry.file_type().unwrap().is_file() {
             let text = fs::read_to_string(entry.path()).unwrap();
             for id in ids {
@@ -324,7 +316,7 @@ async fn delete_all_local_data_removes_accounts_groups_alerts_and_settings() {
     }
 
     // The wipe reached the disk too, not only memory.
-    let reopened = AppState::new(directory.path().to_path_buf()).unwrap();
+    let reopened = AppState::new(state.path().to_path_buf()).unwrap();
     assert!(reopened.store.list().is_empty());
     assert!(reopened.buckets.list().is_empty());
     assert_eq!(reopened.settings.get().account_refresh_minutes, 15);
@@ -410,8 +402,7 @@ fn a_pending_exchange_does_not_print_its_code_or_verifier() {
 
 #[test]
 fn update_login_account_updates_completed_login() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     let initial_account = Account {
         id: "acc-1".into(),
         label: "Test".into(),
@@ -508,8 +499,7 @@ fn recorded_readings(state: &AppState, account_id: &str) -> usize {
 
 #[tokio::test]
 async fn a_removal_whose_alert_cleanup_fails_still_removes_the_account_and_finishes_later() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
     let alert = vec![crate::store::alerts::UsageAlertSetting {
         window_id: "weekly".into(),
         enabled: true,
@@ -520,7 +510,7 @@ async fn a_removal_whose_alert_cleanup_fails_still_removes_the_account_and_finis
         state.alerts.save(id, alert.clone()).unwrap();
     }
     // A directory where the alert file goes makes its save fail.
-    let alerts_file = directory.path().join("usage-alerts.json");
+    let alerts_file = state.path().join("usage-alerts.json");
     std::fs::remove_file(&alerts_file).unwrap();
     std::fs::create_dir(&alerts_file).unwrap();
 
@@ -539,8 +529,7 @@ async fn a_removal_whose_alert_cleanup_fails_still_removes_the_account_and_finis
 
 #[tokio::test]
 async fn removing_an_account_forgets_its_activity_history_and_only_its_own() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
     for id in ["state-history-gone", "state-history-kept"] {
         let account = account_with_weekly_usage(id);
         state.store.upsert(account.clone()).unwrap();
@@ -553,15 +542,14 @@ async fn removing_an_account_forgets_its_activity_history_and_only_its_own() {
     assert_eq!(recorded_readings(&state, "state-history-gone"), 0);
     assert_eq!(recorded_readings(&state, "state-history-kept"), 1);
     // The removal reached the disk too.
-    let reopened = AppState::new(directory.path().to_path_buf()).unwrap();
+    let reopened = AppState::new(state.path().to_path_buf()).unwrap();
     assert_eq!(recorded_readings(&reopened, "state-history-gone"), 0);
     assert_eq!(recorded_readings(&reopened, "state-history-kept"), 1);
 }
 
 #[tokio::test]
 async fn deleting_all_local_data_deletes_the_activity_history() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
     let account = account_with_weekly_usage("state-history-wipe");
     state.store.upsert(account.clone()).unwrap();
     state.history.record(&account).unwrap();
@@ -571,7 +559,7 @@ async fn deleting_all_local_data_deletes_the_activity_history() {
         .record(&account_with_weekly_usage("state-history-orphan"))
         .unwrap();
     let history_files = || {
-        fs::read_dir(directory.path().join("activity-history"))
+        fs::read_dir(state.path().join("activity-history"))
             .unwrap()
             .count()
     };
@@ -586,8 +574,7 @@ async fn deleting_all_local_data_deletes_the_activity_history() {
 
 #[tokio::test]
 async fn clearing_cached_usage_keeps_the_activity_history() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
+    let state = TestApp::new();
     let account = account_with_weekly_usage("state-history-cache");
     state.store.upsert(account.clone()).unwrap();
     state.history.record(&account).unwrap();
@@ -607,8 +594,7 @@ async fn clearing_cached_usage_keeps_the_activity_history() {
 fn the_login_callback_is_offered_only_while_its_own_attempt_runs() {
     // L-96: the mobile navigation guard allows this one callback, and only
     // for the sign-in that recorded it.
-    let temp = tempfile::tempdir().unwrap();
-    let app = AppState::new(temp.path().to_path_buf()).unwrap();
+    let app = TestApp::new();
     assert_eq!(app.active_login_callback(), None);
 
     app.begin_login("first", None).unwrap();
@@ -668,8 +654,7 @@ async fn redirect_to_a_recording_server() -> (String, std::sync::Arc<Mutex<Vec<b
 #[tokio::test]
 async fn provider_requests_do_not_follow_a_redirect_to_an_unencrypted_address() {
     // L-84: the shared client follows redirects only to HTTPS.
-    let temp = tempfile::tempdir().unwrap();
-    let app = AppState::new(temp.path().to_path_buf()).unwrap();
+    let app = TestApp::new();
     let (url, seen) = redirect_to_a_recording_server().await;
     let error = app
         .client
@@ -688,8 +673,7 @@ async fn provider_requests_do_not_follow_a_redirect_to_an_unencrypted_address() 
 async fn the_no_redirect_client_never_sends_a_key_header_to_a_redirect_target() {
     // L-84: reqwest forwards a custom header such as `x-goog-api-key` across
     // origins, so the request that carries it must not follow redirects.
-    let temp = tempfile::tempdir().unwrap();
-    let app = AppState::new(temp.path().to_path_buf()).unwrap();
+    let app = TestApp::new();
 
     // Without the fix, a default client hands the key to the other origin.
     let (url, seen) = redirect_to_a_recording_server().await;
@@ -811,15 +795,9 @@ fn function_body<'a>(source: &'a str, signature: &str) -> &'a str {
     &body[..body.find("\n}\n").expect("end of function")]
 }
 
-fn new_state() -> (tempfile::TempDir, Arc<AppState>) {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::new(directory.path().to_path_buf()).unwrap());
-    (directory, state)
-}
-
 #[test]
 fn nothing_can_cancel_or_fail_a_sign_in_while_its_account_is_saved() {
-    let (_dir, state) = new_state();
+    let state = TestApp::new();
     state.begin_login("attempt-1", None).unwrap();
     let claim = state.claim_login_save("attempt-1").expect("still waiting");
     assert!(state.claim_login_save("attempt-1").is_none(), "one save");
@@ -837,7 +815,7 @@ fn nothing_can_cancel_or_fail_a_sign_in_while_its_account_is_saved() {
 
 #[test]
 fn a_cancel_before_the_save_stops_it() {
-    let (_dir, state) = new_state();
+    let state = TestApp::new();
     state.begin_login("attempt-1", None).unwrap();
     state.fail_login_if_waiting("attempt-1", "Sign-in was canceled.".into());
     assert!(state.claim_login_save("attempt-1").is_none());
@@ -846,7 +824,7 @@ fn a_cancel_before_the_save_stops_it() {
 
 #[test]
 fn a_save_that_fails_lets_the_sign_in_fail() {
-    let (_dir, state) = new_state();
+    let state = TestApp::new();
     state.begin_login("attempt-1", None).unwrap();
     drop(state.claim_login_save("attempt-1").unwrap());
     state.fail_login_if_waiting("attempt-1", "Unable to save.".into());
@@ -858,7 +836,7 @@ fn a_racing_cancel_and_save_never_both_win() {
     // A cancel used to land between the "still waiting?" check and the save, so the account was
     // saved and the sign-in then shown as connected or as cancelled. Now either the cancel wins
     // and nothing is saved, or the save wins and the sign-in is connected.
-    let (_dir, state) = new_state();
+    let state = TestApp::new();
     for round in 0..300 {
         let attempt = format!("attempt-{round}");
         *state.pending_login.write() = Some(login(&attempt, LoginState::Waiting));
@@ -895,8 +873,7 @@ fn a_racing_cancel_and_save_never_both_win() {
 /// change that changed nothing, or that could not be saved, is not counted.
 #[test]
 fn every_part_of_the_dashboard_snapshot_counts_its_changes() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     let last = std::cell::Cell::new(state.snapshot_changes.version());
     let changed = |what: &str| {
         let version = state.snapshot_changes.version();
@@ -962,8 +939,7 @@ async fn login_announced(state: &AppState) -> bool {
 
 #[tokio::test]
 async fn every_change_to_the_sign_in_is_announced_and_a_look_at_it_is_not() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = AppState::new(directory.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     assert!(!login_announced(&state).await);
 
     state.begin_login("attempt-1", None).unwrap();

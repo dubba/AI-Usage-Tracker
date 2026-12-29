@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::now_rfc3339;
 use crate::model::LoginState;
+use crate::test_support::TestApp;
 use tokio::sync::oneshot;
 
 #[test]
@@ -55,10 +56,9 @@ fn stored_openai(app: &AppState, email: Option<&str>, account_id: Option<&str>) 
 
 #[test]
 fn reconnect_updates_the_account_even_when_sign_in_reports_a_different_id() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     stored_openai(&app, Some("me@example.com"), Some("acct_old"));
-    let context = reconnect_context(app, Some("existing"));
+    let context = reconnect_context(app.clone(), Some("existing"));
     let identity = ProviderIdentity {
         email: Some("ME@example.com".into()),
         account_id: Some("user-sub".into()),
@@ -72,10 +72,9 @@ fn reconnect_updates_the_account_even_when_sign_in_reports_a_different_id() {
 
 #[test]
 fn reconnect_updates_the_account_when_sign_in_reports_no_identity() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     stored_openai(&app, Some("me@example.com"), Some("acct_old"));
-    let context = reconnect_context(app, Some("existing"));
+    let context = reconnect_context(app.clone(), Some("existing"));
     assert_eq!(
         find_account_to_update(&context, &ProviderIdentity::default()).map(|a| a.id),
         Some("existing".into())
@@ -84,10 +83,9 @@ fn reconnect_updates_the_account_when_sign_in_reports_no_identity() {
 
 #[test]
 fn reconnect_does_not_overwrite_an_account_when_a_different_person_signs_in() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     stored_openai(&app, Some("me@example.com"), Some("acct_old"));
-    let context = reconnect_context(app, Some("existing"));
+    let context = reconnect_context(app.clone(), Some("existing"));
     let identity = ProviderIdentity {
         email: Some("other@example.com".into()),
         account_id: Some("acct_other".into()),
@@ -98,10 +96,9 @@ fn reconnect_does_not_overwrite_an_account_when_a_different_person_signs_in() {
 
 #[test]
 fn reconnect_without_a_stored_email_rejects_a_conflicting_account_id() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     stored_openai(&app, None, Some("acct_old"));
-    let context = reconnect_context(app, Some("existing"));
+    let context = reconnect_context(app.clone(), Some("existing"));
     let identity = ProviderIdentity {
         email: Some("other@example.com".into()),
         account_id: Some("acct_other".into()),
@@ -633,8 +630,7 @@ fn unverified_id_token_claims_are_informational_only() {
 
 #[tokio::test]
 async fn login_status_does_not_restore_authorization_code_after_poll() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     *app.pending_login.write() = Some(LoginStatus {
         attempt_id: "attempt".into(),
         status: LoginState::Waiting,
@@ -661,8 +657,7 @@ async fn login_status_does_not_restore_authorization_code_after_poll() {
 
 #[tokio::test]
 async fn abort_login_resources_stops_server_and_drops_queued_code() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     let (tx, rx) = oneshot::channel();
     app.register_login_shutdown("attempt".into(), tx);
     *app.pending_auth_exchange.lock() = Some(crate::state::PendingAuthExchange {
@@ -683,8 +678,7 @@ async fn abort_login_resources_stops_server_and_drops_queued_code() {
 
 #[tokio::test]
 async fn rejects_start_login_when_another_login_in_progress() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
 
     for status in [
         LoginState::Waiting,
@@ -853,8 +847,7 @@ fn login_response_parse_errors_do_not_echo_the_reply() {
 
 #[tokio::test]
 async fn a_callback_without_this_attempts_state_changes_nothing() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     *app.pending_login.write() = Some(LoginStatus {
         attempt_id: "attempt".into(),
         status: LoginState::Waiting,
@@ -896,8 +889,7 @@ async fn a_callback_without_this_attempts_state_changes_nothing() {
 
 #[test]
 fn the_sign_in_window_loads_only_its_own_callback() {
-    let directory = tempfile::tempdir().unwrap();
-    let app = AppState::new(directory.path().to_path_buf()).unwrap();
+    let app = TestApp::new();
     let own = Url::parse("http://127.0.0.1:1455/auth/callback?code=abc&state=xyz").unwrap();
     // No sign-in running: nothing is its callback.
     assert!(!is_own_callback(&app, &own));

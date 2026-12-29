@@ -1,52 +1,36 @@
 use super::*;
-use crate::model::{Account, OAuthSecret, Provider, ProviderSecret};
+use crate::model::{Provider, ProviderSecret};
 use crate::pairing::PairingStatus;
-use tempfile::TempDir;
+use crate::test_support::{account, oauth_secret, TestApp};
 
 const CODE: &str = "KTQMPRXDHWAB";
 const ACCESS_TOKEN: &str = "file-transfer-access-token";
 
-fn new_state() -> (TempDir, Arc<AppState>) {
-    let dir = TempDir::new().unwrap();
-    let state = Arc::new(AppState::new(dir.path().to_path_buf()).unwrap());
-    (dir, state)
-}
-
-async fn add_account(state: &AppState, id: &str) {
-    state
-        .persist_connected_account(
-            Account {
-                id: id.into(),
-                label: "Claude".into(),
-                provider: Provider::Anthropic,
-                email: Some(format!("{id}@example.com")),
-                created_at: chrono::Utc::now().to_rfc3339(),
-                updated_at: chrono::Utc::now().to_rfc3339(),
-                ..Account::for_test()
-            },
-            &ProviderSecret::Anthropic(OAuthSecret {
-                access_token: ACCESS_TOKEN.into(),
-                refresh_token: "refresh".into(),
-                id_token: None,
-                expires_at: 0,
-            }),
-        )
-        .await
-        .unwrap();
+async fn add_account(app: &TestApp, id: &str) {
+    let mut secret = oauth_secret(id);
+    secret.access_token = ACCESS_TOKEN.into();
+    let account = account(
+        Provider::Anthropic,
+        id,
+        "Claude",
+        &format!("{id}@example.com"),
+    );
+    app.connect(account, ProviderSecret::Anthropic(secret))
+        .await;
 }
 
 /// A sender with one account.
-async fn sender() -> (TempDir, Arc<AppState>) {
-    let (dir, state) = new_state();
-    add_account(&state, "acc-file").await;
-    (dir, state)
+async fn sender() -> TestApp {
+    let app = TestApp::new();
+    add_account(&app, "acc-file").await;
+    app
 }
 
 /// A receiver showing `code`.
-async fn receiver(code: &str) -> (TempDir, Arc<AppState>) {
-    let (dir, state) = new_state();
-    state.pairing.testing_show_code(code).await;
-    (dir, state)
+async fn receiver(code: &str) -> TestApp {
+    let app = TestApp::new();
+    app.pairing.testing_show_code(code).await;
+    app
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -57,8 +41,8 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[tokio::test]
 async fn one_file_moves_the_accounts() {
-    let (_s, sender) = sender().await;
-    let (_r, receiver) = receiver(CODE).await;
+    let sender = sender().await;
+    let receiver = receiver(CODE).await;
 
     let file = seal(&sender, CODE).await.unwrap();
     assert!(
@@ -85,16 +69,16 @@ async fn one_file_moves_the_accounts() {
 
 #[tokio::test]
 async fn the_code_may_be_typed_in_lower_case_with_spaces_or_a_dash() {
-    let (_s, sender) = sender().await;
-    let (_r, receiver) = receiver(CODE).await;
+    let sender = sender().await;
+    let receiver = receiver(CODE).await;
     let file = seal(&sender, " ktq-mpr xdh-wab ").await.unwrap();
     assert_eq!(open(&receiver, file).await.unwrap().account_count, 1);
 }
 
 #[tokio::test]
 async fn a_file_that_opens_uses_the_code_up_and_ends_the_wifi_session() {
-    let (_s, sender) = sender().await;
-    let (_r, receiver) = receiver(CODE).await;
+    let sender = sender().await;
+    let receiver = receiver(CODE).await;
     let file = seal(&sender, CODE).await.unwrap();
     open(&receiver, file.clone()).await.unwrap();
     assert!(matches!(
@@ -107,8 +91,8 @@ async fn a_file_that_opens_uses_the_code_up_and_ends_the_wifi_session() {
 
 #[tokio::test]
 async fn a_file_for_another_code_does_not_open_and_the_code_still_works() {
-    let (_s, sender) = sender().await;
-    let (_r, receiver) = receiver(CODE).await;
+    let sender = sender().await;
+    let receiver = receiver(CODE).await;
     let typo = seal(&sender, "KTQMPRXDHWAC").await.unwrap();
     assert_eq!(open(&receiver, typo).await.unwrap_err(), FILE_DOES_NOT_OPEN);
     assert!(receiver.store.list().is_empty());
@@ -122,10 +106,10 @@ async fn a_file_for_another_code_does_not_open_and_the_code_still_works() {
 
 #[tokio::test]
 async fn only_a_device_showing_a_link_code_opens_a_file() {
-    let (_s, sender) = sender().await;
+    let sender = sender().await;
     let file = seal(&sender, CODE).await.unwrap();
 
-    let (_r, nothing_shown) = new_state();
+    let nothing_shown = TestApp::new();
     assert_eq!(
         open(&nothing_shown, file.clone()).await.unwrap_err(),
         NO_CODE_SHOWN
@@ -134,7 +118,7 @@ async fn only_a_device_showing_a_link_code_opens_a_file() {
 
 #[tokio::test]
 async fn a_six_digit_code_or_a_mistyped_one_makes_no_file() {
-    let (_s, sender) = sender().await;
+    let sender = sender().await;
     for code in [
         "",
         "482019",
@@ -153,7 +137,7 @@ async fn a_six_digit_code_or_a_mistyped_one_makes_no_file() {
 
 #[tokio::test]
 async fn sending_uses_this_transfers_extras_up() {
-    let (_s, sender) = sender().await;
+    let sender = sender().await;
     {
         let mut options = sender.pairing_options.write();
         options.include_settings = true;
@@ -167,11 +151,11 @@ async fn sending_uses_this_transfers_extras_up() {
 
 #[tokio::test]
 async fn any_changed_byte_stops_the_file_opening() {
-    let (_s, sender) = sender().await;
+    let sender = sender().await;
     let file = seal(&sender, CODE).await.unwrap();
     // The salt, the account count, and the ciphertext.
     for at in [HEADER_LEN, FIXED_LEN - 1, FIXED_LEN + 30, file.len() - 1] {
-        let (_r, receiver) = receiver(CODE).await;
+        let receiver = receiver(CODE).await;
         let mut changed = file.clone();
         changed[at] ^= 0x01;
         assert_eq!(
@@ -185,13 +169,13 @@ async fn any_changed_byte_stops_the_file_opening() {
 
 #[tokio::test]
 async fn a_file_with_more_accounts_than_it_states_is_refused() {
-    let (_s, sender) = new_state();
+    let sender = TestApp::new();
     add_account(&sender, "acc-one").await;
     add_account(&sender, "acc-two").await;
     let payload = create_export_payload(&sender).unwrap();
     // A sender that says one account but sends two.
     let file = build(CODE, &payload, 1).unwrap();
-    let (_r, receiver) = receiver(CODE).await;
+    let receiver = receiver(CODE).await;
     assert_eq!(
         open(&receiver, file).await.unwrap_err(),
         MORE_ACCOUNTS_THAN_SHOWN
@@ -200,8 +184,8 @@ async fn a_file_with_more_accounts_than_it_states_is_refused() {
 
 #[tokio::test]
 async fn an_import_needs_the_ticket_once() {
-    let (_s, sender) = sender().await;
-    let (_r, receiver) = receiver(CODE).await;
+    let sender = sender().await;
+    let receiver = receiver(CODE).await;
     let file = seal(&sender, CODE).await.unwrap();
     let preview = open(&receiver, file).await.unwrap();
 

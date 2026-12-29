@@ -1,6 +1,6 @@
 use super::*;
 use crate::model::{now_rfc3339, Account};
-use std::sync::Arc;
+use crate::test_support::TestApp;
 
 fn account(id: &str, provider: Provider, provider_account_id: Option<&str>) -> Account {
     let now = now_rfc3339();
@@ -15,10 +15,8 @@ fn account(id: &str, provider: Provider, provider_account_id: Option<&str>) -> A
     }
 }
 
-fn app_with(accounts: Vec<Account>) -> Arc<AppState> {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
-    std::mem::forget(temp);
+fn app_with(accounts: Vec<Account>) -> TestApp {
+    let app = TestApp::new();
     for account in accounts {
         app.store.upsert(account).unwrap();
     }

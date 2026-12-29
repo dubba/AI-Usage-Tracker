@@ -26,6 +26,8 @@ mod startup;
 mod state;
 mod store;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod type_contract;
 #[cfg(any(windows, test))]
 mod uninstall;

@@ -101,6 +101,7 @@ pub(crate) async fn run_account_refresh_loop(state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestApp;
 
     const LONG: Duration = Duration::from_secs(30);
 
@@ -152,8 +153,7 @@ mod tests {
 
     #[test]
     fn background_runs_follow_the_accounts_and_the_refresh_interval() {
-        let temp = tempfile::tempdir().unwrap();
-        let state = AppState::new(temp.path().to_path_buf()).unwrap();
+        let state = TestApp::new();
         assert_eq!(background_period_minutes(&state), None, "no accounts");
 
         let mut account = crate::model::Account {

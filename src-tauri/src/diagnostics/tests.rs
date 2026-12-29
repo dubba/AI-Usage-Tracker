@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::TestApp;
 use tempfile::tempdir;
 
 #[test]
@@ -206,8 +207,7 @@ fn the_log_rotates_and_recent_lines_span_both_files() {
 fn the_report_lists_status_without_identity_or_secrets() {
     use crate::model::{now_rfc3339, Account, OAuthSecret, Provider, ProviderSecret};
 
-    let dir = tempdir().unwrap();
-    let state = AppState::new(dir.path().to_path_buf()).unwrap();
+    let state = TestApp::new();
     let now = now_rfc3339();
     state
         .store

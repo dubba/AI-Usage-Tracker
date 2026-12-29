@@ -1,5 +1,6 @@
 use super::*;
 use crate::providers::google_ai_studio::SOURCE_MODELS_ONLY;
+use crate::test_support::TestApp;
 
 /// `super::refresh_account_with`, never told to stop.
 async fn refresh_account_with<Run, RunFuture>(
@@ -28,6 +29,13 @@ where
     super::refresh_accounts_with(app, scope, StopSignal::default(), run).await
 }
 
+fn named_account(id: &str, provider: Provider, source: &str, auth_required: bool) -> Account {
+    Account {
+        id: id.into(),
+        ..account(provider, source, auth_required)
+    }
+}
+
 fn account(provider: Provider, source: &str, auth_required: bool) -> Account {
     let now = now_rfc3339();
     Account {
@@ -50,8 +58,7 @@ fn account(provider: Provider, source: &str, auth_required: bool) -> Account {
 /// account is a whole refresh interval old (the rule itself is tested in `usage_core::health`).
 #[tokio::test]
 async fn refresh_if_due_waits_for_the_refresh_interval() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     let account = account(Provider::Openai, "wham", false);
     let fetched_at =
         chrono::DateTime::parse_from_rfc3339(&account.last_usage.as_ref().unwrap().fetched_at)
@@ -81,12 +88,10 @@ async fn refresh_if_due_waits_for_the_refresh_interval() {
 /// is left alone although another is an hour old.
 #[tokio::test]
 async fn a_due_refresh_leaves_fresh_accounts_alone() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     let now = chrono::Utc::now();
     for (id, age) in [("old", 60), ("fresh", 1)] {
-        let mut account = account(Provider::Openai, "wham", false);
-        account.id = id.into();
+        let mut account = named_account(id, Provider::Openai, "wham", false);
         account.last_usage.as_mut().unwrap().fetched_at =
             (now - chrono::TimeDelta::minutes(age)).to_rfc3339();
         app.store
@@ -113,8 +118,7 @@ async fn a_due_refresh_leaves_fresh_accounts_alone() {
 /// seconds short of due is not left for a whole extra period.
 #[tokio::test]
 async fn the_background_run_counts_an_account_just_short_of_due() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     let interval = chrono::TimeDelta::minutes(app.settings.account_refresh_minutes() as i64);
     let now = chrono::Utc::now();
     let mut account = account(Provider::Openai, "wham", false);
@@ -135,13 +139,15 @@ fn account_refresh_deadline_and_wait_are_bounded() {
 
 #[tokio::test]
 async fn refresh_all_runs_without_panicking_on_empty_or_skipped() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
 
-    let mut account1 = account(Provider::Openai, "test", true);
-    account1.id = "account1".into();
-    let mut account2 = account(Provider::GoogleAiStudio, SOURCE_MODELS_ONLY, false);
-    account2.id = "account2".into();
+    let account1 = named_account("account1", Provider::Openai, "test", true);
+    let account2 = named_account(
+        "account2",
+        Provider::GoogleAiStudio,
+        SOURCE_MODELS_ONLY,
+        false,
+    );
     app.store.upsert(account1).unwrap();
     app.store.upsert(account2).unwrap();
 
@@ -151,8 +157,7 @@ async fn refresh_all_runs_without_panicking_on_empty_or_skipped() {
 
 #[tokio::test]
 async fn refresh_account_aborts_cleanly_if_account_is_missing() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
 
     let result = refresh_account(app.clone(), "nonexistent").await;
     assert!(result.is_err());
@@ -198,13 +203,9 @@ fn usage_with_one_window() -> ProviderUsage {
     }
 }
 
-fn test_app_with_account(id: &str) -> Arc<AppState> {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
-    // The temp dir must outlive the app for the whole test.
-    std::mem::forget(temp);
-    let mut openai = account(Provider::Openai, "wham", false);
-    openai.id = id.into();
+fn test_app_with_account(id: &str) -> TestApp {
+    let app = TestApp::new();
+    let openai = named_account(id, Provider::Openai, "wham", false);
     app.store.persist_account(openai, &openai_secret()).unwrap();
     app
 }
@@ -308,8 +309,7 @@ async fn a_late_answer_saves_both_the_rotated_secret_and_the_usage() {
 async fn a_refresh_waiting_for_a_locked_account_holds_no_slot() {
     let busy = "usage-locked-elsewhere";
     let app = test_app_with_account(busy);
-    let mut other = account(Provider::Openai, "wham", false);
-    other.id = "usage-free".into();
+    let other = named_account("usage-free", Provider::Openai, "wham", false);
     app.store.persist_account(other, &openai_secret()).unwrap();
 
     // Something else (a sign-in, say) holds the first account's lock.
@@ -491,18 +491,14 @@ async fn refresh_slots_are_capped() {
 async fn concurrent_refresh_all_awaits_in_flight_refreshes_without_duplicate_provider_calls() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
-    std::mem::forget(temp);
+    let app = TestApp::new();
 
-    let mut account1 = account(Provider::Openai, "wham", false);
-    account1.id = "acc1".into();
+    let account1 = named_account("acc1", Provider::Openai, "wham", false);
     app.store
         .persist_account(account1, &openai_secret())
         .unwrap();
 
-    let mut account2 = account(Provider::Openai, "wham", false);
-    account2.id = "acc2".into();
+    let account2 = named_account("acc2", Provider::Openai, "wham", false);
     app.store
         .persist_account(account2, &openai_secret())
         .unwrap();
@@ -556,8 +552,7 @@ async fn concurrent_refresh_all_awaits_in_flight_refreshes_without_duplicate_pro
 /// ones already asking their provider finish and save (a token may just have been rotated).
 #[tokio::test]
 async fn a_stopped_wave_starts_nothing_more_and_lets_running_refreshes_finish() {
-    let temp = tempfile::tempdir().unwrap();
-    let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    let app = TestApp::new();
     let slots = crate::state::MAX_CONCURRENT_REFRESHES;
     let ids: Vec<String> = (0..slots + 3).map(|n| format!("stop-wave-{n}")).collect();
     for id in &ids {
@@ -716,8 +711,7 @@ fn history_of(app: &AppState, account_id: &str) -> Vec<crate::history::Reading> 
 
 fn app_with_bare_account(id: &str, data_dir: &std::path::Path) -> Arc<AppState> {
     let app = Arc::new(AppState::new(data_dir.to_path_buf()).unwrap());
-    let mut openai = account(Provider::Openai, "wham", false);
-    openai.id = id.into();
+    let openai = named_account(id, Provider::Openai, "wham", false);
     app.store.upsert(openai).unwrap();
     app
 }
@@ -844,7 +838,7 @@ async fn an_oversized_usage_body_leaves_the_previous_snapshot() {
     });
 
     let saved = refresh_account_with(
-        app,
+        app.clone(),
         id,
         Duration::from_secs(5),
         move |app, _, _| async move {
@@ -891,7 +885,7 @@ async fn use_limit_reset_rejects_ids_before_any_request() {
         .await
         .unwrap_err();
     assert_eq!(missing, "Account not found.");
-    let unknown = use_limit_reset(app, "missing-account", "grant-1")
+    let unknown = use_limit_reset(app.clone(), "missing-account", "grant-1")
         .await
         .unwrap_err();
     assert_eq!(unknown, "Account not found.");
@@ -900,7 +894,7 @@ async fn use_limit_reset_rejects_ids_before_any_request() {
 #[tokio::test]
 async fn use_limit_reset_rejects_a_grant_that_is_not_saved() {
     let app = test_app_with_account("acct-reset-unknown-grant");
-    let error = use_limit_reset(app, "acct-reset-unknown-grant", "grant-1")
+    let error = use_limit_reset(app.clone(), "acct-reset-unknown-grant", "grant-1")
         .await
         .unwrap_err();
     assert_eq!(error, "That limit reset is no longer available.");
@@ -922,7 +916,7 @@ async fn use_limit_reset_refuses_a_display_only_grant_before_loading_credentials
             }];
         })
         .unwrap();
-    let error = use_limit_reset(app, "acct-display-only", "shown-1")
+    let error = use_limit_reset(app.clone(), "acct-display-only", "shown-1")
         .await
         .unwrap_err();
     assert_eq!(error, "Use that limit reset on grok.com.");
@@ -966,30 +960,26 @@ fn echo_secret(provider: &Provider, access: &str, refresh: &str) -> ProviderSecr
 }
 
 /// An account with a live snapshot, saved with a full-length credential.
-fn echo_app(id: &str, provider: Provider) -> (Arc<AppState>, std::path::PathBuf) {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().to_path_buf();
-    let app = Arc::new(AppState::new(dir.clone()).unwrap());
-    std::mem::forget(temp);
-    let mut saved = account(provider.clone(), "previous-source", false);
-    saved.id = id.into();
+fn echo_app(id: &str, provider: Provider) -> TestApp {
+    let app = TestApp::new();
+    let mut saved = named_account(id, provider.clone(), "previous-source", false);
     saved.plan = Some("Pro".into());
     saved.email = Some("person@example.com".into());
     saved.last_usage.as_mut().unwrap().windows = usage_with_one_window().windows;
     app.store
         .persist_account(saved, &echo_secret(&provider, ECHO_ACCESS, ECHO_REFRESH))
         .unwrap();
-    (app, dir)
+    app
 }
 
-fn assert_marker_nowhere(app: &AppState, dir: &std::path::Path, account: &Account, marker: &str) {
+fn assert_marker_nowhere(app: &TestApp, account: &Account, marker: &str) {
     let fragment = &marker[10..30];
     let ipc = serde_json::to_string(account).unwrap();
     assert!(
         !ipc.contains(fragment),
         "credential reached the IPC account"
     );
-    let file = std::fs::read_to_string(dir.join("accounts.json")).unwrap();
+    let file = std::fs::read_to_string(app.path().join("accounts.json")).unwrap();
     assert!(!file.contains(fragment), "credential reached accounts.json");
     let listed = serde_json::to_string(&app.store.list()).unwrap();
     assert!(
@@ -1023,7 +1013,7 @@ async fn provider_text_echoing_a_credential_is_refused_for_each_oauth_provider()
         for (field, echo) in fields {
             for marker in [ECHO_ACCESS, ECHO_REFRESH] {
                 let id = "usage-secret-echo";
-                let (app, dir) = echo_app(id, provider.clone());
+                let app = echo_app(id, provider.clone());
                 let mut usage = usage_with_one_window();
                 // Part of the token inside ordinary text, as a provider bug would echo it.
                 echo(&mut usage, format!("plan {} x", &marker[5..40]));
@@ -1037,7 +1027,7 @@ async fn provider_text_echoing_a_credential_is_refused_for_each_oauth_provider()
                 .await
                 .unwrap_or_else(|_| panic!("{provider:?} {field}: refresh failed"));
                 assert_kept_stale(&result);
-                assert_marker_nowhere(&app, &dir, &result, marker);
+                assert_marker_nowhere(&app, &result, marker);
             }
         }
     }
@@ -1046,7 +1036,7 @@ async fn provider_text_echoing_a_credential_is_refused_for_each_oauth_provider()
 #[tokio::test]
 async fn an_echo_of_the_rotated_token_is_refused_and_the_rotation_is_still_saved() {
     let id = "usage-secret-echo-rotated";
-    let (app, dir) = echo_app(id, Provider::Openai);
+    let app = echo_app(id, Provider::Openai);
     let mut usage = usage_with_one_window();
     usage.email = Some(format!("{ECHO_ROTATED_ACCESS}@example.com"));
     let rotated = echo_secret(
@@ -1063,7 +1053,7 @@ async fn an_echo_of_the_rotated_token_is_refused_and_the_rotation_is_still_saved
     .await
     .unwrap();
     assert_kept_stale(&result);
-    assert_marker_nowhere(&app, &dir, &result, ECHO_ROTATED_ACCESS);
+    assert_marker_nowhere(&app, &result, ECHO_ROTATED_ACCESS);
     match load_provider_secret(id).unwrap() {
         ProviderSecret::Openai(secret) => {
             assert_eq!(secret.access_token, ECHO_ROTATED_ACCESS)
@@ -1075,7 +1065,7 @@ async fn an_echo_of_the_rotated_token_is_refused_and_the_rotation_is_still_saved
 #[tokio::test]
 async fn ordinary_provider_text_is_still_saved_with_full_length_credentials() {
     let id = "usage-secret-echo-clean";
-    let (app, _dir) = echo_app(id, Provider::Anthropic);
+    let app = echo_app(id, Provider::Anthropic);
     let mut usage = usage_with_one_window();
     usage.plan = Some("Max".into());
     usage.email = Some("someone.else@example.com".into());

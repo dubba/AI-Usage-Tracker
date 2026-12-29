@@ -209,13 +209,12 @@ fn return_to_app(tab: i32) {
 mod tests {
     use super::*;
     use crate::model::{LoginState, LoginStatus};
-    use std::sync::Arc;
+    use crate::test_support::TestApp;
 
-    fn waiting_app() -> (Arc<AppState>, tempfile::TempDir) {
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+    fn waiting_app() -> TestApp {
+        let app = TestApp::new();
         app.begin_login("attempt", None).unwrap();
-        (app, temp)
+        app
     }
 
     #[test]
@@ -239,7 +238,7 @@ mod tests {
 
     #[test]
     fn the_tab_stays_while_the_sign_in_waits() {
-        let (app, _temp) = waiting_app();
+        let app = waiting_app();
         assert_eq!(next_step(&app, "attempt", false, false), Step::Wait);
         // The redirect reached the callback server: the exchange is under way.
         assert_eq!(next_step(&app, "attempt", true, false), Step::Wait);
@@ -247,7 +246,7 @@ mod tests {
 
     #[test]
     fn closing_the_tab_before_the_redirect_cancels_the_sign_in() {
-        let (app, _temp) = waiting_app();
+        let app = waiting_app();
         assert_eq!(next_step(&app, "attempt", false, true), Step::Cancel);
         cancel(&app, "attempt");
         let status = app.pending_login.read().clone().unwrap();
@@ -259,14 +258,14 @@ mod tests {
 
     #[test]
     fn closing_the_tab_after_the_redirect_lets_the_sign_in_finish() {
-        let (app, _temp) = waiting_app();
+        let app = waiting_app();
         assert_eq!(next_step(&app, "attempt", true, true), Step::Wait);
         assert!(app.login_is_waiting("attempt"));
     }
 
     #[test]
     fn the_app_returns_once_the_sign_in_has_ended() {
-        let (app, _temp) = waiting_app();
+        let app = waiting_app();
         app.fail_login_if_waiting("attempt", "Claude login timed out.".into());
         assert_eq!(next_step(&app, "attempt", false, false), Step::Return);
         // Closed and ended together: not a cancel, the result stands.
@@ -276,7 +275,7 @@ mod tests {
             Some("Claude login timed out.")
         );
 
-        let (app, _temp) = waiting_app();
+        let app = waiting_app();
         *app.pending_login.write() = Some(LoginStatus {
             status: LoginState::Complete,
             ..LoginStatus::waiting("attempt", None)
@@ -286,7 +285,7 @@ mod tests {
 
     #[test]
     fn the_app_returns_when_the_code_waits_for_a_retried_exchange() {
-        let (app, _temp) = waiting_app();
+        let app = waiting_app();
         *app.pending_auth_exchange.lock() = Some(crate::state::PendingAuthExchange {
             attempt_id: "attempt".into(),
             provider: Provider::Anthropic,
@@ -303,7 +302,7 @@ mod tests {
 
     #[test]
     fn the_app_returns_when_another_attempt_replaced_this_one() {
-        let (app, _temp) = waiting_app();
+        let app = waiting_app();
         app.clear_pending_login("attempt");
         assert_eq!(next_step(&app, "attempt", false, false), Step::Return);
         app.begin_login("newer", None).unwrap();

@@ -657,6 +657,7 @@ async fn stop_callback(context: &LoginContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestApp;
     use chrono::Utc;
     use url::Url;
 
@@ -741,8 +742,7 @@ mod tests {
     #[tokio::test]
     async fn a_callback_without_this_attempts_state_leaves_the_sign_in_running() {
         use axum::extract::{Query, State};
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+        let app = TestApp::new();
         *app.pending_login.write() = Some(crate::model::LoginStatus {
             attempt_id: "attempt".into(),
             status: crate::model::LoginState::Waiting,
@@ -779,8 +779,7 @@ mod tests {
     #[tokio::test]
     async fn only_the_first_callback_with_this_attempts_state_is_handled() {
         use axum::extract::{Query, State};
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+        let app = TestApp::new();
         *app.pending_login.write() = Some(crate::model::LoginStatus {
             attempt_id: "attempt".into(),
             status: crate::model::LoginState::Waiting,
@@ -864,11 +863,10 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     #[allow(clippy::await_holding_lock)]
     async fn a_refresh_that_rotates_under_the_lock_is_not_overwritten_by_an_earlier_load() {
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+        let app = TestApp::new();
         // Credential files follow a process-wide directory. Hold it on this
         // temp dir for the overlap, including across the wait below.
-        let _credentials = crate::store::pin_data_dir_for_test(temp.path().to_path_buf());
+        let _credentials = crate::store::pin_data_dir_for_test(app.path().to_path_buf());
         let account_id = "l45-cloud-oauth";
         let now = crate::model::now_rfc3339();
         app.store
@@ -939,9 +937,8 @@ mod tests {
 
     #[tokio::test]
     async fn saving_the_project_keeps_a_cloud_token_rotated_after_the_sign_in() {
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
-        let _credentials = crate::store::pin_data_dir_for_test(temp.path().to_path_buf());
+        let app = TestApp::new();
+        let _credentials = crate::store::pin_data_dir_for_test(app.path().to_path_buf());
         let account_id = "l85-project";
         app.store.upsert(studio_account(account_id)).unwrap();
         // The sign-in saved its token, then a refresh rotated it while the
@@ -974,13 +971,12 @@ mod tests {
 
     #[tokio::test]
     async fn an_api_key_reconnect_keeps_the_cloud_token_stored_when_it_saves() {
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+        let app = TestApp::new();
         // No data-dir pin for the whole test: saving the account takes the same
         // test lock itself. The id is unique to this test.
         let account_id = "l85-reconnect";
         app.store.upsert(studio_account(account_id)).unwrap();
-        crate::store::save_provider_secret_in(temp.path(), account_id, &studio_secret("before"));
+        crate::store::save_provider_secret_in(app.path(), account_id, &studio_secret("before"));
 
         // A usage refresh holds the account lock and rotates the token while
         // the reconnect is waiting to save.
@@ -1000,7 +996,7 @@ mod tests {
                 .unwrap();
         });
         tokio::task::yield_now().await;
-        crate::store::save_provider_secret_in(temp.path(), account_id, &studio_secret("rotated"));
+        crate::store::save_provider_secret_in(app.path(), account_id, &studio_secret("rotated"));
         drop(guard);
         reconnect.await.unwrap();
 
@@ -1026,9 +1022,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_project_choice_brings_back_the_project_list_instead_of_wedging() {
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
-        let _credentials = crate::store::pin_data_dir_for_test(temp.path().to_path_buf());
+        let app = TestApp::new();
+        let _credentials = crate::store::pin_data_dir_for_test(app.path().to_path_buf());
         let account_id = "choose-fails";
         app.store.upsert(studio_account(account_id)).unwrap();
         // No Cloud sign-in stored, so the choice fails before any Google call.
@@ -1058,8 +1053,7 @@ mod tests {
 
     #[test]
     fn a_choice_cancelled_while_it_runs_stays_cancelled() {
-        let temp = tempfile::tempdir().unwrap();
-        let app = Arc::new(AppState::new(temp.path().to_path_buf()).unwrap());
+        let app = TestApp::new();
         *app.pending_login.write() = Some(LoginStatus::waiting("choice", None));
         let restore = RestoreOnFailure {
             app: app.clone(),
