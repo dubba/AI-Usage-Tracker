@@ -4,6 +4,7 @@ import { formatMonthDay } from "../../shared/lib/format";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import type { LimitReset, UsageWindow } from "../../types";
 import { LimitResetsSection } from "./LimitResetsSection";
+import { usageWindow } from "../../test-utils/accounts";
 
 const grants: LimitReset[] = [
   {
@@ -27,8 +28,8 @@ const grants: LimitReset[] = [
 ];
 
 const windows: UsageWindow[] = [
-  { id: "five_hour", label: "5-Hour", usedPercent: 0, remainingPercent: 100, resetsAt: null, windowSeconds: 18_000, kind: "five_hour" },
-  { id: "seven_day", label: "Weekly", usedPercent: 22, remainingPercent: 78, resetsAt: null, windowSeconds: 604_800, kind: "weekly" },
+  usageWindow("five_hour", "5-Hour", "five_hour", 100),
+  usageWindow("seven_day", "Weekly", "weekly", 78),
 ];
 
 const useButtons = () => [...document.querySelectorAll<HTMLButtonElement>(".limit-reset-use")];

@@ -8,7 +8,7 @@ import { click, mount, type Mounted } from "../../test-utils/react";
 import type { Account, AccountBucket } from "../../types";
 import { ALL_ACCOUNTS_GROUP_ID, type SidebarGroup } from "../sidebar/sidebar-groups";
 import { AccountsView } from "./AccountsView";
-import { makeAccount } from "../../test-utils/accounts";
+import { makeAccount, usageWindow } from "../../test-utils/accounts";
 
 const account = makeAccount({ id: "acct-1", label: "Claude", provider: "anthropic", email: "ada@example.com" });
 
@@ -489,15 +489,7 @@ describe("AccountsView summary status strip", () => {
       lastUsage: {
         ...healthyAccount.lastUsage!,
         windows: [
-          {
-            id: "weekly",
-            kind: "weekly",
-            label: "7-day",
-            usedPercent: 90,
-            remainingPercent: 10,
-            resetsAt: futureReset,
-            windowSeconds: 604_800,
-          },
+          usageWindow("weekly", "7-day", "weekly", 10, futureReset),
         ],
       },
     };

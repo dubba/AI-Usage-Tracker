@@ -8,6 +8,7 @@ import {
   getMenuContentHeight,
   snapMaxHeightToWholeRows,
 } from "./dropdown-placement";
+import { rect } from "../../test-utils/dom";
 
 function rectOf(rect: { top: number; left: number; width: number; height: number }) {
   return {
@@ -52,17 +53,7 @@ describe("dropdown-placement", () => {
     it("intersects with named scroll containers like dashboard-scroll", () => {
       const container = document.createElement("div");
       container.className = "dashboard-scroll";
-      container.getBoundingClientRect = () => ({
-        top: 60,
-        bottom: 700,
-        left: 0,
-        right: 400,
-        width: 400,
-        height: 640,
-        x: 0,
-        y: 60,
-        toJSON: () => ({}),
-      });
+      container.getBoundingClientRect = () => rect(0, 60, 400, 640);
 
       const child = document.createElement("button");
       container.appendChild(child);
@@ -76,17 +67,7 @@ describe("dropdown-placement", () => {
     it("bounds isFixed elements to the viewport", () => {
       const container = document.createElement("div");
       container.className = "dashboard-scroll";
-      container.getBoundingClientRect = () => ({
-        top: 60,
-        bottom: 500,
-        left: 0,
-        right: 400,
-        width: 400,
-        height: 440,
-        x: 0,
-        y: 60,
-        toJSON: () => ({}),
-      });
+      container.getBoundingClientRect = () => rect(0, 60, 400, 440);
 
       const child = document.createElement("div");
       container.appendChild(child);
@@ -290,17 +271,7 @@ describe("dropdown-placement", () => {
 
     it("measures scrollHeight and borders when content overflows", () => {
       const menu = document.createElement("div");
-      menu.getBoundingClientRect = () => ({
-        top: 0,
-        bottom: 120,
-        left: 0,
-        right: 200,
-        width: 200,
-        height: 120,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      });
+      menu.getBoundingClientRect = () => rect(0, 0, 200, 120);
       Object.defineProperty(menu, "scrollHeight", { value: 215, configurable: true });
 
       expect(getMenuContentHeight(menu)).toBe(215);
@@ -310,17 +281,7 @@ describe("dropdown-placement", () => {
   describe("computeDropdownPlacement", () => {
     it("opens downward when there is sufficient space below", () => {
       const toggle = document.createElement("button");
-      toggle.getBoundingClientRect = () => ({
-        top: 100,
-        bottom: 132,
-        left: 300,
-        right: 332,
-        width: 32,
-        height: 32,
-        x: 300,
-        y: 100,
-        toJSON: () => ({}),
-      });
+      toggle.getBoundingClientRect = () => rect(300, 100, 32, 32);
 
       const result = computeDropdownPlacement(toggle, null, {
         gap: 8,
@@ -336,17 +297,7 @@ describe("dropdown-placement", () => {
     it("flips upward when space below is insufficient for the menu height", () => {
       const toggle = document.createElement("button");
       // Placed near the bottom: bottom at 680, viewport is 800
-      toggle.getBoundingClientRect = () => ({
-        top: 648,
-        bottom: 680,
-        left: 300,
-        right: 332,
-        width: 32,
-        height: 32,
-        x: 300,
-        y: 648,
-        toJSON: () => ({}),
-      });
+      toggle.getBoundingClientRect = () => rect(300, 648, 32, 32);
 
       // Menu requires 215px, but space below is only 800 - 680 - 8 = 112px
       const result = computeDropdownPlacement(toggle, null, {
@@ -363,17 +314,7 @@ describe("dropdown-placement", () => {
     it("uses measured menu height from DOM element over estimated height", () => {
       const toggle = document.createElement("button");
       // Space below is 800 - 592 - 8 = 200px
-      toggle.getBoundingClientRect = () => ({
-        top: 560,
-        bottom: 592,
-        left: 300,
-        right: 332,
-        width: 32,
-        height: 32,
-        x: 300,
-        y: 560,
-        toJSON: () => ({}),
-      });
+      toggle.getBoundingClientRect = () => rect(300, 560, 32, 32);
 
       const menu = document.createElement("div");
       Object.defineProperty(menu, "scrollHeight", { value: 215, configurable: true });
@@ -394,31 +335,11 @@ describe("dropdown-placement", () => {
     it("respects clipping container bounds (e.g. dashboard-scroll)", () => {
       const container = document.createElement("div");
       container.className = "dashboard-scroll";
-      container.getBoundingClientRect = () => ({
-        top: 50,
-        bottom: 600,
-        left: 0,
-        right: 400,
-        width: 400,
-        height: 550,
-        x: 0,
-        y: 50,
-        toJSON: () => ({}),
-      });
+      container.getBoundingClientRect = () => rect(0, 50, 400, 550);
 
       const toggle = document.createElement("button");
       // Inside container: toggle bottom at 560, container bottom at 600 -> space below is 600 - 560 - 8 = 32px
-      toggle.getBoundingClientRect = () => ({
-        top: 528,
-        bottom: 560,
-        left: 300,
-        right: 332,
-        width: 32,
-        height: 32,
-        x: 300,
-        y: 528,
-        toJSON: () => ({}),
-      });
+      toggle.getBoundingClientRect = () => rect(300, 528, 32, 32);
 
       container.appendChild(toggle);
       document.body.appendChild(container);
@@ -437,17 +358,7 @@ describe("dropdown-placement", () => {
 
     it("respects maxHeightCap when set", () => {
       const toggle = document.createElement("button");
-      toggle.getBoundingClientRect = () => ({
-        top: 100,
-        bottom: 132,
-        left: 300,
-        right: 332,
-        width: 32,
-        height: 32,
-        x: 300,
-        y: 100,
-        toJSON: () => ({}),
-      });
+      toggle.getBoundingClientRect = () => rect(300, 100, 32, 32);
 
       const result = computeDropdownPlacement(toggle, null, {
         gap: 5,

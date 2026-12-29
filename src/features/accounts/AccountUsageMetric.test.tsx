@@ -4,6 +4,7 @@ import { setNarrowWindow } from "../../test-utils/media";
 import { mount, type Mounted } from "../../test-utils/react";
 import { AccountUsageMetric } from "./AccountUsageMetric";
 import type { UsageWindow } from "../../types";
+import { usageWindow } from "../../test-utils/accounts";
 
 function makeWindow(remainingPercent: number | null): UsageWindow {
   return {
@@ -162,7 +163,7 @@ describe.each([
     const resetsAt = new Date(Date.now() + (2 * 60 + 8) * 60_000 + 30_000).toISOString();
     app = mount(
       <AccountUsageMetric
-        window={{ id: "weekly", label: "Grok 7d", usedPercent: 79, remainingPercent: 21, resetsAt, windowSeconds: 604800, kind: "weekly" }}
+        window={usageWindow("weekly", "Grok 7d", "weekly", 21, resetsAt)}
         provider="grok"
       />,
     );
@@ -194,7 +195,7 @@ describe.each([
     const expectedDay = new Date(expiredAt).toLocaleString(undefined, { month: "short", day: "numeric" });
     app = mount(
       <AccountUsageMetric
-        window={{ id: "five_hour", label: "5-Hour Window", usedPercent: 23, remainingPercent: 77, resetsAt: expiredAt, windowSeconds: 18000, kind: "five_hour" }}
+        window={usageWindow("five_hour", "5-Hour Window", "five_hour", 77, expiredAt)}
         provider="anthropic"
         stale
       />,

@@ -45,6 +45,7 @@ vi.mock("../layout/ui-state", () => ({ collectUiState: () => ({ marker: true }) 
 import { click, mount, settle, typeInto, type Mounted } from "../../test-utils/react";
 import { PairingModal } from "./PairingModal";
 import { TRANSFER_FILE_TAPPED_EVENT } from "./hooks/useTappedTransferFile";
+import { rect } from "../../test-utils/dom";
 
 const onClose = vi.fn();
 const onCompleted = vi.fn();
@@ -529,7 +530,7 @@ describe("entering a link code", () => {
 
     const tiles = () => Array.from(document.querySelectorAll<HTMLElement>(".pairing-code-tile"));
     // Click tile 8 ('H' on the second row) via coordinate hit-testing on the input overlay.
-    const rect8 = { left: 100, right: 140, top: 80, bottom: 130, width: 40, height: 50, x: 100, y: 80, toJSON: () => {} };
+    const rect8 = rect(100, 80, 40, 50);
     tiles()[8].getBoundingClientRect = () => rect8 as DOMRect;
     act(() => {
       input().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 120, clientY: 100 }));

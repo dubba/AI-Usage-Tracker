@@ -8,7 +8,8 @@ import { setCardCollapsedOnPage } from "../layout/dashboard-page-state";
 import { CREDENTIAL_PROTECTION_ACCOUNT_NOTE } from "../dashboard/credential-protection";
 import { computeAccountCardMenuPlacement } from "./AccountCardMenu";
 import { AccountDashboardCard } from "./AccountDashboardCard";
-import { makeAccount } from "../../test-utils/accounts";
+import { makeAccount, usageWindow, makeUsage } from "../../test-utils/accounts";
+import { rect } from "../../test-utils/dom";
 
 const account = makeAccount({ id: "acct-1", label: "Claude", provider: "anthropic", email: "ada@example.com" });
 
@@ -80,17 +81,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
     );
 
     const toggle = app.container.querySelector<HTMLButtonElement>(".mobile-dropdown-toggle")!;
-    toggle.getBoundingClientRect = () => ({
-      top: 100,
-      bottom: 132,
-      left: 300,
-      right: 332,
-      width: 32,
-      height: 32,
-      x: 300,
-      y: 100,
-      toJSON: () => ({}),
-    });
+    toggle.getBoundingClientRect = () => rect(300, 100, 32, 32);
 
     click(toggle);
 
@@ -116,17 +107,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
 
     const toggle = app.container.querySelector<HTMLButtonElement>(".mobile-dropdown-toggle")!;
     // Set viewport height to 800 and toggle near bottom at y=730
-    toggle.getBoundingClientRect = () => ({
-      top: 730,
-      bottom: 762,
-      left: 300,
-      right: 332,
-      width: 32,
-      height: 32,
-      x: 300,
-      y: 730,
-      toJSON: () => ({}),
-    });
+    toggle.getBoundingClientRect = () => rect(300, 730, 32, 32);
 
     click(toggle);
 
@@ -139,17 +120,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
 
   it("uses viewport bounds rather than scroll container bounds so the portaled fixed menu is not clipped", () => {
     const fakeToggle = document.createElement("button");
-    fakeToggle.getBoundingClientRect = () => ({
-      top: 500,
-      bottom: 532,
-      left: 300,
-      right: 332,
-      width: 32,
-      height: 32,
-      x: 300,
-      y: 500,
-      toJSON: () => ({}),
-    });
+    fakeToggle.getBoundingClientRect = () => rect(300, 500, 32, 32);
 
     const scrollContainer = document.createElement("div");
     scrollContainer.className = "dashboard-scroll";
@@ -180,17 +151,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
   it("flips a 5-item move menu upward when space below is 200px (exceeding old 195px threshold)", () => {
     const fakeToggle = document.createElement("button");
     // Viewport height 800. Toggle bottom at 592 -> spaceBelow = 800 - 592 - 8 = 200px.
-    fakeToggle.getBoundingClientRect = () => ({
-      top: 560,
-      bottom: 592,
-      left: 300,
-      right: 332,
-      width: 32,
-      height: 32,
-      x: 300,
-      y: 560,
-      toJSON: () => ({}),
-    });
+    fakeToggle.getBoundingClientRect = () => rect(300, 560, 32, 32);
 
     // With hasMoveMenu = true, estimated height is 220px.
     // 200px space below cannot fit 220px, so it must flip upward!
@@ -202,17 +163,7 @@ describe("AccountDashboardCard actions dropdown placement", () => {
   it("uses measured menu element height to flip upward when rendered height exceeds space below", () => {
     const fakeToggle = document.createElement("button");
     // Space below is 800 - 592 - 8 = 200px
-    fakeToggle.getBoundingClientRect = () => ({
-      top: 560,
-      bottom: 592,
-      left: 300,
-      right: 332,
-      width: 32,
-      height: 32,
-      x: 300,
-      y: 560,
-      toJSON: () => ({}),
-    });
+    fakeToggle.getBoundingClientRect = () => rect(300, 560, 32, 32);
 
     const menu = document.createElement("div");
     Object.defineProperty(menu, "scrollHeight", { value: 215, configurable: true });
@@ -254,10 +205,10 @@ describe("AccountDashboardCard actions dropdown placement", () => {
     const card = document.createElement("article");
     card.style.transform = "translateY(0)";
     card.getBoundingClientRect = () =>
-      ({ top: 80, bottom: 200, left: 0, right: 400, width: 400, height: 120, x: 0, y: 80, toJSON: () => ({}) }) as DOMRect;
+      rect(0, 80, 400, 120);
     const toggle = document.createElement("button");
     toggle.getBoundingClientRect = () =>
-      ({ top: 100, bottom: 132, left: 300, right: 332, width: 32, height: 32, x: 300, y: 100, toJSON: () => ({}) }) as DOMRect;
+      rect(300, 100, 32, 32);
     card.appendChild(toggle);
     document.body.appendChild(card);
     try {
@@ -333,36 +284,10 @@ describe("AccountDashboardCard actions dropdown placement", () => {
           health: "live",
           id: "mobile-collapse-pill-test",
           plan: "pro",
-          lastUsage: {
-            plan: "pro",
-            email: null,
-            windows: [
-              {
-                id: "5h",
-                label: "5-Hour",
-                remainingPercent: 70,
-                usedPercent: 30,
-                resetsAt: new Date(Date.now() + 3600000).toISOString(),
-                windowSeconds: 5 * 3600,
-                kind: "five_hour",
-              },
-              {
-                id: "7d",
-                label: "Weekly",
-                remainingPercent: 40,
-                usedPercent: 60,
-                resetsAt: new Date(Date.now() + 86400000).toISOString(),
-                windowSeconds: 7 * 86400,
-                kind: "weekly",
-              },
-            ],
-            creditsUsd: null,
-            unlimitedCredits: false,
-            fetchedAt: new Date().toISOString(),
-            freshness: "live",
-            source: "test",
-            limitResets: [],
-          },
+          lastUsage: makeUsage({ plan: "pro", windows: [
+              usageWindow("5h", "5-Hour", "five_hour", 70, new Date(Date.now() + 3600000).toISOString()),
+              usageWindow("7d", "Weekly", "weekly", 40, new Date(Date.now() + 86400000).toISOString()),
+            ], fetchedAt: new Date().toISOString() }),
         }}
         busy={new Set()}
         onRefresh={() => undefined}
@@ -436,7 +361,7 @@ function renderDesktopCard(overrides: Partial<Parameters<typeof AccountDashboard
   const app = mount(
     <AccountDashboardCard
       pageId="all"
-      account={{ ...account, plan: "pro", planDisplay: "Pro/$20", health: "live", lastUsage: { plan: "pro", email: null, windows: [], creditsUsd: null, unlimitedCredits: false, fetchedAt: new Date().toISOString(), freshness: "live", source: "test", limitResets: [] } }}
+      account={{ ...account, plan: "pro", planDisplay: "Pro/$20", health: "live", lastUsage: makeUsage({ plan: "pro", fetchedAt: new Date().toISOString() }) }}
       busy={new Set()}
       onReconnect={() => undefined}
       onConnectGoogleUsage={() => undefined}
@@ -579,7 +504,7 @@ describe("AccountDashboardCard on a wide window", () => {
         ...account,
         id: "out-of-date",
         lastError: "OpenAI rate-limited the usage request.",
-        lastUsage: { plan: null, email: null, windows: [], creditsUsd: null, unlimitedCredits: false, fetchedAt: new Date().toISOString(), freshness: "stale", source: "test", limitResets: [] },
+        lastUsage: makeUsage({ fetchedAt: new Date().toISOString(), freshness: "stale" }),
         health: "out_of_date",
       },
     });
@@ -594,15 +519,7 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("stripes a percent that is out of date and leaves a live percent solid", () => {
-    const quotaWindow = {
-      id: "5h",
-      label: "5-Hour",
-      remainingPercent: 70,
-      usedPercent: 30,
-      resetsAt: null,
-      windowSeconds: 5 * 3600,
-      kind: "five_hour" as const,
-    };
+    const quotaWindow = usageWindow("5h", "5-Hour", "five_hour", 70);
     const usage = {
       plan: "pro",
       email: null,
@@ -637,20 +554,10 @@ describe("AccountDashboardCard on a wide window", () => {
   });
 
   it("collapses to the compact row with its bars, as Compact view draws it, and expands back", () => {
-    const usage: UsageSnapshot = {
-      plan: "pro",
-      email: null,
-      windows: [
-        { id: "5h", label: "5-Hour", remainingPercent: 70, usedPercent: 30, resetsAt: new Date(Date.now() + 3600000).toISOString(), windowSeconds: 5 * 3600, kind: "five_hour" },
-        { id: "7d", label: "Weekly", remainingPercent: 40, usedPercent: 60, resetsAt: new Date(Date.now() + 86400000).toISOString(), windowSeconds: 7 * 86400, kind: "weekly" },
-      ],
-      creditsUsd: null,
-      unlimitedCredits: false,
-      fetchedAt: new Date().toISOString(),
-      freshness: "live",
-      source: "test",
-      limitResets: [],
-    };
+    const usage: UsageSnapshot = makeUsage({ plan: "pro", windows: [
+        usageWindow("5h", "5-Hour", "five_hour", 70, new Date(Date.now() + 3600000).toISOString()),
+        usageWindow("7d", "Weekly", "weekly", 40, new Date(Date.now() + 86400000).toISOString()),
+      ], fetchedAt: new Date().toISOString() });
     const rendered = renderDesktopCard({ pageId: "desktop-collapse", account: { ...account, id: "desktop-collapse-test", plan: "pro", lastUsage: usage, health: "live" } });
     app = rendered.app;
     const card = () => app!.container.querySelector(".provider-account-card")!;
@@ -698,20 +605,10 @@ describe("AccountDashboardCard on a wide window", () => {
         health: "live",
         id: "desktop-compact-expired-test",
         plan: "pro",
-        lastUsage: {
-          plan: "pro",
-          email: null,
-          windows: [
-            { id: "5h", label: "5-Hour", remainingPercent: 12, usedPercent: 88, resetsAt: new Date(Date.now() - 3600_000).toISOString(), windowSeconds: 5 * 3600, kind: "five_hour" },
-            { id: "7d", label: "Weekly", remainingPercent: 40, usedPercent: 60, resetsAt: new Date(Date.now() + 86_400_000).toISOString(), windowSeconds: 7 * 86400, kind: "weekly" },
-          ],
-          creditsUsd: null,
-          unlimitedCredits: false,
-          fetchedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
-          freshness: "live",
-          source: "test",
-          limitResets: [],
-        },
+        lastUsage: makeUsage({ plan: "pro", windows: [
+            usageWindow("5h", "5-Hour", "five_hour", 12, new Date(Date.now() - 3600_000).toISOString()),
+            usageWindow("7d", "Weekly", "weekly", 40, new Date(Date.now() + 86_400_000).toISOString()),
+          ], fetchedAt: new Date(Date.now() - 2 * 86_400_000).toISOString() }),
       },
     });
     app = rendered.app;
@@ -758,17 +655,7 @@ describe("AccountDashboardCard error display on mobile vs desktop", () => {
           health: "out_of_date",
           id: "mobile-error-test",
           lastError: "Rate limit exceeded. Try again later.",
-          lastUsage: {
-            plan: "pro",
-            email: null,
-            windows: [],
-            creditsUsd: null,
-            unlimitedCredits: false,
-            fetchedAt: new Date().toISOString(),
-            freshness: "stale",
-            source: "test",
-            limitResets: [],
-          },
+          lastUsage: makeUsage({ plan: "pro", fetchedAt: new Date().toISOString(), freshness: "stale" }),
         }}
         busy={new Set()}
         onRefresh={onRefresh}
@@ -869,17 +756,7 @@ describe("AccountDashboardCard error display on mobile vs desktop", () => {
           health: "out_of_date",
           id: "desktop-error-test",
           lastError: "Server temporarily unavailable.",
-          lastUsage: {
-            plan: "pro",
-            email: null,
-            windows: [],
-            creditsUsd: null,
-            unlimitedCredits: false,
-            fetchedAt: new Date().toISOString(),
-            freshness: "stale",
-            source: "test",
-            limitResets: [],
-          },
+          lastUsage: makeUsage({ plan: "pro", fetchedAt: new Date().toISOString(), freshness: "stale" }),
         }}
         busy={new Set()}
         onRefresh={onRefresh}
@@ -914,17 +791,7 @@ const resetGrant = {
 } satisfies LimitReset;
 
 function usageWithResets(limitResets: UsageSnapshot["limitResets"]): UsageSnapshot {
-  return {
-    plan: "pro",
-    email: null,
-    windows: [],
-    creditsUsd: null,
-    unlimitedCredits: false,
-    fetchedAt: "2026-11-10T16:00:00Z",
-    freshness: "live",
-    source: "anthropic_oauth_usage",
-    limitResets,
-  };
+  return makeUsage({ plan: "pro", fetchedAt: "2026-11-10T16:00:00Z", source: "anthropic_oauth_usage", limitResets });
 }
 
 describe("AccountDashboardCard limit resets", () => {
@@ -993,45 +860,11 @@ describe("AccountDashboardCard Claude limits", () => {
   });
 
   it("renders all 3 limits for a Claude account with Fable", () => {
-    const claudeUsage: UsageSnapshot = {
-      plan: "claude_pro",
-      email: "claude@example.com",
-      windows: [
-        {
-          id: "five_hour",
-          label: "5 hour",
-          usedPercent: 0,
-          remainingPercent: 100,
-          resetsAt: null,
-          windowSeconds: 18000,
-          kind: "five_hour",
-        },
-        {
-          id: "weekly",
-          label: "Weekly",
-          usedPercent: 2,
-          remainingPercent: 98,
-          resetsAt: "2026-11-15T07:59:59Z",
-          windowSeconds: 604800,
-          kind: "weekly",
-        },
-        {
-          id: "seven_day_fable",
-          label: "Fable · Weekly",
-          usedPercent: 0,
-          remainingPercent: 100,
-          resetsAt: "2026-11-15T07:59:59Z",
-          windowSeconds: 604800,
-          kind: "weekly",
-        },
-      ],
-      creditsUsd: null,
-      unlimitedCredits: false,
-      fetchedAt: "2026-11-11T06:00:00Z",
-      freshness: "live",
-      source: "anthropic_oauth_usage",
-      limitResets: [],
-    };
+    const claudeUsage: UsageSnapshot = makeUsage({ plan: "claude_pro", email: "claude@example.com", windows: [
+        usageWindow("five_hour", "5 hour", "five_hour", 100),
+        usageWindow("weekly", "Weekly", "weekly", 98, "2026-11-15T07:59:59Z"),
+        usageWindow("seven_day_fable", "Fable · Weekly", "weekly", 100, "2026-11-15T07:59:59Z"),
+      ], fetchedAt: "2026-11-11T06:00:00Z", source: "anthropic_oauth_usage" });
 
     app = mount(
       <AccountDashboardCard
@@ -1109,36 +942,10 @@ describe("AccountDashboardCard compact mode (L7)", () => {
       label: "Work Claude",
       plan: "claude_max_200",
       planDisplay: "Max/$200",
-      lastUsage: {
-        plan: "claude_max_200",
-        email: "work@example.com",
-        windows: [
-          {
-            id: "five_hour",
-            label: "5 hour",
-            usedPercent: 25,
-            remainingPercent: 75,
-            resetsAt: "2026-11-11T10:30:00Z",
-            windowSeconds: 18000,
-            kind: "five_hour",
-          },
-          {
-            id: "weekly",
-            label: "Weekly",
-            usedPercent: 10,
-            remainingPercent: 90,
-            resetsAt: "2026-11-15T08:00:00Z",
-            windowSeconds: 604800,
-            kind: "weekly",
-          },
-        ],
-        creditsUsd: null,
-        unlimitedCredits: false,
-        fetchedAt: "2026-11-11T07:55:00Z",
-        freshness: "live",
-        source: "anthropic_oauth_usage",
-        limitResets: [],
-      },
+      lastUsage: makeUsage({ plan: "claude_max_200", email: "work@example.com", windows: [
+          usageWindow("five_hour", "5 hour", "five_hour", 75, "2026-11-11T10:30:00Z"),
+          usageWindow("weekly", "Weekly", "weekly", 90, "2026-11-15T08:00:00Z"),
+        ], fetchedAt: "2026-11-11T07:55:00Z", source: "anthropic_oauth_usage" }),
     };
 
     const onRefresh = vi.fn();
@@ -1255,17 +1062,7 @@ describe("AccountDashboardCard compact mode (L7)", () => {
       windowSeconds: 604800,
       kind: "weekly" as const,
     }));
-    const manyUsage: UsageSnapshot = {
-      plan: "pro",
-      email: "antigravity@example.com",
-      windows: fiveWindows,
-      creditsUsd: null,
-      unlimitedCredits: false,
-      fetchedAt: "2026-11-11T07:55:00Z",
-      freshness: "live",
-      source: "antigravity",
-      limitResets: [],
-    };
+    const manyUsage: UsageSnapshot = makeUsage({ plan: "pro", email: "antigravity@example.com", windows: fiveWindows, fetchedAt: "2026-11-11T07:55:00Z", source: "antigravity" });
 
     app = mount(
       <AccountDashboardCard

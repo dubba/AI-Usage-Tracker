@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import { CustomDropdown } from "./CustomDropdown";
+import { rect } from "../../test-utils/dom";
 
 const OPTIONS = [
   { value: "claude", label: "Anthropic Claude" },
@@ -181,19 +182,7 @@ describe("CustomDropdown", () => {
     );
     const backdrop = document.getElementById("backdrop")!;
     backdrop.getBoundingClientRect = () =>
-      ({
-        x: 20,
-        y: 50,
-        top: 50,
-        left: 20,
-        right: 420,
-        bottom: 750,
-        width: 400,
-        height: 700,
-        toJSON() {
-          return {};
-        },
-      }) as DOMRect;
+      rect(20, 50, 400, 700);
     mockAnchorRect(app.container, { top: 200, left: 100, width: 300, height: 60 });
     // A reserved 6px scrollbar gutter on the left: the padding box, which
     // fixed descendants are placed from, starts at x = 20 + 6.

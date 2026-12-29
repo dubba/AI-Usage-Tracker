@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { click, mount, type Mounted } from "../../test-utils/react";
 import type { Account } from "../../types";
 import { AccountCardMenu } from "./AccountCardMenu";
+import { rect } from "../../test-utils/dom";
 
 const account = { id: "acct-1", label: "Work", provider: "openai" } as unknown as Account;
 
@@ -197,7 +198,7 @@ describe("AccountCardMenu", () => {
 
   it("opens upward when there is no room below the toggle", () => {
     mounted = mount(<Harness handlers={handlers()} />);
-    toggle().getBoundingClientRect = () => ({ top: 730, bottom: 762, left: 0, right: 32, width: 32, height: 32, x: 0, y: 730, toJSON: () => ({}) });
+    toggle().getBoundingClientRect = () => rect(0, 730, 32, 32);
     click(toggle());
     expect(menu()!.classList.contains("upward")).toBe(true);
   });
@@ -247,7 +248,7 @@ describe("AccountCardMenu", () => {
 
   it("portals the menu into document.body with fixed viewport positioning and keeps it open when pressed inside", () => {
     mounted = mount(<Harness handlers={handlers()} />);
-    toggle().getBoundingClientRect = () => ({ top: 100, bottom: 132, left: 300, right: 332, width: 32, height: 32, x: 300, y: 100, toJSON: () => ({}) });
+    toggle().getBoundingClientRect = () => rect(300, 100, 32, 32);
     click(toggle());
 
     const renderedMenu = menu()!;
