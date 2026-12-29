@@ -146,7 +146,7 @@ export function PairingModal({
   // Once a file is open, a tap is on that same file (picked up from Downloads first): only take it.
   useTappedTransferFile(
     open,
-    () => void (viewMode === "file-receive" ? fileTransfer.discardTapped() : fileTransfer.openTapped()),
+    () => (viewMode === "file-receive" ? fileTransfer.discardTapped() : fileTransfer.openTapped()),
     { poll: watchingForFile },
   );
   const incoming = useIncomingFile({

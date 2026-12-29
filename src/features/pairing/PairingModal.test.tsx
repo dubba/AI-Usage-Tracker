@@ -1026,6 +1026,46 @@ describe("transfer by file", () => {
       expect(document.querySelector(".modal-error")?.textContent).toContain("isn't a Sync Devices file");
     });
 
+    describe("when the app coming back is noticed twice at once", () => {
+      /** One waiting file, as the native side has it: only the first to ask gets it, a moment later. */
+      const comeBackTwice = async (answer: () => Promise<typeof PREVIEW>) => {
+        let waiting = true;
+        api.tappedFilePending.mockImplementation(() => Promise.resolve(waiting));
+        api.openTappedFile.mockImplementation(async () => {
+          if (!waiting) return null;
+          waiting = false;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return answer();
+        });
+        await act(async () => {
+          window.dispatchEvent(new Event(TRANSFER_FILE_TAPPED_EVENT));
+          document.dispatchEvent(new Event("visibilitychange"));
+          window.dispatchEvent(new Event("focus"));
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        });
+        await settle();
+      };
+
+      it.each(["android", "iphone", "mac"] as const)("still asks to add the accounts (%s)", async (device) => {
+        pretendToBe(device);
+        render();
+        await press("Receive on this device");
+        await comeBackTwice(() => Promise.resolve(PREVIEW));
+        await press("Add Accounts");
+        expect(api.importFile).toHaveBeenCalledWith("ticket-1", true);
+      });
+
+      it("still says why the file did not open", async () => {
+        pretendToBe("android");
+        render();
+        await press("Receive on this device");
+        await comeBackTwice(() =>
+          Promise.reject({ code: "pairing", message: "This isn't a Sync Devices file. Choose the file the other device sent." }),
+        );
+        expect(document.querySelector(".modal-error")?.textContent).toContain("isn't a Sync Devices file");
+      });
+    });
+
     it.each([
       ["tapped on Android", "android"],
       ["AirDropped to an iPhone", "iphone"],
