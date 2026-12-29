@@ -1,6 +1,6 @@
 [package]
 name = "ai-usage-tracker"
-version = "0.7.9"
+version = "0.7.10"
 description = "Standalone multi-provider AI usage monitor"
 authors = ["AI Usage Tracker contributors"]
 edition = "2021"
