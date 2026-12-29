@@ -6,7 +6,7 @@ import { ALL_ACCOUNTS_GROUP_ID, isBucketGroup, type SidebarGroup } from "./sideb
 import { SIDEBAR_ID } from "../../shared/lib/constants";
 import type { BusyKeys } from "../../shared/lib/busy";
 import { useScrollThumb } from "../../shared/hooks/useScrollThumb";
-import { ArrowUpCircleIcon, CloseIcon, DatabaseIcon, DevicesIcon, GaugeIcon, KeyboardIcon, SettingsIcon } from "../../shared/ui/icons";
+import { ArrowUpCircleIcon, CloseIcon, DatabaseIcon, DevicesIcon, KeyboardIcon, SettingsIcon } from "../../shared/ui/icons";
 import { isMobileDevice } from "../../shared/lib/platform";
 import type { Account, AccountBucket } from "../../types";
 import type { Section } from "../../app/useSidebarNavigation";
@@ -136,12 +136,6 @@ export function Sidebar({
         </button>
         <span className="eyebrow sidebar-title">AI Usage Tracker</span>
       </div>
-      {topBar ? null : (
-        <div className="brand">
-          <span className="brand-mark"><GaugeIcon /></span>
-          <strong>AI Usage Tracker</strong>
-        </div>
-      )}
 
       {showSettingsJump ? (
         <div ref={providerListRef} className={`provider-list settings-jump-list${providerListOverflows ? " has-overflow" : ""}`}>

@@ -30,40 +30,6 @@
   white-space: nowrap;
 }
 
-.provider-account-card .account-card-name-actions {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex: 0 0 auto;
-  visibility: visible;
-  z-index: 2;
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
-}
-
-.provider-account-card .account-card-name-actions .account-card-action {
-  display: grid !important;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  max-width: 28px;
-}
-
-.provider-account-card .account-card-name-actions .account-card-action svg,
-.provider-account-card .account-card-name-actions .account-card-action .mini-spinner {
-  width: 15px;
-  height: 15px;
-}
-
-/* The bell and trash glyphs are drawn off-center in the shared 24px viewBox
-   (the bell's body sits high, the bin sits left), so grid centering alone leaves
-   them looking off. The refresh icon is left alone because it spins. */
-.provider-account-card .account-card-name-actions .notify-action svg { transform: translateY(1px); }
-.provider-account-card .account-card-name-actions .remove-action svg { transform: translateX(0.5px); }
-
 .provider-account-card .account-card-metrics {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -112,23 +78,6 @@
   .provider-account-card .account-card-name-row > h2 {
     font-size: 14px !important;
     line-height: 18px;
-  }
-
-  .provider-account-card .account-card-name-actions {
-    gap: 5px !important;
-  }
-
-  .provider-account-card .account-card-name-actions .account-card-action {
-    width: 26px !important;
-    height: 26px !important;
-    min-width: 26px !important;
-  }
-
-  .provider-account-card .account-card-name-actions .account-card-action svg,
-  .provider-account-card .account-card-name-actions .account-card-action::before,
-  .provider-account-card .account-card-name-actions .account-card-action .mini-spinner {
-    width: 14px !important;
-    height: 14px !important;
   }
 
   .provider-account-card .account-card-metrics,
@@ -258,12 +207,9 @@
 
 .mobile-actions-dropdown {
   position: relative;
-  display: none;
 }
 
 .mobile-dropdown-toggle {
-  width: 32px;
-  height: 32px;
   display: grid;
   place-items: center;
   border: 1px solid var(--chrome-border);
@@ -287,20 +233,10 @@
 
 .mobile-dropdown-toggle:active,
 .mobile-dropdown-toggle[aria-expanded="true"] {
-  background: var(--purple-surface-active);
-  border-color: var(--obsidian-purple-strong);
-  color: var(--c-ffffff);
   transform: scale(0.95);
 }
 
-.mobile-dropdown-toggle:active svg,
-.mobile-dropdown-toggle[aria-expanded="true"] svg {
-  color: var(--c-ffffff);
-}
-
 .mobile-dropdown-toggle svg {
-  width: 16px;
-  height: 16px;
   color: var(--obsidian-purple);
   transition: color 150ms ease, transform 200ms ease;
   transform: rotate(90deg);
@@ -449,9 +385,6 @@
 }
 
 @media (max-width: 860px) {
-  .provider-account-card .account-card-name-actions.desktop-only {
-    display: none !important;
-  }
   .mobile-actions-dropdown {
     display: block;
   }
@@ -691,21 +624,6 @@
 
 .account-usage-metric .metric-full-value.tone-healthy {
   color: var(--c-f5f1ef) !important;
-}
-
-/*
- * Extra space before the delete button (it is the last one) so it is not clicked
- * by accident next to its neighbors. Its color matches the Remove item in the
- * mobile dropdown menu.
- */
-.account-card-name-actions .account-card-action.remove-action {
-  margin-left: 10px;
-}
-
-.account-card-name-actions .account-card-action.remove-action:focus-visible:not(:disabled) {
-  color: var(--white) !important;
-  border-color: var(--danger-line-hover) !important;
-  background: var(--danger-fill-hover) !important;
 }
 
 /* Settings: keyboard shortcut list (desktop only). */
@@ -997,21 +915,6 @@
 /* Compact and the % Left / % Used switch on a wide window: at the Accounts page header's top right, out of the flow so
    the title and description keep their place (like the Usage page's 7D / 30D switch). */
 @media (min-width: 861px) {
-  .account-card-action-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  /* On desktop, Move up / Move down are icon buttons, so the menu is never needed. */
-  .mobile-dropdown-item.mobile-only-item {
-    display: none;
-  }
-  .mobile-dropdown-toggle {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-  }
-
   .provider-account-card.desktop-card {
     border-radius: 14px;
     container-type: inline-size;

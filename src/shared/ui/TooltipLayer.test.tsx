@@ -149,9 +149,6 @@ describe("computeTooltipPosition", () => {
 
       const toggleBtn = wrapper.querySelector<HTMLElement>(".provider-window-toggle button")!;
       expect(getTooltipPlacement(toggleBtn).align).toBe("end");
-      document.documentElement.setAttribute("data-sidebar-toggle-stacked", "");
-      expect(getTooltipPlacement(toggleBtn).align).toBe("start");
-      document.documentElement.removeAttribute("data-sidebar-toggle-stacked");
     } finally {
       wrapper.remove();
     }

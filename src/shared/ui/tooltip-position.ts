@@ -179,13 +179,7 @@ export function getTooltipPlacement(trigger: HTMLElement): TooltipPlacementConfi
     if (trigger.closest(".dashboard-header-actions")) {
       return { placement: "bottom", align: "end", offset: 8, anchorRect };
     }
-    const stacked = document.documentElement.hasAttribute("data-sidebar-toggle-stacked");
-    return {
-      placement: "bottom",
-      align: stacked ? "start" : "end",
-      offset: stacked ? 8 : 12,
-      anchorRect,
-    };
+    return { placement: "bottom", align: "end", offset: 12, anchorRect };
   }
   if (trigger.matches(".top-bar-add-group")) {
     return { placement: "bottom", align: "center", offset: 8, maxWidth: 320 };
@@ -197,7 +191,7 @@ export function getTooltipPlacement(trigger: HTMLElement): TooltipPlacementConfi
   ) {
     return { placement: "bottom", align: "end", offset: 8 };
   }
-  if (trigger.matches(".account-card-name-actions .account-card-action, .sidebar-resize-grip")) {
+  if (trigger.matches(".sidebar-resize-grip")) {
     return { placement: "bottom", align: "end", offset: 12 };
   }
   if (

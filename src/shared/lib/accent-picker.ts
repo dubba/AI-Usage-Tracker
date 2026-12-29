@@ -1,4 +1,4 @@
-import { DEFAULT_ACCENT_COLOR, hexToRgb, normalizeAccentColor, rgbToHex, type Rgb } from "./accent-color";
+import { DEFAULT_ACCENT_COLOR, hexToRgb, hueOf, normalizeAccentColor, rgbFromHue, rgbToHex, type Rgb } from "./accent-color";
 
 /*
  * What only Settings needs of the accent color: the presets, the names of colors, and the HSV
@@ -166,37 +166,15 @@ export function getAccentColorName(hex: string): string {
 /** Converts a valid `#rrggbb` hex color to HSV (`h` in `[0, 360)`, `s` and `v` in `[0, 1]`). */
 export function hexToHsv(hex: string): Hsv {
   const normalized = normalizeAccentColor(hex) ?? DEFAULT_ACCENT_COLOR;
-  const [r, g, b] = hexToRgb(normalized).map((c) => c / 255) as [number, number, number];
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const d = max - min;
-  const s = max === 0 ? 0 : d / max;
-  const v = max;
-  let h = 0;
-  if (d !== 0) {
-    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
-    else if (max === g) h = ((b - r) / d + 2) * 60;
-    else h = ((r - g) / d + 4) * 60;
-  }
-  return { h: h % 360, s, v };
+  const rgb = hexToRgb(normalized).map((c) => c / 255) as Rgb;
+  const max = Math.max(...rgb);
+  const d = max - Math.min(...rgb);
+  return { h: d === 0 ? 0 : hueOf(rgb, max, d) % 360, s: max === 0 ? 0 : d / max, v: max };
 }
 
 /** Converts HSV (`h` in `[0, 360]`, `s` and `v` in `[0, 1]`) to lowercase `#rrggbb`. */
 export function hsvToHex({ h, s, v }: Hsv): string {
-  const hn = ((h % 360) + 360) % 360;
-  const sc = Math.max(0, Math.min(1, s));
   const vc = Math.max(0, Math.min(1, v));
-  const c = vc * sc;
-  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
-  const m = vc - c;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (hn < 60) [r, g, b] = [c, x, 0];
-  else if (hn < 120) [r, g, b] = [x, c, 0];
-  else if (hn < 180) [r, g, b] = [0, c, x];
-  else if (hn < 240) [r, g, b] = [0, x, c];
-  else if (hn < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  return rgbToHex([(r + m) * 255, (g + m) * 255, (b + m) * 255]);
+  const c = vc * Math.max(0, Math.min(1, s));
+  return rgbToHex(rgbFromHue(h, c, vc - c));
 }

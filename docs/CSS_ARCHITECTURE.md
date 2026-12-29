@@ -60,8 +60,6 @@ Width breakpoints belong to individual components, so they are not collapsed int
 
 Keep one `@media` block per width and file where you can, and check that a later unconditional rule on the same selector does not override it: an earlier media rule loses to a later plain rule of the same specificity.
 
-The L / U toggle is not on a width breakpoint. On desktop it is in the top bar. In the phone overlay it shares a row with the Account and Group buttons, and drops below them when `html` has `data-sidebar-toggle-stacked`. The resize handle sets that attribute while the sidebar is narrower than the measured one-line width of those controls.
-
 The desktop account card (`desktop-card`, from 861px) is a separate set of rules in `account-card-responsive.css`. The card's header renders different markup on desktop (`useMediaQuery(MOBILE_OVERLAY_QUERY)`), so those rules never reach the phone layout, which has its own block at the end of the file (the same look, with the actions in the menu). The usage rows (`.desktop-metric`) are the same markup and styles at every width.
 
 ## Tokens

@@ -37,11 +37,8 @@
 }
 
 .account-card-header-actions {
-  display: flex;
   flex-direction: row;
-  align-items: flex-end;
   justify-content: flex-end;
-  gap: 8px;
   flex-shrink: 0;
   flex-wrap: nowrap;
   margin-left: auto;
@@ -49,30 +46,17 @@
 
 .account-card-header-meta {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
   flex-shrink: 0;
 }
 
 .account-card-action-stack {
-  display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: flex-end;
-  gap: 8px;
   flex-shrink: 0;
   margin: 0;
-}
-
-.account-card-name-actions {
-  margin: 0;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
 }
 
 .account-card-action {
@@ -346,13 +330,6 @@
   position: absolute;
 }
 
-/* Sidebar heading actions: + Group button and H / W window toggle buttons */
-.provider-sidebar-heading {
-  position: relative;
-  z-index: 1000;
-  overflow: visible;
-}
-
 .account-usage-metric {
   display: block;
 }
@@ -451,9 +428,6 @@
    badge), so lift it until the badge, not the whole column, is centered on them.
    The phone layout lays this out differently and resets the margin. */
 @media (min-width: 861px) {
-  .account-card-header-meta {
-    margin-bottom: 4px;
-  }
   .dashboard-header .dashboard-title-row:has(.edit-bucket-title-btn) {
     height: calc(15px * 1.15);
   }

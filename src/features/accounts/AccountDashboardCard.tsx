@@ -2,14 +2,11 @@ import { useId, useRef, useState } from "react";
 import { busyKey, REFRESH_ALL_KEY, type BusyKeys } from "../../shared/lib/busy";
 import { isCardCollapsedOnPage, setCardCollapsedOnPage } from "../layout/dashboard-page-state";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   BellIcon,
   CheckIcon,
   CloseIcon,
   EditIcon,
   RefreshIcon,
-  TrashIcon,
 } from "../../shared/ui/icons";
 import { ProviderIcon } from "../../shared/ui/ProviderIcon";
 import {
@@ -479,41 +476,7 @@ export function AccountDashboardCard({
             </div>
             <div className="account-card-action-stack">
               <p className="account-card-updated">{updatedAtLabel}</p>
-              <div className="account-card-action-row">
-              <div className="account-card-name-actions desktop-only">
-              {onMove ? (
-                <>
-                  <button
-                    type="button"
-                    className="account-card-action move-action"
-                    data-tooltip="Move up"
-                    aria-label={`Move ${account.label} up`}
-                    disabled={cardBusy || !canMoveUp}
-                    onClick={() => requestMove(-1)}
-                  ><ArrowUpIcon /></button>
-                  <button
-                    type="button"
-                    className="account-card-action move-action"
-                    data-tooltip="Move down"
-                    aria-label={`Move ${account.label} down`}
-                    disabled={cardBusy || !canMoveDown}
-                    onClick={() => requestMove(1)}
-                  ><ArrowDownIcon /></button>
-                </>
-              ) : null}
-              {refreshButton}
-              {alertsButton}
-              <button
-                type="button"
-                className="account-card-action remove-action"
-                data-tooltip="Remove this account"
-                aria-label={`Remove ${account.label}`}
-                disabled={cardBusy}
-                onClick={onRemove}
-              >{isRemoving ? <span className="mini-spinner" /> : <TrashIcon />}</button>
-             </div>
-              {cardMenu}
-              </div>
+              <div className="account-card-action-row">{cardMenu}</div>
             </div>
           </div>
         )}

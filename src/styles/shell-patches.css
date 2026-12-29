@@ -259,8 +259,6 @@ textarea {
    The base dashboard intentionally uses a compact density; these overrides keep
    the same layout while ensuring important text is readable at normal Windows
    display scaling. */
-
-.brand strong { font-size: 15px; }
 .eyebrow { font-size: 11px; }
 .button { padding-inline: 15px; }
 .settings-row { min-height: 0; padding: 12px 19px; }
@@ -595,35 +593,6 @@ body.sidebar-resizing * {
 /* ==========================================================================
    app-shell-polish (was app-shell-polish.css)
    ========================================================================== */
-/* Public-name and sidebar interaction polish loaded after the legacy layout layers. */
-.brand {
-  display: none !important;
-}
 
 /* Desktop: show the app title above the sidebar navigation with the same
    style and vertical position as the "All Accounts" eyebrow heading. */
-@media (min-width: 861px) {
-  .obsidian-shell .sidebar .brand {
-    display: flex !important;
-    align-items: center;
-    min-height: 0;
-    /* 18px sidebar padding-top + 6px = 24px, matching .dashboard-content
-       padding-top so the baselines sit on the same horizontal line. Bottom
-       spacing lives on .provider-sidebar-heading so the + Account / + Group
-       buttons sit equally between the title and the account list. */
-    padding: 6px 14px 0;
-    margin: 0;
-  }
-  .obsidian-shell .sidebar .brand .brand-mark {
-    display: none;
-  }
-  .obsidian-shell .sidebar .brand strong {
-    /* Must stay in lockstep with .dashboard-header h1.eyebrow */
-    font-size: 15px;
-    line-height: 1.15;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--purple-accent);
-  }
-}

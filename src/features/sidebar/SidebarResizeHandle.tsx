@@ -4,20 +4,16 @@ import {
   DEFAULT_DESKTOP_SIDEBAR_WIDTH,
   DEFAULT_MOBILE_SIDEBAR_WIDTH,
   defaultSidebarWidth,
-  FALLBACK_MIN_SIDEBAR_WIDTH,
   KEYBOARD_STEP,
   maxSidebarWidth,
   measureAccountCardMinWidth,
   measureMainMinWidth,
   measureMeterFitWidth,
-  measureMinSidebarWidth,
   measureNavAlignedWidth,
   measureSyncLineFitWidth,
-  measureToggleLineWidth,
+  MIN_SIDEBAR_WIDTH,
   MOBILE_OVERLAY_QUERY,
-  sidebarFitWidth,
   sidebarMetersStack,
-  sidebarToggleStacks,
 } from "./sidebar-width";
 import { storageGet, storageSet, STORAGE_KEYS } from "../../shared/lib/storage";
 import { isReordering, subscribeReordering } from "../../shared/lib/reorder-activity";
@@ -43,20 +39,18 @@ export function SidebarResizeHandle({
   sidebarRef: RefObject<HTMLElement | null>;
 }) {
   const handleRef = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useState({ min: FALLBACK_MIN_SIDEBAR_WIDTH, max: 720, now: DEFAULT_DESKTOP_SIDEBAR_WIDTH });
+  const [range, setRange] = useState({ min: MIN_SIDEBAR_WIDTH, max: 720, now: DEFAULT_DESKTOP_SIDEBAR_WIDTH });
   const [dragging, setDragging] = useState(false);
-  // Width per layout, and the sidebar's measured minimum. Refs: they change without needing a render.
+  // Width per layout. Refs: they change without needing a render.
   const savedDesktop = useRef(readSavedWidth(STORAGE_KEYS.sidebarWidthDesktop));
   const savedMobile = useRef(readSavedWidth(STORAGE_KEYS.sidebarWidthMobile));
   const widths = useRef({
     desktop: savedDesktop.current ?? DEFAULT_DESKTOP_SIDEBAR_WIDTH,
     mobile: savedMobile.current ?? DEFAULT_MOBILE_SIDEBAR_WIDTH,
   });
-  const minWidth = useRef(FALLBACK_MIN_SIDEBAR_WIDTH);
   // What the main area needs so account card headers stay on one line. The last measured value is
   // kept while no card is on screen (Usage or Settings), so coming back to Accounts does not wrap.
   const mainMinWidth = useRef<number | null>(null);
-  const toggleLineWidth = useRef<number | null>(null);
   const meterFitWidth = useRef<number | null>(null);
   const fitWidth = useRef<number | null>(null);
   const currentWidth = useRef(isOverlay() ? widths.current.mobile : widths.current.desktop);
@@ -73,24 +67,23 @@ export function SidebarResizeHandle({
       overlay: isOverlay(),
       viewportWidth: window.innerWidth,
       shellWidth: shell?.clientWidth ?? window.innerWidth,
-      min: minWidth.current,
+      min: MIN_SIDEBAR_WIDTH,
     };
     const roomMax = maxSidebarWidth(input);
     const max = keepCardsOnOneLine
       ? Math.max(maxSidebarWidth({ ...input, mainMin: mainMinWidth.current }), Math.min(keepCardsOnOneLine.from, roomMax))
       : roomMax;
-    return { max, floor: Math.min(minWidth.current, max) };
+    return { max, floor: Math.min(MIN_SIDEBAR_WIDTH, max) };
   }, [shellRef]);
 
   const applyWidth = useCallback((next: number, persist = false, keepCardsOnOneLine?: { from: number }) => {
     const { max, floor } = limits(keepCardsOnOneLine);
-    const width = clampSidebarWidth(next, minWidth.current, max);
+    const width = clampSidebarWidth(next, MIN_SIDEBAR_WIDTH, max);
     currentWidth.current = width;
     if (isOverlay()) widths.current.mobile = width;
     else widths.current.desktop = width;
     document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
     if (!isOverlay()) keepWindowWideEnough(width, mainMinWidth.current);
-    document.documentElement.toggleAttribute("data-sidebar-toggle-stacked", sidebarToggleStacks(width, toggleLineWidth.current));
     document.documentElement.toggleAttribute("data-sidebar-meters-stacked", sidebarMetersStack(width, meterFitWidth.current));
     setRange({ min: floor, max, now: width });
     if (persist) storageSet(storageKey(), String(width));
@@ -99,7 +92,6 @@ export function SidebarResizeHandle({
   const refreshMeasurements = useCallback(() => {
     const sidebar = sidebarRef.current;
     if (!sidebar) return;
-    minWidth.current = measureMinSidebarWidth(sidebar);
     const shell = shellRef.current;
     // The account card list goes to two columns only where a card this wide fits in each
     // (accounts-layout.css). Kept while no card is on screen, like the main area's minimum.
@@ -107,12 +99,11 @@ export function SidebarResizeHandle({
     if (cardMin !== null) document.documentElement.style.setProperty("--account-card-min", `${cardMin}px`);
     const mainMin = shell ? measureMainMinWidth(shell, cardMin) : null;
     if (mainMin !== null) mainMinWidth.current = mainMin;
-    toggleLineWidth.current = measureToggleLineWidth(sidebar);
     // On a wide window the default lines the cards up with the top bar's page switch; on the phone
-    // overlay it fits the sync line and the L / U row. Both also leave the meters room.
+    // overlay it fits the sync line. Both also leave the meters room.
     const lineWidth =
       (shell ? measureNavAlignedWidth(shell, sidebar) : null) ??
-      sidebarFitWidth(measureSyncLineFitWidth(sidebar), toggleLineWidth.current);
+      measureSyncLineFitWidth(sidebar);
     // Never narrower than the meters need, so "7D BOT 100%" does not wrap.
     const meterWidth = measureMeterFitWidth(sidebar);
     meterFitWidth.current = meterWidth;
@@ -257,7 +248,6 @@ export function SidebarResizeHandle({
   useEffect(() => () => {
     stopFollowing.current?.();
     document.body.classList.remove("sidebar-resizing");
-    document.documentElement.removeAttribute("data-sidebar-toggle-stacked");
     document.documentElement.removeAttribute("data-sidebar-meters-stacked");
   }, []);
 
@@ -310,7 +300,7 @@ export function SidebarResizeHandle({
     let next: number | null = null;
     if (event.key === "ArrowLeft") next = currentWidth.current - KEYBOARD_STEP;
     if (event.key === "ArrowRight") next = currentWidth.current + KEYBOARD_STEP;
-    if (event.key === "Home") next = minWidth.current;
+    if (event.key === "Home") next = MIN_SIDEBAR_WIDTH;
     if (next === null && event.key !== "End") return;
     event.preventDefault();
     refreshMeasurements();

@@ -127,7 +127,7 @@ export function DailyBars({
   resets,
   resetUsedPercent,
   period,
-  limit = "weekly",
+  windowKind = "weekly",
 }: {
   /** Names the chart in the summary: the account, and the limit when the account has several. */
   name: string;
@@ -140,7 +140,7 @@ export function DailyBars({
   resetUsedPercent?: readonly (number | null)[];
   period: ActivityPeriod;
   /** Which limit the bars chart, for the wording of the reset markers and the table. */
-  limit?: "weekly" | "monthly";
+  windowKind?: "weekly" | "monthly";
 }) {
   const axis = yAxis(days);
   const gap = GAP_PX[period];
@@ -252,7 +252,7 @@ export function DailyBars({
             )}
             <span
               className={["activity-reset-hit", tooltipSide(acrossPage(marker.position))].filter(Boolean).join(" ")}
-              data-tooltip={resetTooltip(marker, limit)}
+              data-tooltip={resetTooltip(marker, windowKind)}
             />
           </span>
         ))}
@@ -321,7 +321,7 @@ export function DailyBars({
           <thead>
             <tr>
               <th scope="col">Day</th>
-              <th scope="col">{limit === "monthly" ? "Monthly" : "Weekly"} limit used</th>
+              <th scope="col">{windowKind === "monthly" ? "Monthly" : "Weekly"} limit used</th>
             </tr>
           </thead>
           <tbody>

@@ -44,6 +44,22 @@ function rgbTriplet([r, g, b]: Rgb): string {
   return `${clampByte(r)} ${clampByte(g)} ${clampByte(b)}`;
 }
 
+/** Hue in degrees of an RGB color in `[0, 1]`, given its largest channel and its chroma `d` (above 0). */
+export function hueOf([r, g, b]: Rgb, max: number, d: number): number {
+  let sector = (r - g) / d + 4;
+  if (max === r) sector = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) sector = (b - r) / d + 2;
+  return sector * 60;
+}
+
+/** The RGB color with hue `h`, chroma `c` and darkest channel `m` (`c` and `m` in `[0, 1]`), unrounded. */
+export function rgbFromHue(h: number, c: number, m: number): Rgb {
+  const hn = ((h % 360) + 360) % 360;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const sectors: Rgb[] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]];
+  return sectors[Math.floor(hn / 60)].map((v) => (v + m) * 255) as Rgb;
+}
+
 function rgbToHsl([r, g, b]: Rgb): Hsl {
   const rn = r / 255;
   const gn = g / 255;
@@ -54,30 +70,14 @@ function rgbToHsl([r, g, b]: Rgb): Hsl {
   if (max === min) return [0, 0, l];
   const d = max - min;
   const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h = 0;
-  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
-  else if (max === gn) h = (bn - rn) / d + 2;
-  else h = (rn - gn) / d + 4;
-  return [h * 60, s, l];
+  return [hueOf([rn, gn, bn], max, d), s, l];
 }
 
 function hslToRgb([h, s, l]: Hsl): Rgb {
-  const hn = ((h % 360) + 360) % 360;
   const sc = Math.max(0, Math.min(1, s));
   const lc = Math.max(0, Math.min(1, l));
   const c = (1 - Math.abs(2 * lc - 1)) * sc;
-  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
-  const m = lc - c / 2;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (hn < 60) [r, g, b] = [c, x, 0];
-  else if (hn < 120) [r, g, b] = [x, c, 0];
-  else if (hn < 180) [r, g, b] = [0, c, x];
-  else if (hn < 240) [r, g, b] = [0, x, c];
-  else if (hn < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  return [clampByte((r + m) * 255), clampByte((g + m) * 255), clampByte((b + m) * 255)];
+  return rgbFromHue(h, c, lc - c / 2).map(clampByte) as Rgb;
 }
 
 function relativeLuminance([r, g, b]: Rgb): number {
@@ -160,59 +160,45 @@ export function deriveAccentTokens(hex: string, theme: ResolvedTheme): Record<Ac
   const lineDelta = l > 0.62 ? -0.15 : 0.16;
   const fillHoverRgb = hslToRgb([h, Math.min(1, s * 1.02), Math.max(0.12, Math.min(0.92, l + hoverDelta))]);
   const fillLineRgb = hslToRgb([h, Math.min(1, s * 0.96), Math.max(0.18, Math.min(0.95, l + lineDelta))]);
-  const onFillHex = contrastingTextOnFill(hex);
 
+  let accentRgb: Rgb;
+  let textRgb: Rgb;
+  let inkRgb: Rgb;
+  let chipRgb: Rgb;
+  let chipActiveRgb: Rgb;
+  let surfaceRgb: Rgb;
+  let surfaceActiveRgb: Rgb;
   if (isLight) {
     const accentSat = s > 0.08 ? Math.max(s, 0.58) : s;
-    const accentRgb = ensureContrast(h, accentSat, Math.min(l, 0.48), LIGHT_CARD_BG, 4.5, -1);
-    const surfaceRgb = hslToRgb([h, Math.min(s, 0.52), 0.94]);
-    const surfaceActiveRgb = hslToRgb([h, Math.min(s, 0.56), 0.89]);
-    const textRgb = ensureContrast(h, accentSat, Math.min(l, 0.44), surfaceRgb, 4.5, -1);
-    const inkRgb = ensureContrast(h, Math.min(s, 0.65), 0.28, LIGHT_CARD_BG, 7, -1);
-    const chipRgb = ensureContrast(h, Math.min(s, 0.65), 0.3, LIGHT_CARD_BG, 6.5, -1);
-    const chipActiveRgb = ensureContrast(h, Math.min(s, 0.68), 0.26, LIGHT_CARD_BG, 7, -1);
-    const onTextHex = contrastingTextOnFill(rgbToHex(textRgb));
-
-    return {
-      "--purple-fill": hex,
-      "--purple-fill-hover": rgbToHex(fillHoverRgb),
-      "--purple-fill-line": rgbToHex(fillLineRgb),
-      "--purple-fill-rgb": rgbTriplet(fillRgb),
-      "--purple-on-fill": onFillHex,
-      "--purple-accent": rgbToHex(accentRgb),
-      "--purple-accent-rgb": rgbTriplet(accentRgb),
-      "--purple-text": rgbToHex(textRgb),
-      "--purple-text-rgb": rgbTriplet(textRgb),
-      "--purple-on-text": onTextHex,
-      "--purple-ink": rgbToHex(inkRgb),
-      "--purple-chip": rgbToHex(chipRgb),
-      "--purple-chip-active": rgbToHex(chipActiveRgb),
-      "--purple-surface": rgbToHex(surfaceRgb),
-      "--purple-surface-active": rgbToHex(surfaceActiveRgb),
-    };
+    accentRgb = ensureContrast(h, accentSat, Math.min(l, 0.48), LIGHT_CARD_BG, 4.5, -1);
+    surfaceRgb = hslToRgb([h, Math.min(s, 0.52), 0.94]);
+    surfaceActiveRgb = hslToRgb([h, Math.min(s, 0.56), 0.89]);
+    textRgb = ensureContrast(h, accentSat, Math.min(l, 0.44), surfaceRgb, 4.5, -1);
+    inkRgb = ensureContrast(h, Math.min(s, 0.65), 0.28, LIGHT_CARD_BG, 7, -1);
+    chipRgb = ensureContrast(h, Math.min(s, 0.65), 0.3, LIGHT_CARD_BG, 6.5, -1);
+    chipActiveRgb = ensureContrast(h, Math.min(s, 0.68), 0.26, LIGHT_CARD_BG, 7, -1);
+  } else {
+    const accentSat = s > 0.08 ? Math.min(1, Math.max(s, 0.65)) : s;
+    accentRgb = ensureContrast(h, accentSat, Math.max(l, 0.68), DARK_CARD_BG, 4.5, 1);
+    surfaceRgb = hslToRgb([h, Math.min(s, 0.28), 0.18]);
+    surfaceActiveRgb = hslToRgb([h, Math.min(s, 0.36), 0.23]);
+    textRgb = ensureContrast(h, Math.min(s, 0.85), 0.84, surfaceRgb, 7, 1);
+    inkRgb = hslToRgb([h, Math.min(s, 0.45), 0.97]);
+    chipRgb = hslToRgb([h, Math.min(s, 0.85), 0.89]);
+    chipActiveRgb = hslToRgb([h, Math.min(s, 0.85), 0.81]);
   }
-
-  const accentSat = s > 0.08 ? Math.min(1, Math.max(s, 0.65)) : s;
-  const surfaceRgb = hslToRgb([h, Math.min(s, 0.28), 0.18]);
-  const surfaceActiveRgb = hslToRgb([h, Math.min(s, 0.36), 0.23]);
-  const accentRgb = ensureContrast(h, accentSat, Math.max(l, 0.68), DARK_CARD_BG, 4.5, 1);
-  const textRgb = ensureContrast(h, Math.min(s, 0.85), 0.84, surfaceRgb, 7, 1);
-  const onTextHex = contrastingTextOnFill(rgbToHex(textRgb));
-  const inkRgb = hslToRgb([h, Math.min(s, 0.45), 0.97]);
-  const chipRgb = hslToRgb([h, Math.min(s, 0.85), 0.89]);
-  const chipActiveRgb = hslToRgb([h, Math.min(s, 0.85), 0.81]);
 
   return {
     "--purple-fill": hex,
     "--purple-fill-hover": rgbToHex(fillHoverRgb),
     "--purple-fill-line": rgbToHex(fillLineRgb),
     "--purple-fill-rgb": rgbTriplet(fillRgb),
-    "--purple-on-fill": onFillHex,
+    "--purple-on-fill": contrastingTextOnFill(hex),
     "--purple-accent": rgbToHex(accentRgb),
     "--purple-accent-rgb": rgbTriplet(accentRgb),
     "--purple-text": rgbToHex(textRgb),
     "--purple-text-rgb": rgbTriplet(textRgb),
-    "--purple-on-text": onTextHex,
+    "--purple-on-text": contrastingTextOnFill(rgbToHex(textRgb)),
     "--purple-ink": rgbToHex(inkRgb),
     "--purple-chip": rgbToHex(chipRgb),
     "--purple-chip-active": rgbToHex(chipActiveRgb),

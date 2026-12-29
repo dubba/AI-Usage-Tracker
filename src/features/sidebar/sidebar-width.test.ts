@@ -9,9 +9,7 @@ import {
   measureMeterFitWidth,
   measureNavAlignedWidth,
   MAX_SIDEBAR_WIDTH,
-  sidebarFitWidth,
   sidebarMetersStack,
-  sidebarToggleStacks,
 } from "./sidebar-width";
 
 describe("maxSidebarWidth", () => {
@@ -49,24 +47,6 @@ describe("clampSidebarWidth", () => {
   });
 });
 
-describe("sidebarFitWidth", () => {
-  it("uses the wider of the sync line and the L / U row", () => {
-    expect(sidebarFitWidth(360, 305)).toBe(360);
-    expect(sidebarFitWidth(280, 305)).toBe(305);
-    expect(sidebarFitWidth(360, null)).toBe(360);
-    expect(sidebarFitWidth(null, 305)).toBe(305);
-    expect(sidebarFitWidth(null, null)).toBeNull();
-  });
-});
-
-describe("sidebarToggleStacks", () => {
-  it("keeps the L / U toggle on the shared line at exactly the fit width", () => {
-    expect(sidebarToggleStacks(286, 286)).toBe(false);
-    expect(sidebarToggleStacks(285, 286)).toBe(true);
-    expect(sidebarToggleStacks(286, null)).toBe(false);
-  });
-});
-
 describe("sidebarMetersStack", () => {
   it("keeps meters on one line at or above the fit width", () => {
     expect(sidebarMetersStack(286, 286)).toBe(false);
@@ -81,7 +61,6 @@ describe("defaultSidebarWidth", () => {
     expect(defaultSidebarWidth(false)).toBe(DEFAULT_DESKTOP_SIDEBAR_WIDTH);
     expect(DEFAULT_MOBILE_SIDEBAR_WIDTH).toBe(300);
     expect(DEFAULT_DESKTOP_SIDEBAR_WIDTH).toBe(300);
-    expect(sidebarToggleStacks(DEFAULT_MOBILE_SIDEBAR_WIDTH, 286)).toBe(false);
   });
 });
 
