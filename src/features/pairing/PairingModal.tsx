@@ -619,7 +619,7 @@ export function PairingModal({
       open={askReceiverNetwork || askSenderNetwork}
       kicker="Sync devices"
       className="discoverable-dialog"
-      title="Allow Local Network Access"
+      title="Allow Local Network"
       richBody
       body={
         <>
@@ -629,7 +629,7 @@ export function PairingModal({
         </>
       }
       splitActions
-      cancelLabel={askSenderNetwork ? `Use ${nearbyName ?? "AirDrop"} Instead` : "Not Now"}
+      cancelLabel={askSenderNetwork ? `Use ${nearbyName ?? "AirDrop"}` : "Not Now"}
       confirmLabel="Open Settings"
       confirmDanger={false}
       onConfirm={() => {

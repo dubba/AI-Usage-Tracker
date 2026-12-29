@@ -1257,7 +1257,7 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
 });
 
 describe("a Mac or iPhone that keeps the app off the local network", () => {
-  const TITLE = "Allow Local Network Access";
+  const TITLE = "Allow Local Network";
   const waiting = (networkBlocked: boolean) =>
     ({ status: "hostWaiting", data: { ...HOST_INIT, networkBlocked } }) as PairingStatus;
 
@@ -1266,7 +1266,10 @@ describe("a Mac or iPhone that keeps the app off the local network", () => {
     await press("Receive on this device");
     await emit(waiting(true));
     expect(popupTitle()).toBe(TITLE);
-    expect(popup()?.textContent).toContain("If macOS is asking, click Allow.");
+    expect(popup()?.textContent).toContain("AI Usage Tracker needs permission to find nearby devices over Wi-Fi.");
+    expect(popup()?.textContent).toContain(
+      "Select Allow if prompted, or turn on Local Network in Settings and return here.",
+    );
     await pressIn("Open Settings");
     expect(api.openNetworkSettings).toHaveBeenCalledTimes(1);
     expect(popupTitle()).toBe(TITLE);
@@ -1291,7 +1294,6 @@ describe("a Mac or iPhone that keeps the app off the local network", () => {
     render();
     await press("Receive on this device");
     await emit(waiting(true));
-    expect(popup()?.textContent).toContain("If iPhone is asking, tap Allow.");
     await pressIn("Not Now");
     expect(popup()).toBeNull();
     await emit(waiting(false));
@@ -1307,6 +1309,7 @@ describe("a Mac or iPhone that keeps the app off the local network", () => {
     typeInto(document.getElementById("pairing-join-code-input") as HTMLInputElement, CODE);
     await settle();
     expect(popupTitle()).toBe(TITLE);
+    expect(popup()?.textContent).toContain("in Settings, then return and select Connect.");
     expect(api.sendFile).not.toHaveBeenCalled();
   }
 
@@ -1332,7 +1335,7 @@ describe("a Mac or iPhone that keeps the app off the local network", () => {
 
   it("sends by AirDrop when the sender prefers that", async () => {
     await sendRefused();
-    await pressIn("Use AirDrop Instead");
+    await pressIn("Use AirDrop");
     expect(api.sendFile).toHaveBeenCalledTimes(1);
     expect(api.sendFile.mock.calls[0][0]).toBe(CODE);
   });

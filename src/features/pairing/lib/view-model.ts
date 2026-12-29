@@ -78,20 +78,18 @@ export function receiveVisibilityHelp(): ReceiveVisibilityHelp | null {
  * itself only once, so afterwards only Settings can turn it on.
  */
 export function networkAccessHelp(sending: boolean): TextRun[][] {
-  const steps: TextRun[] = isIOS()
-    ? ["If iPhone is asking, tap ", { strong: "Allow" }, ". If not, open Settings and turn on ", { strong: "Local Network" }]
-    : [
-        "If macOS is asking, click ",
-        { strong: "Allow" },
-        ". If not, open Settings, choose ",
-        { strong: "Local Network" },
-        " and turn on ",
-        { strong: "AI Usage Tracker" },
-      ];
-  const then: TextRun[] = sending ? [", then return here and choose ", { strong: "Connect" }, "."] : [", then return here."];
+  const steps: TextRun[] = [
+    "Select ",
+    { strong: "Allow" },
+    " if prompted, or turn on ",
+    { strong: "Local Network" },
+    " in Settings",
+  ];
   return [
-    ["AI Usage Tracker needs local network access to sync over Wi-Fi."],
-    [...steps, ...then],
+    ["AI Usage Tracker needs permission to find nearby devices over Wi-Fi."],
+    sending
+      ? [...steps, ", then return and select ", { strong: "Connect" }, "."]
+      : [...steps, " and return here."],
   ];
 }
 
