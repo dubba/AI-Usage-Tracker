@@ -7,6 +7,7 @@ import { DataSection } from "./DataSection";
 import { GeneralSection } from "./GeneralSection";
 import { UpdatesSection } from "./UpdatesSection";
 import { SETTINGS_JUMP_SECTIONS, type SettingsSectionId } from "./settings-sections";
+import { listen } from "../../shared/lib/listen";
 import "./settings-layout.css";
 
 /**
@@ -108,16 +109,11 @@ export function SettingsView({
       onActiveSectionChange(current);
     };
 
-    scroller.addEventListener("wheel", releaseProgrammaticLock, { passive: true });
-    scroller.addEventListener("touchstart", releaseProgrammaticLock, { passive: true });
-    scroller.addEventListener("pointerdown", releaseProgrammaticLock, { passive: true });
-    scroller.addEventListener("scroll", updateActiveFromScroll, { passive: true });
-    return () => {
-      scroller.removeEventListener("wheel", releaseProgrammaticLock);
-      scroller.removeEventListener("touchstart", releaseProgrammaticLock);
-      scroller.removeEventListener("pointerdown", releaseProgrammaticLock);
-      scroller.removeEventListener("scroll", updateActiveFromScroll);
-    };
+    const passive = { passive: true };
+    return listen(
+      [scroller, "wheel touchstart pointerdown", releaseProgrammaticLock, passive],
+      [scroller, "scroll", updateActiveFromScroll, passive],
+    );
   }, [onActiveSectionChange]);
 
   return (

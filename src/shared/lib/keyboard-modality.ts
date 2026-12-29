@@ -1,3 +1,5 @@
+import { listen } from "./listen";
+
 /**
  * Marks the page while it is being used from a keyboard, so touch screens can show the focus ring
  * only then. A phone never presses Tab, and focus the app moves by script must not draw a ring
@@ -14,11 +16,9 @@ export function watchKeyboardModality(root: HTMLElement = document.documentEleme
   const onPointerDown = () => {
     delete root.dataset.keyboardNav;
   };
-  window.addEventListener("keydown", onKeyDown, true);
-  window.addEventListener("pointerdown", onPointerDown, true);
+  const stop = listen([window, "keydown", onKeyDown, { capture: true }], [window, "pointerdown", onPointerDown, { capture: true }]);
   return () => {
-    window.removeEventListener("keydown", onKeyDown, true);
-    window.removeEventListener("pointerdown", onPointerDown, true);
+    stop();
     delete root.dataset.keyboardNav;
   };
 }

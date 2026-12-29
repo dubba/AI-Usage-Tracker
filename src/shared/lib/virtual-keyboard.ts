@@ -1,4 +1,5 @@
 import { isMobileDevice } from "./platform";
+import { listen } from "./listen";
 
 const KEYBOARD_HEIGHT_VAR = "--visual-keyboard-height";
 /** Smaller viewport shrinkage than this is browser chrome (address bar), not a keyboard. */
@@ -56,11 +57,6 @@ function checkAll(): void {
 }
 
 function startListening(): () => void {
-  const vv = window.visualViewport;
-  vv?.addEventListener("resize", checkAll);
-  vv?.addEventListener("scroll", checkAll);
-  window.addEventListener("resize", checkAll);
-
   const observer = new MutationObserver(checkAll);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
 
@@ -72,17 +68,15 @@ function startListening(): () => void {
     }, ms);
     timers.add(id);
   };
-  const handleFocusIn = recheckAfter(FOCUS_IN_RECHECK_MS);
-  const handleFocusOut = recheckAfter(FOCUS_OUT_RECHECK_MS);
-  window.addEventListener("focusin", handleFocusIn);
-  window.addEventListener("focusout", handleFocusOut);
+  const stop = listen(
+    [window.visualViewport, "resize scroll", checkAll],
+    [window, "resize", checkAll],
+    [window, "focusin", recheckAfter(FOCUS_IN_RECHECK_MS)],
+    [window, "focusout", recheckAfter(FOCUS_OUT_RECHECK_MS)],
+  );
 
   return () => {
-    vv?.removeEventListener("resize", checkAll);
-    vv?.removeEventListener("scroll", checkAll);
-    window.removeEventListener("resize", checkAll);
-    window.removeEventListener("focusin", handleFocusIn);
-    window.removeEventListener("focusout", handleFocusOut);
+    stop();
     observer.disconnect();
     timers.forEach((id) => window.clearTimeout(id));
     timers.clear();

@@ -5,6 +5,7 @@ import { clearDragArtifacts, enterDragVisuals, moveFloat, prepareDrag, settleVis
 import { storeSidebarGroupOrder } from "../sidebar/sidebar-order";
 import { announceReorder } from "../../shared/lib/events";
 import type { ActiveDrag, PointerCandidate } from "./types";
+import { listen } from "../../shared/lib/listen";
 
 const DRAG_THRESHOLD_PX = 5;
 const TOUCH_CANCEL_MOVE_PX = 8;
@@ -46,6 +47,12 @@ function beginVisualDrag(clientX: number, clientY: number, candidate: PointerCan
   dragStartedAt = Date.now();
   enterDragVisuals(drag, candidate.pointerType, () => dragState === drag);
   return drag;
+}
+
+function clearLongPress(): void {
+  if (pointerCandidate?.longPressTimer == null) return;
+  window.clearTimeout(pointerCandidate.longPressTimer);
+  pointerCandidate.longPressTimer = null;
 }
 
 function clearAbandonedDragTimer(): void {
@@ -124,9 +131,7 @@ function beginPointerCandidate(event: PointerEvent): void {
   const drag = dragFromPointerTarget(target);
   if (!drag) return;
 
-  if (pointerCandidate?.longPressTimer != null) {
-    window.clearTimeout(pointerCandidate.longPressTimer);
-  }
+  clearLongPress();
 
   const isTouch = event.pointerType === "touch" || event.pointerType === "pen";
   const isInteractive = isInteractivePointerTarget(target);
@@ -171,7 +176,7 @@ function movePointerCandidate(event: PointerEvent): void {
     if (dragState) {
       finishDrag(true);
     } else {
-      if (pointerCandidate.longPressTimer != null) window.clearTimeout(pointerCandidate.longPressTimer);
+      clearLongPress();
       pointerCandidate = null;
       clearPressCursor();
     }
@@ -190,33 +195,20 @@ function movePointerCandidate(event: PointerEvent): void {
 
     if (isTouch) {
       if (distance > TOUCH_CANCEL_MOVE_PX) {
-        if (pointerCandidate.longPressTimer != null) {
-          window.clearTimeout(pointerCandidate.longPressTimer);
-          pointerCandidate.longPressTimer = null;
-        }
+        clearLongPress();
         pointerCandidate = null;
-      }
-      return;
-    }
-
-    if (pointerCandidate.isInteractive) {
-      if (distance < DRAG_THRESHOLD_PX) return;
-      if (pointerCandidate.longPressTimer != null) {
-        window.clearTimeout(pointerCandidate.longPressTimer);
-        pointerCandidate.longPressTimer = null;
-      }
-      if (!beginVisualDrag(event.clientX, event.clientY, pointerCandidate)) {
-        pointerCandidate = null;
-        return;
       }
       return;
     }
 
     if (distance < DRAG_THRESHOLD_PX) return;
+    clearLongPress();
+    const { isInteractive } = pointerCandidate;
     if (!beginVisualDrag(event.clientX, event.clientY, pointerCandidate)) {
       pointerCandidate = null;
       return;
     }
+    if (isInteractive) return;
   }
 
   const drag = dragState;
@@ -230,10 +222,7 @@ function movePointerCandidate(event: PointerEvent): void {
 
 function endPointerCandidate(event: PointerEvent): void {
   if (!pointerCandidate || pointerCandidate.pointerId !== event.pointerId) return;
-  if (pointerCandidate.longPressTimer != null) {
-    window.clearTimeout(pointerCandidate.longPressTimer);
-    pointerCandidate.longPressTimer = null;
-  }
+  clearLongPress();
   if (!dragState) {
     pointerCandidate = null;
     clearPressCursor();
@@ -246,10 +235,7 @@ function endPointerCandidate(event: PointerEvent): void {
 
 function cancelPointerCandidate(event?: PointerEvent): void {
   if (event && pointerCandidate && pointerCandidate.pointerId !== event.pointerId) return;
-  if (pointerCandidate?.longPressTimer != null) {
-    window.clearTimeout(pointerCandidate.longPressTimer);
-    pointerCandidate.longPressTimer = null;
-  }
+  clearLongPress();
   if (!dragState) {
     pointerCandidate = null;
     clearPressCursor();
@@ -287,20 +273,14 @@ function onTouchMove(event: TouchEvent): void {
       touch.clientY - pointerCandidate.startY,
     );
     if (distance > TOUCH_CANCEL_MOVE_PX) {
-      if (pointerCandidate.longPressTimer != null) {
-        window.clearTimeout(pointerCandidate.longPressTimer);
-        pointerCandidate.longPressTimer = null;
-      }
+      clearLongPress();
       pointerCandidate = null;
     }
   }
 }
 
 function onTouchEnd(event: TouchEvent): void {
-  if (pointerCandidate?.longPressTimer != null) {
-    window.clearTimeout(pointerCandidate.longPressTimer);
-    pointerCandidate.longPressTimer = null;
-  }
+  clearLongPress();
   if (dragState) {
     if (event.cancelable) {
       event.preventDefault();
@@ -313,10 +293,7 @@ function onTouchEnd(event: TouchEvent): void {
 }
 
 function onTouchCancel(event: TouchEvent): void {
-  if (pointerCandidate?.longPressTimer != null) {
-    window.clearTimeout(pointerCandidate.longPressTimer);
-    pointerCandidate.longPressTimer = null;
-  }
+  clearLongPress();
   if (dragState) {
     if (event.touches.length > 0) return;
     // Adding touch-action:none when the drag starts can emit a synthetic cancel, so a cancel this
@@ -351,31 +328,19 @@ export function installDashboardReorder(): () => void {
   const onContextMenu = (event: Event) => {
     if (dragState || droppedWithin(499)) event.preventDefault();
   };
-  const onBlur = () => cancelPointerCandidate();
-
-  document.addEventListener("pointerdown", beginPointerCandidate, true);
-  document.addEventListener("pointermove", movePointerCandidate, { capture: true, passive: false });
-  document.addEventListener("pointerup", endPointerCandidate, { capture: true, passive: false });
-  document.addEventListener("pointercancel", cancelPointerCandidate, true);
-  document.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
-  document.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
-  document.addEventListener("touchcancel", onTouchCancel, { capture: true, passive: false });
-  window.addEventListener("blur", onBlur);
-  document.addEventListener("keydown", onKeyDown, true);
-  document.addEventListener("click", onClickCapture, true);
-  document.addEventListener("contextmenu", onContextMenu, true);
-
-  return () => {
-    document.removeEventListener("pointerdown", beginPointerCandidate, true);
-    document.removeEventListener("pointermove", movePointerCandidate, true);
-    document.removeEventListener("pointerup", endPointerCandidate, true);
-    document.removeEventListener("pointercancel", cancelPointerCandidate, true);
-    document.removeEventListener("touchmove", onTouchMove, true);
-    document.removeEventListener("touchend", onTouchEnd, true);
-    document.removeEventListener("touchcancel", onTouchCancel, true);
-    window.removeEventListener("blur", onBlur);
-    document.removeEventListener("keydown", onKeyDown, true);
-    document.removeEventListener("click", onClickCapture, true);
-    document.removeEventListener("contextmenu", onContextMenu, true);
-  };
+  const capture = { capture: true };
+  const blocking = { capture: true, passive: false };
+  return listen(
+    [document, "pointerdown", beginPointerCandidate, capture],
+    [document, "pointermove", movePointerCandidate, blocking],
+    [document, "pointerup", endPointerCandidate, blocking],
+    [document, "pointercancel", cancelPointerCandidate, capture],
+    [document, "touchmove", onTouchMove, blocking],
+    [document, "touchend", onTouchEnd, blocking],
+    [document, "touchcancel", onTouchCancel, blocking],
+    [window, "blur", () => cancelPointerCandidate()],
+    [document, "keydown", onKeyDown, capture],
+    [document, "click", onClickCapture, capture],
+    [document, "contextmenu", onContextMenu, capture],
+  );
 }

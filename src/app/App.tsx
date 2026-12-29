@@ -14,7 +14,6 @@ import { GROUP_REORDER_HINT_ID } from "../features/sidebar/SidebarGroupRow";
 import "../features/pairing/pairing.css";
 import { persistGroupOrder } from "../features/reorder";
 import { storeSidebarGroupOrder } from "../features/sidebar/sidebar-order";
-import { orderAccounts } from "../features/layout/dashboard-page-state";
 import { DEFAULT_ACCOUNT_REFRESH_MINUTES } from "../shared/lib/constants";
 import { useAccountActions } from "../features/accounts/useAccountActions";
 import { useAppSettings } from "../features/settings/useAppSettings";
@@ -37,6 +36,7 @@ import {
   groupFilterLabel,
   listAccountsUnderProviders,
   moveGroupWithinSection,
+  orderAccounts,
   type SidebarGroup,
 } from "../features/sidebar/sidebar-groups";
 import { moveAnnouncement } from "../features/reorder/reorder-utils";
@@ -144,16 +144,8 @@ export default function App() {
     dispatchModal({ type: "open", modal: { kind: "add", label: account?.label ?? "", provider: account?.provider ?? provider, reconnectAccountId: account?.id } });
   }, []);
 
-  const openNewBucket = useCallback((provider?: Provider | null) => {
-    dispatchModal({ type: "open", modal: { kind: "bucket", bucket: null, provider: provider ?? null, confirmDelete: false } });
-  }, []);
-
-  const openEditBucket = useCallback((bucket: AccountBucket) => {
-    dispatchModal({ type: "open", modal: { kind: "bucket", bucket, provider: bucket.provider, confirmDelete: false } });
-  }, []);
-
-  const openDeleteBucket = useCallback((bucket: AccountBucket) => {
-    dispatchModal({ type: "open", modal: { kind: "bucket", bucket, provider: bucket.provider, confirmDelete: true } });
+  const openBucket = useCallback((bucket: AccountBucket | null, confirmDelete = false) => {
+    dispatchModal({ type: "open", modal: { kind: "bucket", bucket, confirmDelete } });
   }, []);
 
   /** Signing in again: Google AI Studio reconnects through its usage dialog, the rest through Add Account. */
@@ -273,7 +265,7 @@ export default function App() {
 
   // The add buttons and shortcuts start from the provider of the page that is open.
   const addAccountHere = () => openAdd(undefined, selectedGroup.provider ?? undefined);
-  const addGroupHere = () => openNewBucket(selectedGroup.provider);
+  const addGroupHere = () => openBucket(null);
 
   useKeyboardShortcuts(!isMobileDevice(), {
     refreshAll: () => void refreshAll(),
@@ -415,8 +407,8 @@ export default function App() {
           onAddGroup={addGroupHere}
           onOpenPairing={() => setPairingOpen(true)}
           onRefreshAll={refreshAll}
-          onEditBucket={openEditBucket}
-          onDeleteBucket={openDeleteBucket}
+          onEditBucket={openBucket}
+          onDeleteBucket={(bucket) => openBucket(bucket, true)}
           onRefresh={(account) => void refreshOne(account.id)}
           onReconnect={reconnect}
           onConnectGoogleUsage={setGoogleUsageAccount}
@@ -487,7 +479,7 @@ export default function App() {
         onMoveGroup={moveGroup}
         onEditBucket={(bucket) => {
           nav.closeSidebar();
-          openEditBucket(bucket);
+          openBucket(bucket);
         }}
         onRefreshAll={() => void refreshAll()}
       />

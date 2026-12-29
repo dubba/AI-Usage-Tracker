@@ -6,18 +6,14 @@ import { clearCollapsedCards } from "../layout/dashboard-page-state";
  * Toggles Dashboard account cards between full detail and slim single-row summaries.
  * Lives in the desktop Dashboard header, before the Show (% Used / % Left) switch.
  */
-export function CompactDashboardToggle({
-  className = "compact-dashboard-toggle",
-}: {
-  className?: string;
-} = {}) {
+export function CompactDashboardToggle() {
   const [compact, setCompact] = useCompactDashboard();
   const tooltip = compact ? "Switch back to detailed account cards" : "Shrink account cards to a compact single row";
 
   return (
     <button
       type="button"
-      className={`${className}${compact ? " active" : ""}`}
+      className={`compact-dashboard-toggle${compact ? " active" : ""}`}
       aria-pressed={compact}
       aria-label="Compact view"
       data-tooltip={tooltip}

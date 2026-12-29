@@ -12,8 +12,9 @@ import {
   startsGroupInRow,
 } from "../lib/view-model";
 
-import { ArrowLeftIcon, InfoIcon, WifiIcon } from "../../../shared/ui/icons";
+import { InfoIcon, WifiIcon } from "../../../shared/ui/icons";
 import { isMobileDevice } from "../../../shared/lib/platform";
+import { BackButton } from "./BackButton";
 import { SearchingRow } from "./HostCodeView";
 
 /**
@@ -102,14 +103,16 @@ export function CodeEntryView({
   const complete = !hasHoles && isLinkCode(value);
   const length = slots.length;
   const searching = busy && fallback != null;
-  const defaultActiveIndex = complete ? -1 : Math.min(lastFilled + 1, length - 1);
+  /** Where typing goes while no tile is picked: the first empty tile after the last letter. */
+  const nextFree = Math.min(lastFilled + 1, length - 1);
+  const defaultActiveIndex = complete ? -1 : nextFree;
   const activeTileIndex = busy ? -1 : (cursorIndex ?? defaultActiveIndex);
   const displayValue = formatCodeSlots(slots);
 
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el || busy || document.activeElement !== el) return;
-    const target = cursorIndex ?? Math.min(lastFilled + 1, length - 1);
+    const target = cursorIndex ?? nextFree;
     const pos = formattedOffsetForSlot(slots, target);
     if (el.selectionStart !== pos || el.selectionEnd !== pos) {
       el.setSelectionRange(pos, pos);
@@ -125,6 +128,22 @@ export function CodeEntryView({
     onChange(nextCode);
   }
 
+  /** The twelfth letter connects: there is nothing else to decide. */
+  function submitIfCompleted(code: string) {
+    if (isLinkCode(code) && !isLinkCode(value)) onSubmit(code);
+  }
+
+  /** `cursor`, or none when it is past the last letter with no gap before it: typing goes there anyway. */
+  function settledCursor(nextSlots: string[], cursor: number): number | null {
+    return cursor >= length || (!slotsHaveHoles(nextSlots) && cursor > lastFilledSlotIndex(nextSlots)) ? null : cursor;
+  }
+
+  function clearSlot(index: number, cursor: number | null) {
+    const nextSlots = [...slots];
+    nextSlots[index] = "";
+    commitSlots(nextSlots, cursor === null ? null : settledCursor(nextSlots, cursor));
+  }
+
   function syncCaretNow(targetSlots: string[], targetCursor: number | null) {
     const el = inputRef.current;
     if (!el || document.activeElement !== el) return;
@@ -135,8 +154,7 @@ export function CodeEntryView({
 
   function selectTile(rawIndex: number) {
     if (busy) return;
-    const maxReachable = Math.min(lastFilled + 1, length - 1);
-    const clamped = Math.max(0, Math.min(rawIndex, maxReachable));
+    const clamped = Math.max(0, Math.min(rawIndex, nextFree));
     const nextCursor = !hasHoles && clamped === lastFilled + 1 ? null : clamped;
     setCursorIndex(nextCursor);
     const el = inputRef.current;
@@ -147,7 +165,7 @@ export function CodeEntryView({
   }
 
   function applyTypedChar(rawChar: string) {
-    const target = cursorIndex ?? Math.min(lastFilled + 1, length - 1);
+    const target = cursorIndex ?? nextFree;
     const normalized = normalizeSlotChar(rawChar);
     if (!normalized) {
       bumpCaret();
@@ -157,71 +175,29 @@ export function CodeEntryView({
     const nextSlots = [...slots];
     nextSlots[target] = normalized;
 
-    const nextLast = lastFilledSlotIndex(nextSlots);
-    const nextHasHoles = slotsHaveHoles(nextSlots);
-    const nextCursor =
-      cursorIndex === null
-        ? null
-        : target + 1 >= length || (!nextHasHoles && target + 1 > nextLast)
-          ? null
-          : target + 1;
-
-    commitSlots(nextSlots, nextCursor);
-    const nextCode = nextSlots.join("");
-    if (!nextHasHoles && isLinkCode(nextCode) && !isLinkCode(value)) {
-      onSubmit(nextCode);
-    }
+    commitSlots(nextSlots, cursorIndex === null ? null : settledCursor(nextSlots, target + 1));
+    submitIfCompleted(nextSlots.join(""));
   }
 
   function applyBackspace() {
     if (cursorIndex === null) {
-      if (lastFilled < 0) {
-        bumpCaret();
-        return;
-      }
-      const nextSlots = [...slots];
-      nextSlots[lastFilled] = "";
-      commitSlots(nextSlots, null);
-      return;
-    }
-
-    if (slots[cursorIndex] !== "") {
-      const nextSlots = [...slots];
-      nextSlots[cursorIndex] = "";
-      const nextHasHoles = slotsHaveHoles(nextSlots);
-      const nextLast = lastFilledSlotIndex(nextSlots);
-      const nextCursor = !nextHasHoles && cursorIndex >= nextLast + 1 ? null : cursorIndex;
-      commitSlots(nextSlots, nextCursor);
-      return;
-    }
-
-    if (cursorIndex === 0) {
+      if (lastFilled < 0) bumpCaret();
+      else clearSlot(lastFilled, null);
+    } else if (slots[cursorIndex] !== "") {
+      clearSlot(cursorIndex, cursorIndex);
+    } else if (cursorIndex === 0) {
       bumpCaret();
-      return;
+    } else {
+      clearSlot(cursorIndex - 1, cursorIndex - 1);
     }
-
-    const prev = cursorIndex - 1;
-    const nextSlots = [...slots];
-    nextSlots[prev] = "";
-    const nextHasHoles = slotsHaveHoles(nextSlots);
-    const nextLast = lastFilledSlotIndex(nextSlots);
-    commitSlots(nextSlots, !nextHasHoles && prev > nextLast ? null : prev);
   }
 
   function applyDelete() {
     if (cursorIndex === null) {
       bumpCaret();
-      return;
-    }
-    if (slots[cursorIndex] !== "") {
-      const nextSlots = [...slots];
-      nextSlots[cursorIndex] = "";
-      const nextHasHoles = slotsHaveHoles(nextSlots);
-      const nextLast = lastFilledSlotIndex(nextSlots);
-      commitSlots(nextSlots, !nextHasHoles && cursorIndex > nextLast ? null : cursorIndex);
-      return;
-    }
-    if (cursorIndex + 1 < length && slots[cursorIndex + 1] !== "") {
+    } else if (slots[cursorIndex] !== "") {
+      clearSlot(cursorIndex, cursorIndex);
+    } else if (cursorIndex + 1 < length && slots[cursorIndex + 1] !== "") {
       const nextSlots = [...slots];
       nextSlots[cursorIndex + 1] = "";
       commitSlots(nextSlots, cursorIndex);
@@ -230,27 +206,20 @@ export function CodeEntryView({
 
   function handleInputChange(nextRaw: string) {
     setDigitTyped(/\d/.test(nextRaw));
-    if (cursorIndex === null && !hasHoles) {
-      const code = cleanCode(nextRaw);
-      commitSlots(buildCodeSlots(code), null);
-      // The last character connects: there is nothing else to decide.
-      if (isLinkCode(code) && !isLinkCode(value)) onSubmit(code);
-      return;
+    if (cursorIndex !== null || hasHoles) {
+      const edit = diffSingleInputEdit(displayValue, nextRaw);
+      if (edit?.kind === "insert" || edit?.kind === "replace") {
+        applyTypedChar(edit.char);
+        return;
+      }
+      if (edit?.kind === "delete") {
+        applyBackspace();
+        return;
+      }
     }
-
-    const edit = diffSingleInputEdit(displayValue, nextRaw);
-    if (edit?.kind === "insert" || edit?.kind === "replace") {
-      applyTypedChar(edit.char);
-      return;
-    }
-    if (edit?.kind === "delete") {
-      applyBackspace();
-      return;
-    }
-
     const code = cleanCode(nextRaw);
     commitSlots(buildCodeSlots(code), null);
-    if (isLinkCode(code) && !isLinkCode(value)) onSubmit(code);
+    submitIfCompleted(code);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
@@ -261,7 +230,7 @@ export function CodeEntryView({
     if (isLinkCode(cleaned)) {
       event.preventDefault();
       commitSlots(buildCodeSlots(cleaned), null);
-      if (!isLinkCode(value)) onSubmit(cleaned);
+      submitIfCompleted(cleaned);
       return;
     }
 
@@ -277,14 +246,8 @@ export function CodeEntryView({
         nextSlots[pos] = normalized;
         pos++;
       }
-      const nextLast = lastFilledSlotIndex(nextSlots);
-      const nextHasHoles = slotsHaveHoles(nextSlots);
-      const nextCursor = pos >= nextSlots.length || (!nextHasHoles && pos > nextLast) ? null : pos;
-      commitSlots(nextSlots, nextCursor);
-      const nextCode = nextSlots.join("");
-      if (!nextHasHoles && isLinkCode(nextCode) && !isLinkCode(value)) {
-        onSubmit(nextCode);
-      }
+      commitSlots(nextSlots, settledCursor(nextSlots, pos));
+      submitIfCompleted(nextSlots.join(""));
     }
   }
 
@@ -295,16 +258,15 @@ export function CodeEntryView({
     }
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      const current = cursorIndex ?? Math.min(lastFilled + 1, length - 1);
+      const current = cursorIndex ?? nextFree;
       setCursorIndex(Math.max(0, current - 1));
       return;
     }
     if (event.key === "ArrowRight") {
       event.preventDefault();
       if (cursorIndex === null) return;
-      const maxReachable = Math.min(lastFilled + 1, length - 1);
       const next = cursorIndex + 1;
-      setCursorIndex(!hasHoles && next >= maxReachable ? null : Math.min(next, maxReachable));
+      setCursorIndex(!hasHoles && next >= nextFree ? null : Math.min(next, nextFree));
       return;
     }
     if (event.key === "Home") {
@@ -314,7 +276,7 @@ export function CodeEntryView({
     }
     if (event.key === "End") {
       event.preventDefault();
-      setCursorIndex(hasHoles ? Math.min(lastFilled + 1, length - 1) : null);
+      setCursorIndex(hasHoles ? nextFree : null);
       return;
     }
     if (event.key === "Backspace" && (cursorIndex !== null || hasHoles)) {
@@ -439,10 +401,7 @@ export function CodeEntryView({
       </div>
 
       <div className="pairing-scanner-controls pairing-code-actions">
-        <button type="button" className="button ghost button-tertiary pairing-back-btn" onClick={onBack}>
-          <ArrowLeftIcon />
-          <span>Back</span>
-        </button>
+        <BackButton onClick={onBack} />
         <button type="button" className="button primary" disabled={busy || !complete} onClick={() => onSubmit(value)}>
           {busy ? "Connecting…" : "Connect"}
         </button>

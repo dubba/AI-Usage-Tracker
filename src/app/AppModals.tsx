@@ -94,7 +94,6 @@ export function AppModals({
       {bucketModal ? <Suspense fallback={null}><BucketModal
         open
         bucket={bucketModal.bucket ?? null}
-        initialProvider={bucketModal.provider ?? null}
         accounts={accounts}
         initialConfirmDelete={bucketModal.confirmDelete ?? false}
         onClose={close("bucket")}

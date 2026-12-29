@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
+import { listen } from "../lib/listen";
 
 /** A `focus` and a `visibilitychange` this close together are one return to the app. */
 export const RESUME_COALESCE_MS = 1000;
@@ -22,11 +23,6 @@ export function useOnAppResume(handler: () => void): void {
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") resume();
     };
-    window.addEventListener("focus", resume);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      window.removeEventListener("focus", resume);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
+    return listen([window, "focus", resume], [document, "visibilitychange", onVisibilityChange]);
   }, []);
 }

@@ -3,6 +3,7 @@ import { UI_EVENTS } from "../../shared/lib/events";
 import type { Provider } from "../../types";
 import { currentPageAccountOrders } from "./dashboard-page-state";
 import { readSidebarGroupOrder, readDashboardProviderOrder, sidebarOrderLeadsAllPageNow } from "../sidebar/sidebar-order";
+import { listen } from "../../shared/lib/listen";
 
 /**
  * The dashboard layout the screens follow: the provider order, the sidebar group order, each
@@ -89,14 +90,10 @@ function attach() {
   // Anything saved while nobody was listening is picked up now.
   refreshOrders();
   refreshPageOrders();
-  window.addEventListener(UI_EVENTS.groupOrderChanged, onOrdersChanged);
-  window.addEventListener(UI_EVENTS.providerOrderChanged, onOrdersChanged);
-  window.addEventListener(UI_EVENTS.pageOrderChanged, onPageOrderChanged);
-  detach = () => {
-    window.removeEventListener(UI_EVENTS.groupOrderChanged, onOrdersChanged);
-    window.removeEventListener(UI_EVENTS.providerOrderChanged, onOrdersChanged);
-    window.removeEventListener(UI_EVENTS.pageOrderChanged, onPageOrderChanged);
-  };
+  detach = listen(
+    [window, `${UI_EVENTS.groupOrderChanged} ${UI_EVENTS.providerOrderChanged}`, onOrdersChanged],
+    [window, UI_EVENTS.pageOrderChanged, onPageOrderChanged],
+  );
 }
 
 export function subscribeLayout(notify: () => void): () => void {

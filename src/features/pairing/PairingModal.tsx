@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { cancelPairing, pairingApi } from "../../shared/lib/api";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, FolderIcon, NearbyShareIcon, ShieldIcon } from "../../shared/ui/icons";
+import { ArrowDownIcon, ArrowUpIcon, FolderIcon, NearbyShareIcon, ShieldIcon } from "../../shared/ui/icons";
 import { useFileTransfer } from "./hooks/useFileTransfer";
 import { useIncomingFile } from "./hooks/useIncomingFile";
 import { useTappedTransferFile } from "./hooks/useTappedTransferFile";
@@ -33,6 +33,7 @@ import type { SyncSummary } from "../../types";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { DialogError } from "../../shared/ui/DialogError";
 import { ModalDialog } from "../../shared/ui/ModalDialog";
+import { BackButton } from "./views/BackButton";
 import { CodeEntryView } from "./views/CodeEntryView";
 import { FileReceiveView, FileSendView } from "./views/FileTransferViews";
 import { HostCodeView } from "./views/HostCodeView";
@@ -56,6 +57,17 @@ const FOCUS_DELAY_MS = 50;
  * device answering late.
  */
 const WIFI_SEARCH_SECS = 10;
+
+const DISCOVERABLE_NOTE_ICON = (
+  <span className="discoverable-note-icon" aria-hidden="true">
+    <NearbyShareIcon />
+  </span>
+);
+
+/** One line of help, with its bold parts. */
+const TextRuns = ({ runs }: { runs: readonly (string | { strong: string })[] }) =>
+  runs.map((run, index) => (typeof run === "string" ? run : <strong key={index}>{run.strong}</strong>));
+
 export function PairingModal({
   open,
   onClose,
@@ -78,18 +90,13 @@ export function PairingModal({
   // an older one's answer moot.
   const request = useLatestRequest();
 
-  /** Hides the dialog's error message. */
-  const clearAllErrors = useCallback(() => {
-    setErrorMessage(null);
-  }, [setErrorMessage]);
-
   const showView = useCallback(
     (view: ViewMode, flow?: ActiveFlow) => {
       request.cancel();
-      clearAllErrors();
+      setErrorMessage(null);
       dispatchFlow({ type: "show", view, flow });
     },
-    [request, clearAllErrors],
+    [request, setErrorMessage],
   );
 
   const dialogRef = useRef<HTMLElement>(null);
@@ -202,11 +209,11 @@ export function PairingModal({
   const leaveAttempt = useCallback((view: ViewMode, flow: ActiveFlow = null) => {
     cancelPairing();
     request.cancel();
-    clearAllErrors();
+    setErrorMessage(null);
     setBusy(false);
     setStatus({ status: "idle" });
     showView(view, flow);
-  }, [request, showView, setStatus, clearAllErrors]);
+  }, [request, showView, setStatus, setErrorMessage]);
 
   const isWaitingState = isWaitingStatus(status.status);
 
@@ -220,15 +227,12 @@ export function PairingModal({
     switch (viewMode) {
       case "host":
       case "code":
+      case "file-receive": // The file used the code up: start over.
         leaveAttempt("select-role");
         return true;
       case "file-send":
         // Back to the code entry, with the code still typed.
         showView("code", "wifi");
-        return true;
-      case "file-receive":
-        // The file used the code up: start over.
-        leaveAttempt("select-role");
         return true;
       case "select-role":
         return false;
@@ -237,23 +241,16 @@ export function PairingModal({
 
   const handleEscape = useCallback(() => {
     if (errorMessage) {
-      clearAllErrors();
+      setErrorMessage(null);
       return;
     }
     if (!goBack()) requestClose();
-  }, [errorMessage, goBack, requestClose, clearAllErrors]);
+  }, [errorMessage, goBack, requestClose, setErrorMessage]);
 
   useModalA11y(dialogRef, open, handleEscape);
 
   useEffect(() => {
-    if (
-      status.status === "confirmTransfer" ||
-      status.status === "roleSelection" ||
-      status.status === "failed" ||
-      status.status === "transferring" ||
-      status.status === "completed" ||
-      status.status === "peerConnected"
-    ) {
+    if (["confirmTransfer", "roleSelection", "failed", "transferring", "completed", "peerConnected"].includes(status.status)) {
       setBusy(false);
     }
     if (status.status !== "confirmTransfer") {
@@ -364,7 +361,7 @@ export function PairingModal({
   useEffect(() => {
     if (open) return;
     discardSession();
-    clearAllErrors();
+    setErrorMessage(null);
     setJoinCodeInput("");
     dispatchFlow({ type: "reset" });
     roleAutoSelectedRef.current = false;
@@ -375,7 +372,7 @@ export function PairingModal({
     setReceiveVisibilityAsked(false);
     autoConfirmedRef.current = null;
     request.cancel();
-  }, [open, clearAllErrors, request]);
+  }, [open, setErrorMessage, request]);
 
   if (!open) return null;
 
@@ -548,8 +545,6 @@ export function PairingModal({
         {status.status === "transferring" && <TransferringPanel />}
 
         {status.status === "completed" && <CompletedCard summary={status.data.summary} onDone={handleDone} />}
-
-
       </div>
 
       {/* Modal footer actions: only shown when the active view doesn't have inline action buttons */}
@@ -644,11 +639,7 @@ export function PairingModal({
       body={
         <>
           {visibilityHelp?.paragraphs.map((paragraph, pIndex) => (
-            <p key={pIndex}>
-              {paragraph.map((run, rIndex) =>
-                typeof run === "string" ? run : <strong key={rIndex}>{run.strong}</strong>,
-              )}
-            </p>
+            <p key={pIndex}><TextRuns runs={paragraph} /></p>
           ))}
         </>
       }
@@ -657,19 +648,13 @@ export function PairingModal({
           ? visibilityHelp.note.map((line, index) => (
               <span key={index} className="confirm-dialog-note-line">
                 {index > 0 ? <br /> : null}
-                {line.map((run, rIndex) =>
-                  typeof run === "string" ? run : <strong key={rIndex}>{run.strong}</strong>,
-                )}
+                <TextRuns runs={line} />
               </span>
             ))
           : undefined
       }
       noteTone={visibilityHelp?.noteTone}
-      noteIcon={
-        <span className="discoverable-note-icon" aria-hidden="true">
-          <NearbyShareIcon />
-        </span>
-      }
+      noteIcon={DISCOVERABLE_NOTE_ICON}
       splitActions
       cancelLabel="Not Now"
       confirmLabel={visibilityHelp?.openLabel ?? "Done"}
@@ -704,11 +689,7 @@ export function PairingModal({
       }
       note="You can still use the Windows Share panel for another Windows PC, or save the file below."
       noteTone="inline"
-      noteIcon={
-        <span className="discoverable-note-icon" aria-hidden="true">
-          <NearbyShareIcon />
-        </span>
-      }
+      noteIcon={DISCOVERABLE_NOTE_ICON}
       splitActions
       cancelLabel="Close"
       confirmLabel="Save to a File"
@@ -720,14 +701,5 @@ export function PairingModal({
       onCancel={fileTransfer.dismissQuickShareFallback}
     />
     </>
-  );
-}
-
-function BackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" className="button ghost button-tertiary pairing-back-btn" onClick={onClick}>
-      <ArrowLeftIcon />
-      <span>Back</span>
-    </button>
   );
 }

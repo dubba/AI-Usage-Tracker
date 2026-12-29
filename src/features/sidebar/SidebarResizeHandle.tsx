@@ -18,6 +18,7 @@ import {
 import { storageGet, storageSet, STORAGE_KEYS } from "../../shared/lib/storage";
 import { isReordering, subscribeReordering } from "../../shared/lib/reorder-activity";
 import { keepWindowWideEnough } from "../dashboard/window-min-width";
+import { listen } from "../../shared/lib/listen";
 
 function readSavedWidth(key: string): number | null {
   const value = Number.parseFloat(storageGet(key) ?? "");
@@ -133,15 +134,14 @@ export function SidebarResizeHandle({
     // The sync line and the heading depend on the web font, which may load after first paint.
     void document.fonts?.ready.then(syncToViewport);
     // A font used for the first time loads after `ready` has resolved; the measurements depend on it.
-    document.fonts?.addEventListener?.("loadingdone", syncToViewport);
-    const overlayQuery = window.matchMedia(MOBILE_OVERLAY_QUERY);
-    window.addEventListener("resize", syncToViewport);
-    overlayQuery.addEventListener("change", syncToViewport);
+    const stop = listen(
+      [document.fonts, "loadingdone", syncToViewport],
+      [window, "resize", syncToViewport],
+      [window.matchMedia(MOBILE_OVERLAY_QUERY), "change", syncToViewport],
+    );
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("resize", syncToViewport);
-      overlayQuery.removeEventListener("change", syncToViewport);
-      document.fonts?.removeEventListener?.("loadingdone", syncToViewport);
+      stop();
     };
   }, [syncToViewport]);
 
@@ -275,14 +275,7 @@ export function SidebarResizeHandle({
       end.preventDefault();
       finishDrag();
     };
-    document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", onEnd);
-    document.addEventListener("pointercancel", onEnd);
-    stopFollowing.current = () => {
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", onEnd);
-      document.removeEventListener("pointercancel", onEnd);
-    };
+    stopFollowing.current = listen([document, "pointermove", onMove], [document, "pointerup pointercancel", onEnd]);
     document.body.classList.add("sidebar-resizing");
     setDragging(true);
   };

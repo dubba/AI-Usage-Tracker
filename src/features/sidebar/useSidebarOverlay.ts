@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { focusableElements } from "../../shared/hooks/useModalA11y";
+import { focusableElements, trapTab } from "../../shared/hooks/useModalA11y";
 import { MOBILE_OVERLAY_QUERY } from "./sidebar-width";
 import { useMediaQuery } from "../../shared/hooks/useMediaQuery";
 
@@ -35,24 +35,7 @@ export function useSidebarOverlay(ref: RefObject<HTMLElement | null>, open: bool
         closeRef.current();
         return;
       }
-      if (event.key !== "Tab") return;
-      const items = focusableElements(container);
-      if (!items.length) {
-        event.preventDefault();
-        return;
-      }
-      const current = document.activeElement as HTMLElement | null;
-      const index = current ? items.indexOf(current) : -1;
-      if (index === -1) {
-        event.preventDefault();
-        items[event.shiftKey ? items.length - 1 : 0].focus({ preventScroll: true });
-      } else if (event.shiftKey && index === 0) {
-        event.preventDefault();
-        items[items.length - 1].focus({ preventScroll: true });
-      } else if (!event.shiftKey && index === items.length - 1) {
-        event.preventDefault();
-        items[0].focus({ preventScroll: true });
-      }
+      if (event.key === "Tab") trapTab(event, container);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {

@@ -88,22 +88,14 @@ export function CustomDropdown<T extends string | number>({
   options,
   onChange,
   disabled = false,
-  placeholder = "Select an option",
-  className = "",
-  ariaLabel,
-  "aria-label": ariaLabelProp,
-  "aria-labelledby": ariaLabelledBy,
+  "aria-label": ariaLabel,
 }: {
   id?: string;
   value: T;
   options: DropdownOption<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;
-  placeholder?: string;
-  className?: string;
-  ariaLabel?: string;
   "aria-label"?: string;
-  "aria-labelledby"?: string;
 }) {
   const generatedId = useId();
   const dropdownId = id ?? generatedId;
@@ -146,7 +138,7 @@ export function CustomDropdown<T extends string | number>({
     }
   };
 
-  useMenuDismissal({ open: isOpen, containerRef, pressEvents: ["pointerdown"], onDismiss: closeMenu });
+  useMenuDismissal({ open: isOpen, containerRef, pressEvents: "pointerdown", onDismiss: closeMenu });
 
   useLayoutEffect(() => {
     if (!isOpen || highlightedIndex < 0 || !listRef.current) return;
@@ -206,7 +198,7 @@ export function CustomDropdown<T extends string | number>({
   return (
     <div
       ref={containerRef}
-      className={`custom-dropdown-container ${className} ${disabled ? "disabled" : ""} ${isOpen ? "open" : ""}`}
+      className={`custom-dropdown-container ${disabled ? "disabled" : ""} ${isOpen ? "open" : ""}`}
     >
       <button
         ref={triggerRef}
@@ -216,8 +208,7 @@ export function CustomDropdown<T extends string | number>({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={listboxId}
-        aria-label={ariaLabelProp ?? ariaLabel}
-        aria-labelledby={ariaLabelledBy}
+        aria-label={ariaLabel}
         aria-activedescendant={
           isOpen && highlightedIndex >= 0 ? `${dropdownId}-opt-${highlightedIndex}` : undefined
         }
@@ -235,7 +226,7 @@ export function CustomDropdown<T extends string | number>({
           )}
           <div className="custom-dropdown-trigger-text">
             <span className="custom-dropdown-label">
-              {selectedOption ? selectedOption.label : placeholder}
+              {selectedOption?.label ?? "Select an option"}
             </span>
             {selectedOption?.detail && (
               <span className="custom-dropdown-detail">{selectedOption.detail}</span>

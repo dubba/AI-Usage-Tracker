@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { watchVirtualKeyboard } from "../lib/virtual-keyboard";
+import { listen } from "../lib/listen";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -29,6 +30,19 @@ export function focusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (element) => element.offsetParent !== null,
   );
+}
+
+/**
+ * Keeps a Tab or Shift+Tab press inside `container`: past the last control it goes to the first, and
+ * the other way round. From anything that is not one of its controls (the dialog itself, where
+ * focus starts), Tab goes to the first and Shift+Tab to the last.
+ */
+export function trapTab(event: KeyboardEvent, container: HTMLElement): void {
+  const items = focusableElements(container);
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  if (items.length && index !== -1 && index !== (event.shiftKey ? 0 : items.length - 1)) return;
+  event.preventDefault();
+  items[event.shiftKey ? items.length - 1 : 0]?.focus({ preventScroll: true });
 }
 
 /**
@@ -95,32 +109,12 @@ export function useModalA11y(
         return;
       }
 
-      if (event.key !== "Tab") return;
-      const items = focusableElements(container);
-      if (!items.length) {
+      if (!container.contains(document.activeElement)) {
         event.preventDefault();
+        focusableElements(container)[0]?.focus({ preventScroll: true });
         return;
       }
-      const active = document.activeElement as HTMLElement | null;
-      if (!active || !container.contains(active)) {
-        event.preventDefault();
-        items[0].focus({ preventScroll: true });
-        return;
-      }
-      const index = items.indexOf(active);
-      if (index === -1) {
-        // The dialog itself (where focus starts): Tab to its first control, Shift+Tab to its last.
-        event.preventDefault();
-        items[event.shiftKey ? items.length - 1 : 0].focus({ preventScroll: true });
-        return;
-      }
-      if (event.shiftKey && index === 0) {
-        event.preventDefault();
-        items[items.length - 1].focus({ preventScroll: true });
-      } else if (!event.shiftKey && index === items.length - 1) {
-        event.preventDefault();
-        items[0].focus({ preventScroll: true });
-      }
+      trapTab(event, container);
     };
 
     const backdrop = container.closest<HTMLElement>(".modal-backdrop");
@@ -141,14 +135,12 @@ export function useModalA11y(
       }
     };
 
-    container.addEventListener("focusin", handleFocusIn);
-    document.addEventListener("keydown", handleKeyDown, true);
+    const stop = listen([container, "focusin", handleFocusIn], [document, "keydown", handleKeyDown, { capture: true }]);
     return () => {
       keyboard.dispose();
       container.classList.remove("keyboard-open");
       backdrop?.classList.remove("keyboard-open");
-      container.removeEventListener("focusin", handleFocusIn);
-      document.removeEventListener("keydown", handleKeyDown, true);
+      stop();
       const index = openDialogs.indexOf(container);
       if (index !== -1) openDialogs.splice(index, 1);
       document.body.style.overflow = previousOverflow;

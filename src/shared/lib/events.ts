@@ -1,3 +1,5 @@
+import { listen } from "./listen";
+
 /**
  * Events the Rust backend sends the page. `src-tauri/src/frontend_contract.rs` checks that both
  * sides use the same names.
@@ -36,9 +38,7 @@ export function announceReorder(source: ReorderPage | "sidebar"): void {
 
 /** Runs `handler` with the page each reorder counts for. Returns an unsubscribe function. */
 export function onReorderDone(handler: (page: ReorderPage) => void): () => void {
-  const listener = (event: Event) => handler((event as CustomEvent<ReorderPage>).detail);
-  window.addEventListener(UI_EVENTS.reorderDone, listener);
-  return () => window.removeEventListener(UI_EVENTS.reorderDone, listener);
+  return listen([window, UI_EVENTS.reorderDone, (event: CustomEvent<ReorderPage>) => handler(event.detail)]);
 }
 
 export function requestDashboardResync(): void {
@@ -50,10 +50,5 @@ export function requestDashboardResync(): void {
  * (the user may have changed things elsewhere). Returns an unsubscribe function.
  */
 export function onDashboardResync(handler: () => void): () => void {
-  window.addEventListener(UI_EVENTS.dashboardResync, handler);
-  window.addEventListener("focus", handler);
-  return () => {
-    window.removeEventListener(UI_EVENTS.dashboardResync, handler);
-    window.removeEventListener("focus", handler);
-  };
+  return listen([window, `${UI_EVENTS.dashboardResync} focus`, () => handler()]);
 }

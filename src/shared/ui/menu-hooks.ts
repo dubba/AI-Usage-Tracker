@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { listen } from "../lib/listen";
 
 /**
  * Where a menu opens relative to its trigger. `measure` reads the trigger and the menu and
@@ -37,16 +38,11 @@ export function useAnchoredMenuPlacement<Placement>({
       setPlacement((previous) => (latest.current.isSame(previous, next) ? previous : next));
     };
     update();
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
-    window.visualViewport?.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("scroll", update);
-    return () => {
-      window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
-      window.visualViewport?.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("scroll", update);
-    };
+    return listen(
+      [window, "resize", update],
+      [window, "scroll", update, { capture: true }],
+      [window.visualViewport, "resize scroll", update],
+    );
   }, [open, changeKey]);
 
   return [placement, () => setPlacement(measure())];
@@ -67,11 +63,11 @@ export function useMenuDismissal({
   open: boolean;
   containerRef: RefObject<HTMLElement | null>;
   menuRef?: RefObject<HTMLElement | null>;
-  pressEvents: readonly string[];
+  /** Event names, separated by spaces. */
+  pressEvents: string;
   onDismiss: (restoreFocus: boolean) => void;
 }) {
   const dismiss = useEffectEvent(onDismiss);
-  const pressKey = pressEvents.join(",");
 
   useEffect(() => {
     if (!open) return;
@@ -87,13 +83,8 @@ export function useMenuDismissal({
         dismiss(true);
       }
     };
-    for (const name of pressKey.split(",")) document.addEventListener(name, handlePress);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      for (const name of pressKey.split(",")) document.removeEventListener(name, handlePress);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open, containerRef, menuRef, pressKey]);
+    return listen([document, pressEvents, handlePress], [document, "keydown", handleKeyDown]);
+  }, [open, containerRef, menuRef, pressEvents]);
 }
 
 /**
@@ -131,7 +122,6 @@ export function useMenuKeyboardNav({
         items[event.key === "Home" ? 0 : items.length - 1]?.focus();
       }
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    return listen([document, "keydown", handleKeyDown]);
   }, [open, menuRef, itemSelector]);
 }

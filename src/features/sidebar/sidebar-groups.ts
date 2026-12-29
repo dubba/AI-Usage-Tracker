@@ -173,9 +173,12 @@ function sameIds(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
-/** Accounts in `ids` order; ids that are not on the page are skipped, and any leftover accounts stay at the end. */
-function orderAccountsByIds<T extends { id: string }>(accounts: T[], ids: readonly string[]): T[] {
-  if (sameIds(ids, accounts.map((account) => account.id))) return accounts;
+/**
+ * Accounts in `ids` order (a page's saved order): ids that are not in `accounts` are skipped, and any
+ * leftover accounts stay at the end. When there is nothing to reorder the same array comes back.
+ */
+export function orderAccounts<T extends { id: string }>(accounts: T[], ids: readonly string[] = []): T[] {
+  if (!ids.length || sameIds(ids, accounts.map((account) => account.id))) return accounts;
   const remaining = new Map(accounts.map((account) => [account.id, account]));
   const ordered: T[] = [];
   for (const id of ids) {
@@ -206,7 +209,7 @@ export function allPageAccountsForSidebar<T extends Pick<Account, "id" | "provid
   const shownIds = groups.map((group) => group.id);
   const implied = groupOrderForAccounts(pageAccounts.map((account) => account.id), groups);
   if (sameIds(providerRowOrder(implied), providerRowOrder(shownIds))) return pageAccounts;
-  return orderAccountsByIds(pageAccounts, accountOrderForGroups(shownIds, pageAccounts, buckets));
+  return orderAccounts(pageAccounts, accountOrderForGroups(shownIds, pageAccounts, buckets));
 }
 
 /**

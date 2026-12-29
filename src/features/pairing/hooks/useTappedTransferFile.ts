@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 import { pairingApi } from "../../../shared/lib/api";
 import { logIgnored } from "../../../shared/lib/log";
 import { isAndroid, isIOS, isMac } from "../../../shared/lib/platform";
+import { listen } from "../../../shared/lib/listen";
 
 /**
  * The window event Android, iOS and macOS dispatch when a transfer file is opened while the app is
@@ -28,7 +29,7 @@ export function useTappedTransferFile(
   options?: { poll?: boolean },
 ) {
   const handleTapped = useEffectEvent(onTapped);
-  const shouldPoll = Boolean(options?.poll);
+  const poll = Boolean(options?.poll) && isIOS();
 
   useEffect(() => {
     if (!active || !(isAndroid() || isIOS() || isMac())) return;
@@ -44,26 +45,25 @@ export function useTappedTransferFile(
     const onVisible = () => {
       if (document.visibilityState === "visible") void check();
     };
-    // The native layer says so itself; the page may not count as visible yet at that moment.
-    const onTappedEvent = () => void check();
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
-    window.addEventListener(TRANSFER_FILE_TAPPED_EVENT, onTappedEvent);
+    const stop = listen(
+      [document, "visibilitychange", onVisible],
+      [window, "focus", onVisible],
+      // The native layer says so itself; the page may not count as visible yet at that moment.
+      [window, TRANSFER_FILE_TAPPED_EVENT, () => void check()],
+    );
     return () => {
       cancelled = true;
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onVisible);
-      window.removeEventListener(TRANSFER_FILE_TAPPED_EVENT, onTappedEvent);
+      stop();
     };
   }, [active]);
 
   useEffect(() => {
-    if (!active || !shouldPoll || !isIOS()) return;
+    if (!active || !poll) return;
     let cancelled = false;
-    let polling = false;
+    let checking = false;
     const timer = window.setInterval(() => {
-      if (polling) return;
-      polling = true;
+      if (checking) return;
+      checking = true;
       void pairingApi
         .tappedFilePending()
         .then((pending) => {
@@ -71,12 +71,12 @@ export function useTappedTransferFile(
         })
         .catch((cause) => logIgnored("pairing.tappedFilePending", cause))
         .finally(() => {
-          polling = false;
+          checking = false;
         });
     }, IOS_INBOX_POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [active, shouldPoll]);
+  }, [active, poll]);
 }

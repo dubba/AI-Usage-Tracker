@@ -21,7 +21,7 @@ describe("modalReducer", () => {
   });
 
   it("closes whatever is open", () => {
-    expect(modalReducer({ kind: "bucket", bucket, provider: null, confirmDelete: false }, { type: "close" })).toBeNull();
+    expect(modalReducer({ kind: "bucket", bucket, confirmDelete: false }, { type: "close" })).toBeNull();
     expect(modalReducer(null, { type: "close" })).toBeNull();
   });
 

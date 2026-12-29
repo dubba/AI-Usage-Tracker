@@ -158,7 +158,7 @@ export function AccountCardMenu({
     open,
     containerRef,
     menuRef,
-    pressEvents: ["pointerdown", "mousedown", "touchstart"],
+    pressEvents: "pointerdown mousedown touchstart",
     onDismiss: (restoreFocus) => close(restoreFocus),
   });
   useMenuKeyboardNav({ open, menuRef, itemSelector: ".mobile-dropdown-item" });

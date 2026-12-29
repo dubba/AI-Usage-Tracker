@@ -1,22 +1,14 @@
 import type { ReactNode } from "react";
-import { ArrowLeftIcon, CheckIcon, FileIcon, InfoIcon, NearbyShareIcon, SendIcon } from "../../../shared/ui/icons";
+import { CheckIcon, FileIcon, InfoIcon, NearbyShareIcon, SendIcon } from "../../../shared/ui/icons";
 import type { FilePreview } from "../../../types";
 import type { FileSendState } from "../hooks/useFileTransfer";
 import { isIOS } from "../../../shared/lib/platform";
+import { BackButton } from "./BackButton";
 import { SearchingRow } from "./HostCodeView";
 import { SyncSettingsToggle } from "./SyncSettingsToggle";
 
 function accounts(count: number): string {
   return count === 1 ? "1 account" : `${count} accounts`;
-}
-
-function BackButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
-  return (
-    <button type="button" className="button ghost button-tertiary pairing-back-btn" onClick={onClick} disabled={disabled}>
-      <ArrowLeftIcon />
-      <span>Back</span>
-    </button>
-  );
 }
 
 /** The steps of the file route, the ones done ticked and the current one marked. */

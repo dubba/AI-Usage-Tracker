@@ -40,6 +40,12 @@ function inAccountOrder<T extends { accountId: string }>(items: readonly T[], ac
     .sort((left, right) => position.get(left.accountId)! - position.get(right.accountId)!);
 }
 
+type TrackerCard =
+  | { kind: "single"; account: Account; tracker: ActivityTracker }
+  | { kind: "antigravity"; account: Account; trackers: ActivityTracker[] };
+
+const LEGEND = [["is-measured", "Measured"], ["is-approximate", "Estimated"], ["is-empty", "No data"], ["is-reset", "Reset"]];
+
 /** The 7D / 30D / 90D switch with a label saying what it chooses: how many days the charts cover. */
 function PeriodSwitch({ period, onChange }: { period: ActivityPeriod; onChange: (next: ActivityPeriod) => void }) {
   const labelId = useId();
@@ -178,17 +184,9 @@ export function ActivityView({
   // Nothing recorded yet for the charts on screen, or no limits known at all.
   const waitingForReadings = trackers.length > 0 ? !hasReadings : untracked.length === 0;
 
-  const trackerCards = useMemo<
-    Array<
-      | { kind: "single"; account: Account; tracker: ActivityTracker }
-      | { kind: "antigravity"; account: Account; trackers: ActivityTracker[] }
-    >
-  >(() => {
-    const items: Array<
-      | { kind: "single"; account: Account; tracker: ActivityTracker }
-      | { kind: "antigravity"; account: Account; trackers: ActivityTracker[] }
-    > = [];
-    const antigravityByAccount = new Map<string, { kind: "antigravity"; account: Account; trackers: ActivityTracker[] }>();
+  const trackerCards = useMemo(() => {
+    const items: TrackerCard[] = [];
+    const antigravityByAccount = new Map<string, Extract<TrackerCard, { kind: "antigravity" }>>();
     for (const tracker of trackers) {
       const account = accountById.get(tracker.accountId);
       if (!account) continue;
@@ -272,22 +270,12 @@ export function ActivityView({
             <li className="activity-legend-label" aria-hidden="true">
               KEY
             </li>
-            <li className="activity-legend-item">
-              <span className="activity-legend-swatch is-measured" aria-hidden="true" />
-              <span>Measured</span>
-            </li>
-            <li className="activity-legend-item">
-              <span className="activity-legend-swatch is-approximate" aria-hidden="true" />
-              <span>Estimated</span>
-            </li>
-            <li className="activity-legend-item">
-              <span className="activity-legend-swatch is-empty" aria-hidden="true" />
-              <span>No data</span>
-            </li>
-            <li className="activity-legend-item">
-              <span className="activity-legend-swatch is-reset" aria-hidden="true" />
-              <span>Reset</span>
-            </li>
+            {LEGEND.map(([swatch, label]) => (
+              <li className="activity-legend-item" key={swatch}>
+                <span className={`activity-legend-swatch ${swatch}`} aria-hidden="true" />
+                <span>{label}</span>
+              </li>
+            ))}
           </ul>
         ) : null}
         <div className="activity-grid" data-group-id={groupId}>

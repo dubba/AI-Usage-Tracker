@@ -288,6 +288,19 @@ export function AccountsView(props: {
     <span className="dashboard-bucket-pill">Group</span>
   ) : null;
 
+  /** What the status strip says while accounts need attention; `hint` tells a screen reader what pressing it does. */
+  const attentionStatus = (hint: string) => (
+    <>
+      <span className="summary-status-cluster">
+        <span className="summary-status-dot" aria-hidden="true" />
+        <span className="summary-status-text">Attention needed</span>
+        <span className="summary-attention-count">{needsAttention}</span>
+      </span>
+      <NextResetInline accounts={props.accounts} />
+      <span id={ATTENTION_HINT_ID} className="sr-only">{hint}</span>
+    </>
+  );
+
   return (
     <div ref={containerRef} className="content-scroll dashboard-content">
       <PullToRefreshIndicator data={pullData} />
@@ -359,15 +372,7 @@ export function AccountsView(props: {
                   data-tooltip={phone ? undefined : "Show all accounts"}
                   onClick={() => setShowAttentionOnly(false)}
                 >
-                  <span className="summary-status-cluster">
-                    <span className="summary-status-dot" aria-hidden="true" />
-                    <span className="summary-status-text">Attention needed</span>
-                    <span className="summary-attention-count">{needsAttention}</span>
-                  </span>
-                  <NextResetInline accounts={props.accounts} />
-                  <span id={ATTENTION_HINT_ID} className="sr-only">
-                    Currently showing only accounts needing attention. Activate to show all accounts.
-                  </span>
+                  {attentionStatus("Currently showing only accounts needing attention. Activate to show all accounts.")}
                 </button>
                 <div className="summary-filter-subrow">
                   <span>Showing {formatCount(displayedAccounts.length, ACCOUNT_FORMS)} needing attention</span>
@@ -390,15 +395,7 @@ export function AccountsView(props: {
                 data-tooltip="Show only accounts needing attention"
                 onClick={() => setShowAttentionOnly(true)}
               >
-                <span className="summary-status-cluster">
-                  <span className="summary-status-dot" aria-hidden="true" />
-                  <span className="summary-status-text">Attention needed</span>
-                  <span className="summary-attention-count">{needsAttention}</span>
-                </span>
-                <NextResetInline accounts={props.accounts} />
-                <span id={ATTENTION_HINT_ID} className="sr-only">
-                  Activate to show only accounts needing attention.
-                </span>
+                {attentionStatus("Activate to show only accounts needing attention.")}
               </button>
             )
           ) : (

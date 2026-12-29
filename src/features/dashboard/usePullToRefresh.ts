@@ -3,6 +3,7 @@ import { useMediaQuery } from "../../shared/hooks/useMediaQuery";
 import { isMobileUserAgent } from "../../shared/lib/platform";
 import { isReordering } from "../../shared/lib/reorder-activity";
 import { MOBILE_OVERLAY_QUERY } from "../sidebar/sidebar-width";
+import { listen } from "../../shared/lib/listen";
 
 export type PullToRefreshState = "idle" | "pulling" | "refreshing" | "settling";
 
@@ -40,6 +41,8 @@ const REFRESH_RESTING_DISTANCE = 52;
 /** Minimum duration in ms to display the refreshing state so user sees feedback. */
 const MIN_REFRESH_SPIN_MS = 700;
 
+const IDLE: PullToRefreshData = { state: "idle", distance: 0, progress: 0, isPrimed: false };
+
 export function usePullToRefresh({
   containerRef,
   scrollRef,
@@ -47,12 +50,7 @@ export function usePullToRefresh({
   onTriggered,
   disabled = false,
 }: UsePullToRefreshOptions): PullToRefreshData {
-  const [pullData, setPullData] = useState<PullToRefreshData>({
-    state: "idle",
-    distance: 0,
-    progress: 0,
-    isPrimed: false,
-  });
+  const [pullData, setPullData] = useState(IDLE);
 
   const stateRef = useRef(pullData.state);
   stateRef.current = pullData.state;
@@ -140,12 +138,7 @@ export function usePullToRefresh({
           hasTriggeredHapticRef.current = false;
         }
 
-        setPullData({
-          state: "pulling",
-          distance,
-          progress,
-          isPrimed: primed,
-        });
+        setPullData({ state: "pulling", distance, progress, isPrimed: primed });
       }
     };
 
@@ -161,48 +154,19 @@ export function usePullToRefresh({
 
       if (primed && onRefreshRef.current) {
         onTriggeredRef.current?.();
-        setPullData({
-          state: "refreshing",
-          distance: REFRESH_RESTING_DISTANCE,
-          progress: 1,
-          isPrimed: true,
-        });
+        setPullData({ state: "refreshing", distance: REFRESH_RESTING_DISTANCE, progress: 1, isPrimed: true });
 
         const refreshPromise = Promise.resolve(onRefreshRef.current());
         const minSpinPromise = new Promise((resolve) => setTimeout(resolve, MIN_REFRESH_SPIN_MS));
 
         void Promise.allSettled([refreshPromise, minSpinPromise]).then(() => {
-          setPullData({
-            state: "settling",
-            distance: REFRESH_RESTING_DISTANCE,
-            progress: 1,
-            isPrimed: false,
-          });
-          setTimeout(() => {
-            setPullData({
-              state: "idle",
-              distance: 0,
-              progress: 0,
-              isPrimed: false,
-            });
-          }, 250);
+          setPullData({ state: "settling", distance: REFRESH_RESTING_DISTANCE, progress: 1, isPrimed: false });
+          setTimeout(() => setPullData(IDLE), 250);
         });
       } else {
         // Not primed: smoothly spring back up offscreen
-        setPullData({
-          state: "settling",
-          distance: 0,
-          progress: 0,
-          isPrimed: false,
-        });
-        setTimeout(() => {
-          setPullData({
-            state: "idle",
-            distance: 0,
-            progress: 0,
-            isPrimed: false,
-          });
-        }, 200);
+        setPullData({ ...IDLE, state: "settling" });
+        setTimeout(() => setPullData(IDLE), 200);
       }
     };
 
@@ -210,25 +174,14 @@ export function usePullToRefresh({
       touchStartYRef.current = 0;
       isPullingRef.current = false;
       hasTriggeredHapticRef.current = false;
-      setPullData({
-        state: "idle",
-        distance: 0,
-        progress: 0,
-        isPrimed: false,
-      });
+      setPullData(IDLE);
     };
 
-    container.addEventListener("touchstart", handleTouchStart, { passive: true });
-    window.addEventListener("touchmove", handleTouchMove, { passive: false });
-    window.addEventListener("touchend", handleTouchEnd, { passive: true });
-    window.addEventListener("touchcancel", handleTouchEnd, { passive: true });
-
-    return () => {
-      container.removeEventListener("touchstart", handleTouchStart);
-      window.removeEventListener("touchmove", handleTouchMove);
-      window.removeEventListener("touchend", handleTouchEnd);
-      window.removeEventListener("touchcancel", handleTouchEnd);
-    };
+    return listen(
+      [container, "touchstart", handleTouchStart, { passive: true }],
+      [window, "touchmove", handleTouchMove, { passive: false }],
+      [window, "touchend touchcancel", handleTouchEnd, { passive: true }],
+    );
   }, [containerRef, scrollRef, disabled]);
 
   return pullData;

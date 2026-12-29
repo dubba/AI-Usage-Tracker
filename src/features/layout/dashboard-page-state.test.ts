@@ -7,13 +7,13 @@ import {
   isCardCollapsedOnPage,
   migrateLegacyAllPageOrder,
   migrateLegacyCollapsedCards,
-  orderAccounts,
   parseCollapsedKey,
   readPageAccountOrder,
   setCardCollapsedOnPage,
   storePageAccountOrder,
   whileSavingAllOrder,
 } from "./dashboard-page-state";
+import { orderAccounts } from "../sidebar/sidebar-groups";
 import { UI_EVENTS } from "../../shared/lib/events";
 import { STORAGE_PREFIXES } from "../../shared/lib/storage";
 import { captureEvents, installFakeWindow } from "../../test-utils/fakeWindow";

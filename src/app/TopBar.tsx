@@ -18,13 +18,11 @@ const PAGE_TOOLTIPS: Record<Section, string> = {
  */
 export function TopBar({
   section,
-  inert,
   onSelect,
   onAddAccount,
   onAddGroup,
 }: {
   section: Section;
-  inert?: boolean;
   onSelect: (section: Section) => void;
   onAddAccount: () => void;
   onAddGroup: () => void;
@@ -32,7 +30,7 @@ export function TopBar({
   const pagesRef = useRef<HTMLElement>(null);
   useSegmentIndicator(pagesRef);
   return (
-    <header className="top-bar" inert={inert}>
+    <header className="top-bar">
       <nav className="top-bar-nav segmented" aria-label="Main" ref={pagesRef}>
         {MAIN_PAGES.map(({ section: target, label: pageLabel, Icon }) => {
           const active = section === target;

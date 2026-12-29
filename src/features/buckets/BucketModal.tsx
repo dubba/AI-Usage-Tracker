@@ -18,8 +18,8 @@ import { displayPercent } from "../../shared/lib/usage-display";
 import { cardWindows, isWindowExpired } from "../../shared/lib/usage-logic";
 import { DialogError } from "../../shared/ui/DialogError";
 
-const ALL_PROVIDERS: { id: Provider; label: string }[] = (Object.keys(PROVIDER_META) as Provider[])
-  .map((id) => ({ id, label: PROVIDER_META[id].name }))
+const ALL_PROVIDERS: { value: Provider; label: string }[] = (Object.keys(PROVIDER_META) as Provider[])
+  .map((id) => ({ value: id, label: PROVIDER_META[id].name }))
   .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
 
 export function BucketModal({
@@ -33,7 +33,6 @@ export function BucketModal({
 }: {
   open: boolean;
   bucket: AccountBucket | null;
-  initialProvider?: Provider | null;
   initialConfirmDelete?: boolean;
   accounts: Account[];
   onClose: () => void;
@@ -91,13 +90,12 @@ export function BucketModal({
     // one provider must not hide every other provider from the picker. The
     // dropdown is a search aid, not a property of the group.
     const initialName = bucket?.name ?? "";
-    const initialProviderChoice: Provider | "all" = "all";
     const initialIds = bucket?.accountIds ?? [];
     setName(initialName);
     setNameError(null);
-    setSelectedProvider(initialProviderChoice);
+    setSelectedProvider("all");
     setSelectedAccountIds(initialIds);
-    setBaseline({ name: initialName, provider: initialProviderChoice, accountIds: initialIds });
+    setBaseline({ name: initialName, provider: "all", accountIds: initialIds });
     setError(null);
     setBusy(false);
     setConfirmingDiscard(false);
@@ -181,7 +179,6 @@ export function BucketModal({
       backdropClassName={isKeyboardOpen ? "keyboard-open" : ""}
       onClose={requestClose}
       closeDisabled={busy}
-    
       afterDialog={
         <>
         {bucket && onDeleted ? (
@@ -268,10 +265,7 @@ export function BucketModal({
               disabled={busy}
               options={[
                 { value: "all", label: "All Providers" },
-                ...ALL_PROVIDERS.map((item) => ({
-                  value: item.id,
-                  label: item.label,
-                })),
+                ...ALL_PROVIDERS,
               ]}
               onChange={(val) => setSelectedProvider(val)}
             />

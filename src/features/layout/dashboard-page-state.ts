@@ -1,8 +1,6 @@
 import { isBucketGroupId, isProviderGroupId } from "../sidebar/sidebar-groups";
 import { UI_EVENTS } from "../../shared/lib/events";
 import { readJson, storageGet, storageKeys, storageRemove, storageSet, STORAGE_PREFIXES, writeJson } from "../../shared/lib/storage";
-import type { Account } from "../../types";
-
 
 const COLLAPSED_PREFIX = STORAGE_PREFIXES.cardCollapsed;
 const PAGE_ORDER_PREFIX = STORAGE_PREFIXES.pageAccountOrder;
@@ -127,28 +125,6 @@ export function migrateLegacyAllPageOrder(currentIds: string[]): string[] | null
   const wanted = legacy.filter((id, index) => known.has(id) && legacy.indexOf(id) === index);
   const next = [...wanted, ...currentIds.filter((id) => !wanted.includes(id))];
   return next.every((id, index) => id === currentIds[index]) ? null : next;
-}
-
-/**
- * `accounts` in a page's account order: the ids in `order` first, in that order, then the rest as
- * they were. Ids in `order` that are not in `accounts` are skipped. Without an order the same
- * array comes back.
- */
-export function orderAccounts(accounts: Account[], order: readonly string[] | undefined): Account[] {
-  const saved = order ?? [];
-  if (!saved.length) return accounts;
-  const remaining = new Map(accounts.map((account) => [account.id, account]));
-  const ordered: Account[] = [];
-  for (const id of saved) {
-    const account = remaining.get(id);
-    if (!account) continue;
-    ordered.push(account);
-    remaining.delete(id);
-  }
-  for (const account of accounts) {
-    if (remaining.has(account.id)) ordered.push(account);
-  }
-  return ordered;
 }
 
 function collectCollapsedByPage(): Record<string, string[]> {

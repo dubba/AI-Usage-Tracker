@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { listen } from "../lib/listen";
 
 const MIN_THUMB = 24;
 
@@ -82,14 +83,7 @@ export function useScrollThumb<T extends HTMLElement>(scrollRef: RefObject<T | n
     const move = (e: PointerEvent) => {
       if (track > 0) el.scrollTop = startScroll + ((e.clientY - startY) * range) / track;
     };
-    const up = () => {
-      thumb.removeEventListener("pointermove", move);
-      thumb.removeEventListener("pointerup", up);
-      thumb.removeEventListener("pointercancel", up);
-    };
-    thumb.addEventListener("pointermove", move);
-    thumb.addEventListener("pointerup", up);
-    thumb.addEventListener("pointercancel", up);
+    const stop = listen([thumb, "pointermove", move], [thumb, "pointerup pointercancel", () => stop()]);
   }, [scrollRef]);
 
   return { thumbRef, overflows, onThumbPointerDown, update };

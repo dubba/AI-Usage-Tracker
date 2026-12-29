@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { computeTooltipPosition, getTooltipPlacement } from "./tooltip-position";
+import { listen } from "../lib/listen";
 import "./tooltip-layer.css";
 
 const LONG_PRESS_TOOLTIP_MS = 450;
@@ -151,30 +152,23 @@ export function TooltipLayer() {
   activeRef.current = active;
 
   useEffect(() => {
+    const clearTimer = (timer: { current: number | null }) => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null;
+    };
+
     const clearTouchTimers = () => {
-      if (holdTimerRef.current !== null) {
-        window.clearTimeout(holdTimerRef.current);
-        holdTimerRef.current = null;
-      }
-      if (fadeTimerRef.current !== null) {
-        window.clearTimeout(fadeTimerRef.current);
-        fadeTimerRef.current = null;
-      }
+      clearTimer(holdTimerRef);
+      clearTimer(fadeTimerRef);
     };
 
     const clearLongPress = () => {
-      if (longPressTimerRef.current !== null) {
-        window.clearTimeout(longPressTimerRef.current);
-        longPressTimerRef.current = null;
-      }
+      clearTimer(longPressTimerRef);
       pendingTouchRef.current = null;
     };
 
     const clearSuppressedClick = () => {
-      if (suppressedClickClearTimerRef.current !== null) {
-        window.clearTimeout(suppressedClickClearTimerRef.current);
-        suppressedClickClearTimerRef.current = null;
-      }
+      clearTimer(suppressedClickClearTimerRef);
       suppressedClickTriggerRef.current = null;
     };
 
@@ -308,9 +302,7 @@ export function TooltipLayer() {
         }
       }
       if (suppressedClickTriggerRef.current) {
-        if (suppressedClickClearTimerRef.current !== null) {
-          window.clearTimeout(suppressedClickClearTimerRef.current);
-        }
+        clearTimer(suppressedClickClearTimerRef);
         suppressedClickClearTimerRef.current = window.setTimeout(() => {
           suppressedClickClearTimerRef.current = null;
           suppressedClickTriggerRef.current = null;
@@ -341,38 +333,22 @@ export function TooltipLayer() {
     const onPointerUp = (event: PointerEvent) => {
       if (isTouchLike(event)) {
         lastTouchPointerUpAtRef.current = Date.now();
-        endTouchHold(false);
-      }
-    };
-
-    const onPointerCancel = (event: PointerEvent) => {
-      if (isTouchLike(event)) {
-        lastTouchPointerUpAtRef.current = Date.now();
-        endTouchHold(true);
+        endTouchHold(event.type === "pointercancel");
       }
     };
 
     const onTouchStart = (event: TouchEvent) => {
-      const now = Date.now();
       // Skip the follow-up touchstart for a press already handled by pointerdown.
-      if (now - lastTouchPointerDownAtRef.current < 50) return;
+      if (Date.now() - lastTouchPointerDownAtRef.current < 50) return;
       startTouchHold(event, null);
     };
 
-    const onTouchMove = (event: TouchEvent) => {
-      moveTouchHold(event, null);
-    };
+    const onTouchMove = (event: TouchEvent) => moveTouchHold(event, null);
 
-    const onTouchEnd = () => {
+    const onTouchEnd = (event: TouchEvent) => {
       lastTouchAtRef.current = Date.now();
       if (Date.now() - lastTouchPointerUpAtRef.current < 50) return;
-      endTouchHold(false);
-    };
-
-    const onTouchCancel = () => {
-      lastTouchAtRef.current = Date.now();
-      if (Date.now() - lastTouchPointerUpAtRef.current < 50) return;
-      endTouchHold(true);
+      endTouchHold(event.type === "touchcancel");
     };
 
     const onClickCapture = (event: MouseEvent) => {
@@ -434,46 +410,29 @@ export function TooltipLayer() {
       }
     };
 
-    window.addEventListener("pointerover", onPointerOver, true);
-    window.addEventListener("pointerout", onPointerOut, true);
-    window.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
-    window.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
-    window.addEventListener("pointerup", onPointerUp, { capture: true, passive: true });
-    window.addEventListener("pointercancel", onPointerCancel, { capture: true, passive: true });
-    window.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
-    window.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
-    window.addEventListener("touchend", onTouchEnd, { capture: true, passive: true });
-    window.addEventListener("touchcancel", onTouchCancel, { capture: true, passive: true });
-    window.addEventListener("click", onClickCapture, true);
-    window.addEventListener("contextmenu", onContextMenuCapture, true);
-    window.addEventListener("focusin", onFocusIn, true);
-    window.addEventListener("focusout", onFocusOut, true);
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("scroll", onDismissEvent, { capture: true, passive: true });
-    window.addEventListener("resize", onDismissEvent);
-    window.addEventListener("blur", onDismissEvent);
-    document.addEventListener("pointerleave", onDocumentPointerLeave);
+    const capture = { capture: true };
+    const passive = { capture: true, passive: true };
+    const stop = listen(
+      [window, "pointerover", onPointerOver, capture],
+      [window, "pointerout", onPointerOut, capture],
+      [window, "pointerdown", onPointerDown, passive],
+      [window, "pointermove", onPointerMove, passive],
+      [window, "pointerup pointercancel", onPointerUp, passive],
+      [window, "touchstart", onTouchStart, passive],
+      [window, "touchmove", onTouchMove, passive],
+      [window, "touchend touchcancel", onTouchEnd, passive],
+      [window, "click", onClickCapture, capture],
+      [window, "contextmenu", onContextMenuCapture, capture],
+      [window, "focusin", onFocusIn, capture],
+      [window, "focusout", onFocusOut, capture],
+      [window, "keydown", onKeyDown, capture],
+      [window, "scroll", onDismissEvent, passive],
+      [window, "resize blur", onDismissEvent],
+      [document, "pointerleave", onDocumentPointerLeave],
+    );
 
     return () => {
-      window.removeEventListener("pointerover", onPointerOver, true);
-      window.removeEventListener("pointerout", onPointerOut, true);
-      window.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("pointermove", onPointerMove, true);
-      window.removeEventListener("pointerup", onPointerUp, true);
-      window.removeEventListener("pointercancel", onPointerCancel, true);
-      window.removeEventListener("touchstart", onTouchStart, true);
-      window.removeEventListener("touchmove", onTouchMove, true);
-      window.removeEventListener("touchend", onTouchEnd, true);
-      window.removeEventListener("touchcancel", onTouchCancel, true);
-      window.removeEventListener("click", onClickCapture, true);
-      window.removeEventListener("contextmenu", onContextMenuCapture, true);
-      window.removeEventListener("focusin", onFocusIn, true);
-      window.removeEventListener("focusout", onFocusOut, true);
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("scroll", onDismissEvent, true);
-      window.removeEventListener("resize", onDismissEvent);
-      window.removeEventListener("blur", onDismissEvent);
-      document.removeEventListener("pointerleave", onDocumentPointerLeave);
+      stop();
       clearSuppressedClick();
       dismiss(false);
     };
@@ -524,22 +483,17 @@ export function TooltipLayer() {
     }
 
     const config = getTooltipPlacement(trigger);
-    if (config.maxWidth != null) {
-      el.style.maxWidth = `min(${config.maxWidth}px, calc(100vw - 16px))`;
-    } else {
-      el.style.maxWidth = "";
-    }
+    el.style.maxWidth = config.maxWidth == null ? "" : `min(${config.maxWidth}px, calc(100vw - 16px))`;
 
     const triggerRect = trigger.getBoundingClientRect();
     const tooltipRect = el.getBoundingClientRect();
-    const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
-    const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-    const insets = readSafeInsets();
+    const width = window.visualViewport?.width ?? window.innerWidth;
+    const height = window.visualViewport?.height ?? window.innerHeight;
 
     const coords = computeTooltipPosition(
       triggerRect,
       { width: tooltipRect.width, height: tooltipRect.height },
-      { width: viewportWidth, height: viewportHeight, ...insets },
+      { width, height, ...readSafeInsets() },
       config,
     );
 
@@ -549,15 +503,8 @@ export function TooltipLayer() {
 
   if (!active || typeof document === "undefined") return null;
 
-  const className = [
-    "app-tooltip",
-    active.fading ? "" : "is-visible",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   return createPortal(
-    <div ref={tooltipRef} className={className} role="tooltip">
+    <div ref={tooltipRef} className={`app-tooltip${active.fading ? "" : " is-visible"}`} role="tooltip">
       {active.text}
     </div>,
     document.body,

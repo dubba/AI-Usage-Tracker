@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from "react";
+import { Fragment, useRef, type RefObject } from "react";
 import { SyncStatusLine } from "../dashboard/SyncStatusLine";
 import { SidebarGroupRow } from "./SidebarGroupRow";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
@@ -140,33 +140,12 @@ export function Sidebar({
       {showSettingsJump ? (
         <div ref={providerListRef} className={`provider-list settings-jump-list${providerListOverflows ? " has-overflow" : ""}`}>
           <nav className="settings-jump-nav" aria-label="Settings sections">
-            <div className="settings-jump-heading">Settings Section</div>
-            {jumpSections
-              .filter((item) => item.group === "settings")
-              .map((item) => {
-                const active = activeSettingsSection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`settings-jump-item${active ? " is-active" : ""}`}
-                    aria-current={active ? "location" : undefined}
-                    onClick={() => onJumpToSettingsSection?.(item.id)}
-                  >
-                    <span className="settings-jump-icon" aria-hidden="true">{settingsJumpIcon(item.id)}</span>
-                    <span className="settings-jump-text">
-                      <span className="settings-jump-label">{item.label}</span>
-                      <span className="settings-jump-hint">{item.hint}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            {jumpSections.some((item) => item.group === "advanced") ? (
-              <>
-                <div className="settings-jump-heading">Advanced Section</div>
-                {jumpSections
-                  .filter((item) => item.group === "advanced")
-                  .map((item) => {
+            {(["settings", "advanced"] as const).map((group) => {
+              const items = jumpSections.filter((item) => item.group === group);
+              return items.length === 0 ? null : (
+                <Fragment key={group}>
+                  <div className="settings-jump-heading">{group === "settings" ? "Settings Section" : "Advanced Section"}</div>
+                  {items.map((item) => {
                     const active = activeSettingsSection === item.id;
                     return (
                       <button
@@ -184,8 +163,9 @@ export function Sidebar({
                       </button>
                     );
                   })}
-              </>
-            ) : null}
+                </Fragment>
+              );
+            })}
           </nav>
         </div>
       ) : (
@@ -217,10 +197,10 @@ export function Sidebar({
   );
 }
 
-/** A small label above one list of rows, with an optional small button at its right edge. */
-function SidebarSectionHeader({ title, className }: { title: string; className?: string }) {
+/** A small label above one list of rows. */
+function SidebarSectionHeader({ title }: { title: string }) {
   return (
-    <div className={className ? `sidebar-section-header ${className}` : "sidebar-section-header"}>
+    <div className="sidebar-section-header">
       <span className="sidebar-section-title">{title}</span>
     </div>
   );

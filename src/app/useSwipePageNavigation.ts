@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { isReordering } from "../shared/lib/reorder-activity";
+import { listen } from "../shared/lib/listen";
 
 const LOCK_SLOP_PX = 12;
 const SWIPE_MIN_DISTANCE_PX = 48;
@@ -74,24 +75,13 @@ export function useSwipePageNavigation(
     let gesture: SwipeGesture | null = null;
 
     const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || isReordering()) {
-        gesture = null;
-        return;
-      }
-      if (document.querySelector(".mobile-dropdown-menu, .custom-dropdown-menu")) {
-        gesture = null;
-        return;
-      }
+      gesture = null;
+      if (event.touches.length !== 1 || isReordering()) return;
+      if (document.querySelector(".mobile-dropdown-menu, .custom-dropdown-menu")) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (!target || target.closest(BLOCKED_TARGET_SELECTOR) || hasHorizontalScroller(target, stage)) {
-        gesture = null;
-        return;
-      }
+      if (!target || target.closest(BLOCKED_TARGET_SELECTOR) || hasHorizontalScroller(target, stage)) return;
       const touch = event.touches[0];
-      if (!touch) {
-        gesture = null;
-        return;
-      }
+      if (!touch) return;
       gesture = {
         identifier: touch.identifier,
         startX: touch.clientX,
@@ -145,19 +135,12 @@ export function useSwipePageNavigation(
       onStepPageRef.current(dx < 0 ? 1 : -1);
     };
 
-    const onTouchCancel = () => {
-      gesture = null;
-    };
-
-    stage.addEventListener("touchstart", onTouchStart, { passive: true });
-    stage.addEventListener("touchmove", onTouchMove, { passive: true });
-    stage.addEventListener("touchend", onTouchEnd, { passive: true });
-    stage.addEventListener("touchcancel", onTouchCancel, { passive: true });
-    return () => {
-      stage.removeEventListener("touchstart", onTouchStart);
-      stage.removeEventListener("touchmove", onTouchMove);
-      stage.removeEventListener("touchend", onTouchEnd);
-      stage.removeEventListener("touchcancel", onTouchCancel);
-    };
+    const passive = { passive: true };
+    return listen(
+      [stage, "touchstart", onTouchStart, passive],
+      [stage, "touchmove", onTouchMove, passive],
+      [stage, "touchend", onTouchEnd, passive],
+      [stage, "touchcancel", () => { gesture = null; }, passive],
+    );
   }, [stageRef, enabled]);
 }
