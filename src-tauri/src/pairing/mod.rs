@@ -72,6 +72,9 @@ pub enum PairingStatus {
         session_id: String,
         join_code: String,
         expires_at: u64,
+        /// Mac and iPhone: local network access is off, or not answered yet, so no other device can
+        /// find this one over Wi-Fi. Tried again while the code shows, so it can turn false.
+        network_blocked: bool,
     },
     #[serde(rename_all = "camelCase")]
     ClientConnecting {
@@ -143,11 +146,12 @@ const ANNOUNCE_AGAIN_DELAY: std::time::Duration = std::time::Duration::from_secs
 
 /// Announces a code with `attempt`, again every `pause` while the system refuses only because its
 /// user has not allowed local network access (macOS asks at the first try, and that try fails).
-/// `None` once `still_shown` says the code is gone.
+/// `refused` runs at the first such refusal. `None` once `still_shown` says the code is gone.
 pub(crate) async fn announce_once_allowed<T, A, S>(
     pause: std::time::Duration,
     mut attempt: impl FnMut() -> A,
     mut still_shown: impl FnMut() -> S,
+    mut refused: impl FnMut(),
 ) -> Option<Result<T, String>>
 where
     A: std::future::Future<Output = Result<T, String>>,
@@ -159,6 +163,7 @@ where
             Err(error) if discovery::is_network_access_refusal(&error) => {
                 if !noted {
                     noted = true;
+                    refused();
                     sync_log::note("link code: not announced yet, the system has not allowed local network access; trying again while the code shows");
                 }
             }
@@ -568,6 +573,7 @@ impl PairingSessionManager {
             session_id: session_id.to_string(),
             join_code: join_code.clone(),
             expires_at,
+            network_blocked: false,
         };
 
         let channels = self
@@ -586,6 +592,7 @@ impl PairingSessionManager {
         let advertise_ip = ip.clone();
         let advertise_nonce = session_nonce.clone();
         let advertise_active = self.active.clone();
+        let advertise_status = self.status.clone();
         let advertise_sid = session_id.to_string();
         tokio::spawn(async move {
             if !on_network {
@@ -613,11 +620,13 @@ impl PairingSessionManager {
                     .as_ref()
                     .is_some_and(|session| session.session_id == advertise_sid)
             };
+            let refused = || set_network_blocked(&advertise_status, &advertise_sid, true);
             let Some(advertised) =
-                announce_once_allowed(ANNOUNCE_AGAIN_DELAY, attempt, still_shown).await
+                announce_once_allowed(ANNOUNCE_AGAIN_DELAY, attempt, still_shown, refused).await
             else {
                 return;
             };
+            set_network_blocked(&advertise_status, &advertise_sid, false);
             // Logged either way: a code never announced and one announced but not heard look the
             // same from the other device ("not found").
             let adv = match advertised {
@@ -805,6 +814,7 @@ impl PairingSessionManager {
                 session_id: session_id.clone(),
                 join_code: code.to_string(),
                 expires_at: 0,
+                network_blocked: false,
             },
         );
         *self.active.write().await = Some(ActiveSession::new(
@@ -880,6 +890,21 @@ async fn publish_status(
     if active.as_ref().is_some_and(|s| s.session_id == session_id) {
         set_status(status, new.clone());
     }
+}
+
+/// Notes whether the system keeps `session_id`'s code off the network, while that code shows.
+fn set_network_blocked(status: &watch::Sender<PairingStatus>, session_id: &str, blocked: bool) {
+    status.send_if_modified(|current| match current {
+        PairingStatus::HostWaiting {
+            session_id: shown,
+            network_blocked,
+            ..
+        } if shown == session_id && *network_blocked != blocked => {
+            *network_blocked = blocked;
+            true
+        }
+        _ => false,
+    });
 }
 
 /// Stores `new`; whoever follows the status hears of it unless it is what was there.

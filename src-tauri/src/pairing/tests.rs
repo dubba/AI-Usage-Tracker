@@ -2595,19 +2595,23 @@ async fn every_status_change_is_announced_whoever_makes_it() {
 async fn a_code_is_announced_once_local_network_access_is_allowed() {
     const REFUSED: &str = "Failed to advertise pairing service (DNS-SD -65570)";
     let pause = Duration::from_millis(1);
+    let mut told = 0;
     let mut answers = vec![Ok(7), Err(REFUSED.to_string()), Err(REFUSED.to_string())];
     let announced = super::announce_once_allowed(
         pause,
         || std::future::ready(answers.pop().unwrap()),
         || std::future::ready(true),
+        || told += 1,
     )
     .await;
     assert_eq!(announced, Some(Ok(7)));
+    assert_eq!(told, 1, "the page is told once");
 
     let gone = super::announce_once_allowed(
         pause,
         || std::future::ready(Err::<(), _>(REFUSED.to_string())),
         || std::future::ready(false),
+        || {},
     )
     .await;
     assert_eq!(gone, None);
@@ -2620,8 +2624,37 @@ async fn a_code_is_announced_once_local_network_access_is_allowed() {
             std::future::ready(Err::<(), _>("DNS-SD -65537".to_string()))
         },
         || std::future::ready(true),
+        || panic!("not a refusal"),
     )
     .await;
     assert_eq!(other, Some(Err("DNS-SD -65537".into())));
     assert_eq!(tries, 1, "any other failure is final");
+}
+
+#[tokio::test]
+async fn the_page_learns_that_the_network_is_blocked_only_for_the_code_it_shows() {
+    let status = tokio::sync::watch::Sender::new(super::PairingStatus::HostWaiting {
+        session_id: "shown".into(),
+        join_code: "KTQMPRXDHWAB".into(),
+        expires_at: 0,
+        network_blocked: false,
+    });
+    let blocked = |status: &tokio::sync::watch::Sender<super::PairingStatus>| {
+        matches!(
+            &*status.borrow(),
+            super::PairingStatus::HostWaiting {
+                network_blocked: true,
+                ..
+            }
+        )
+    };
+    super::set_network_blocked(&status, "older", true);
+    assert!(!blocked(&status));
+    super::set_network_blocked(&status, "shown", true);
+    assert!(blocked(&status));
+    super::set_network_blocked(&status, "shown", false);
+    assert!(!blocked(&status));
+    status.send_replace(super::PairingStatus::Idle);
+    super::set_network_blocked(&status, "shown", true);
+    assert_eq!(*status.borrow(), super::PairingStatus::Idle);
 }

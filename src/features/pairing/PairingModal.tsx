@@ -16,7 +16,9 @@ import {
   hasNearbyShare,
   hostWaitingFields,
   isLinkCode,
+  isNetworkBlocked,
   nearbyShareName,
+  networkAccessHelp,
   pairingHeader,
   receiveVisibilityHelp,
   type ActiveFlow,
@@ -163,14 +165,26 @@ export function PairingModal({
   // once per opening of Sync Devices, after the file-access popup.
   const visibilityHelp = receiveVisibilityHelp();
   const [receiveVisibilityAsked, setReceiveVisibilityAsked] = useState(false);
+  // Mac and iPhone: the system keeps the app off the local network. The receiver is asked while its
+  // code shows, before the other popups, until access is on; the sender when its search is refused.
+  const [networkAccessDismissed, setNetworkAccessDismissed] = useState(false);
+  const askReceiverNetwork = open && viewMode === "host" && isNetworkBlocked(status) && !networkAccessDismissed;
+  const [refusedCode, setRefusedCode] = useState<string | null>(null);
+  const askSenderNetwork = open && viewMode === "code" && refusedCode !== null;
   const askFileAccess =
-    open && viewMode === "host" && status.status === "hostWaiting" && Boolean(fileAccess?.needed) && !fileAccessAsked;
+    open &&
+    viewMode === "host" &&
+    status.status === "hostWaiting" &&
+    Boolean(fileAccess?.needed) &&
+    !fileAccessAsked &&
+    !askReceiverNetwork;
   const askReceiveVisibility =
     watchingForFile &&
     Boolean(visibilityHelp) &&
     !receiveVisibilityAsked &&
     incoming.checked &&
-    !askFileAccess;
+    !askFileAccess &&
+    !askReceiverNetwork;
   // Busy on the code screen with nothing connected yet: the network search for the typed code.
   const searchingForCode =
     fileFallback && open && viewMode === "code" && busy && status.status === "idle" && isLinkCode(joinCodeInput);
@@ -378,6 +392,8 @@ export function PairingModal({
     setIncludeSettings(true);
     setFileAccessAsked(false);
     setReceiveVisibilityAsked(false);
+    setNetworkAccessDismissed(false);
+    setRefusedCode(null);
     autoConfirmedRef.current = null;
     request.cancel();
   }, [open, setErrorMessage, request]);
@@ -511,13 +527,17 @@ export function PairingModal({
             busy={busy}
             onChange={setJoinCodeInput}
             onSubmit={(code) =>
-              void handleConnectByCode(code, () => {
-                // The search found no one on the network: the file goes by AirDrop or Quick Share
-                // by itself, and its share sheet opens.
-                if (!fileFallback) return false;
-                fileTransfer.send(code, true);
-                return true;
-              })
+              void handleConnectByCode(
+                code,
+                () => {
+                  // The search found no one on the network: the file goes by AirDrop or Quick Share
+                  // by itself, and its share sheet opens.
+                  if (!fileFallback) return false;
+                  fileTransfer.send(code, true);
+                  return true;
+                },
+                () => setRefusedCode(code),
+              )
             }
             onBack={goBack}
             nearbyName={nearbyName}
@@ -595,6 +615,37 @@ export function PairingModal({
         <DialogError message={errorMessage} onDismiss={() => setErrorMessage(null)} />
       )}
     </ModalDialog>
+    <ConfirmDialog
+      open={askReceiverNetwork || askSenderNetwork}
+      kicker="Sync devices"
+      className="discoverable-dialog"
+      title="Allow Local Network Access"
+      richBody
+      body={
+        <>
+          {networkAccessHelp(askSenderNetwork).map((paragraph, index) => (
+            <p key={index}><TextRuns runs={paragraph} /></p>
+          ))}
+        </>
+      }
+      splitActions
+      cancelLabel={askSenderNetwork ? `Use ${nearbyName ?? "AirDrop"} Instead` : "Not Now"}
+      confirmLabel="Open Settings"
+      confirmDanger={false}
+      onConfirm={() => {
+        // The receiver's popup stays until access is on; the sender presses Connect again.
+        setRefusedCode(null);
+        void pairingApi.openNetworkSettings().catch((cause) => showError("Couldn't open Settings", cause));
+      }}
+      onCancel={() => {
+        if (refusedCode === null) {
+          setNetworkAccessDismissed(true);
+          return;
+        }
+        setRefusedCode(null);
+        fileTransfer.send(refusedCode, true);
+      }}
+    />
     <ConfirmDialog
       open={askFileAccess}
       kicker="Sync devices"

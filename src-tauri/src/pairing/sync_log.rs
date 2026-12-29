@@ -219,6 +219,7 @@ mod tests {
             session_id: "session".into(),
             join_code: "482913".into(),
             expires_at: 0,
+            network_blocked: false,
         };
         assert_eq!(describe_status(Side::Showing, &waiting), None);
         let connecting = PairingStatus::ClientConnecting {

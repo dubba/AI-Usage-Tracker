@@ -38,6 +38,9 @@ pub(crate) const DNSSD_REGTYPE: &str = "_aiut-pair._tcp";
 /// user has not answered macOS's or iOS's question about it yet.
 const NETWORK_ACCESS_REFUSED: &str = "DNS-SD -65570";
 
+/// Shown on the joiner when it could not look for the other device because of that.
+pub const NETWORK_ACCESS_OFF: &str = "AI Usage Tracker isn't allowed to use the local network. Turn it on under Local Network in Settings, then try again.";
+
 pub(crate) fn is_network_access_refusal(error: &str) -> bool {
     error.contains(NETWORK_ACCESS_REFUSED)
 }
@@ -330,6 +333,8 @@ pub struct Discovery {
     pub hosts: Vec<DiscoveredHost>,
     /// A device announcing the older pairing protocol was seen.
     pub saw_older_version: bool,
+    /// Mac and iPhone: the system did not let the app look ([`NETWORK_ACCESS_REFUSED`]).
+    pub network_refused: bool,
 }
 
 impl Discovery {
@@ -352,6 +357,8 @@ impl Discovery {
             Ok(self.hosts)
         } else if self.saw_older_version {
             Err(OLDER_VERSION.into())
+        } else if self.network_refused {
+            Err(NETWORK_ACCESS_OFF.into())
         } else {
             Err(NOT_FOUND.into())
         }
@@ -374,8 +381,16 @@ pub async fn discover_within(timeout: Duration) -> Result<Vec<DiscoveredHost>, S
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub(crate) async fn discover_dnssd(timeout: Duration) -> Result<Discovery, String> {
     tokio::task::spawn_blocking(move || {
-        let mut browser = super::dnssd::Browser::start(DNSSD_REGTYPE, MAX_DISCOVERED_HOSTS * 2)?;
         let mut discovery = Discovery::default();
+        let mut browser =
+            match super::dnssd::Browser::start(DNSSD_REGTYPE, MAX_DISCOVERED_HOSTS * 2) {
+                Err(error) if is_network_access_refusal(&error) => {
+                    super::sync_log::note(&error);
+                    discovery.network_refused = true;
+                    return Ok(discovery);
+                }
+                started => started?,
+            };
         let mut tried = std::collections::HashSet::new();
         let mut deadline = std::time::Instant::now() + timeout;
         let mut settling = false;
@@ -475,7 +490,9 @@ pub(crate) async fn discover_dnssd(timeout: Duration) -> Result<Discovery, Strin
 
         if discovery.hosts.is_empty() {
             if let Some(code) = browser.last_error() {
-                super::sync_log::note(&format!("Bonjour browse error (DNS-SD {code})"));
+                let error = format!("Bonjour browse error (DNS-SD {code})");
+                super::sync_log::note(&error);
+                discovery.network_refused = is_network_access_refusal(&error);
             } else if saw_instances > 0 {
                 let detail = if !resolve_errors.is_empty() {
                     resolve_errors.join("; ")

@@ -6,9 +6,9 @@ import type { PairingStatus } from "../../../types";
 import { collectUiState } from "../../layout/ui-state";
 import { cleanCode, isLinkCode, type IntendedRole } from "../lib/view-model";
 
-/** A failure the backend marked `not_found`: the search for the code found no device. */
-function isNotFound(cause: unknown): boolean {
-  return typeof cause === "object" && cause !== null && (cause as { code?: unknown }).code === "not_found";
+/** The code the backend gave a failure: `not_found` when the search for the link code found no device. */
+function failureCode(cause: unknown): unknown {
+  return typeof cause === "object" && cause !== null ? (cause as { code?: unknown }).code : undefined;
 }
 
 /** What the session actions share with the dialog around them. */
@@ -52,14 +52,15 @@ export function usePairingSession({
     try {
       const init = await pairingApi.startHost(role);
       if (!request.isLatest(ticket)) return;
-      setStatus({
+      // An event for this session may have come first and said that the network is blocked.
+      setStatus((current) => ({
         status: "hostWaiting",
         data: {
-          sessionId: init.sessionId,
-          joinCode: init.joinCode,
-          expiresAt: init.expiresAt,
+          ...init,
+          networkBlocked:
+            current.status === "hostWaiting" && current.data.sessionId === init.sessionId && current.data.networkBlocked,
         },
-      });
+      }));
     } catch (err) {
       if (!request.isLatest(ticket)) return;
       showError("Couldn't start the pairing session", err);
@@ -71,9 +72,10 @@ export function usePairingSession({
   /**
    * Join the session whose link code was typed. `onUnreachable` gets a search that found no one on
    * the network (the backend's `not_found`) and, if it handles it (returns true), replaces the error
-   * message. Any other failure is shown as it is.
+   * message. `onNetworkOff` runs when the system does not let the app use the local network. Any other
+   * failure is shown as it is.
    */
-  const handleConnectByCode = async (typed: string, onUnreachable?: () => boolean) => {
+  const handleConnectByCode = async (typed: string, onUnreachable?: () => boolean, onNetworkOff?: () => void) => {
     const code = cleanCode(typed);
     if (!isLinkCode(code) || busy) return;
     const ticket = request.begin();
@@ -83,7 +85,11 @@ export function usePairingSession({
       await pairingApi.startClientByCode(code);
     } catch (err) {
       if (!request.isLatest(ticket)) return;
-      if (isNotFound(err) && onUnreachable?.()) return;
+      if (failureCode(err) === "not_found" && onUnreachable?.()) return;
+      if (failureCode(err) === "network_access_off" && onNetworkOff) {
+        onNetworkOff();
+        return;
+      }
       showError("Couldn't connect with that code", err);
     } finally {
       if (request.isLatest(ticket)) {

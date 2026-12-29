@@ -73,6 +73,28 @@ export function receiveVisibilityHelp(): ReceiveVisibilityHelp | null {
   return null;
 }
 
+/**
+ * How to let the app use the local network, on a Mac or iPhone that keeps it off. The system asks by
+ * itself only once, so afterwards only Settings can turn it on.
+ */
+export function networkAccessHelp(sending: boolean): TextRun[][] {
+  const steps: TextRun[] = isIOS()
+    ? ["If iPhone is asking, tap ", { strong: "Allow" }, ". If not, open Settings and turn on ", { strong: "Local Network" }]
+    : [
+        "If macOS is asking, click ",
+        { strong: "Allow" },
+        ". If not, open Settings, choose ",
+        { strong: "Local Network" },
+        " and turn on ",
+        { strong: "AI Usage Tracker" },
+      ];
+  const then: TextRun[] = sending ? [", then return here and choose ", { strong: "Connect" }, "."] : [", then return here."];
+  return [
+    ["AI Usage Tracker needs local network access to sync over Wi-Fi."],
+    [...steps, ...then],
+  ];
+}
+
 export type ViewMode =
   | "select-role"
   | "host"
@@ -201,6 +223,11 @@ export function hostWaitingFields(status: PairingStatus): { joinCode: string } |
   if (status.status !== "hostWaiting") return null;
   const data = (status as WaitingStatus).data as unknown as Record<string, unknown>;
   return { joinCode: readField(data, "joinCode", "join_code") };
+}
+
+/** Mac and iPhone: the system keeps the code being shown off the local network. */
+export function isNetworkBlocked(status: PairingStatus): boolean {
+  return status.status === "hostWaiting" && status.data.networkBlocked;
 }
 
 /** When the code being shown expires, in Unix seconds, or null when it is not a waiting state or has none. */

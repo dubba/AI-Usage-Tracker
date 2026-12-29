@@ -180,6 +180,7 @@ pub fn run() {
             commands::pairing::pairing_file_poll,
             commands::pairing::pairing_file_request_access,
             commands::pairing::pairing_open_receive_settings,
+            commands::pairing::pairing_open_network_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI Usage Tracker")

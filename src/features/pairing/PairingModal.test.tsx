@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   pollForFile: vi.fn(),
   requestFileAccess: vi.fn(),
   openReceiveSettings: vi.fn(),
+  openNetworkSettings: vi.fn(),
 }));
 const cancelPairing = vi.hoisted(() => vi.fn());
 vi.mock("../../shared/lib/api", () => ({ pairingApi: api, cancelPairing }));
@@ -111,6 +112,7 @@ beforeEach(() => {
   api.pollForFile.mockResolvedValue(null);
   api.requestFileAccess.mockResolvedValue(undefined);
   api.openReceiveSettings.mockResolvedValue(undefined);
+  api.openNetworkSettings.mockResolvedValue(undefined);
   // A Mac: the file goes out through the share menu.
   api.sendFile.mockResolvedValue(true);
   api.shareFile.mockResolvedValue(undefined);
@@ -257,7 +259,7 @@ describe("showing a link code", () => {
     await openHost();
     await emit({
       status: "hostWaiting",
-      data: { ...HOST_INIT, expiresAt: Math.floor(Date.now() / 1000) - 5 },
+      data: { ...HOST_INIT, networkBlocked: false, expiresAt: Math.floor(Date.now() / 1000) - 5 },
     });
     await settle();
     expect(text()).toContain("This link code expired");
@@ -1251,6 +1253,79 @@ describe("AirDrop or Quick Share when the code finds no one on the network", () 
     await notFound();
     expect(api.sendFile).not.toHaveBeenCalled();
     expect(text()).toContain(NOT_FOUND);
+  });
+});
+
+describe("a Mac or iPhone that keeps the app off the local network", () => {
+  const TITLE = "Allow Local Network Access";
+  const waiting = (networkBlocked: boolean) =>
+    ({ status: "hostWaiting", data: { ...HOST_INIT, networkBlocked } }) as PairingStatus;
+
+  it("asks the receiver before anything else, opens Settings, and closes once access is on", async () => {
+    render();
+    await press("Receive on this device");
+    await emit(waiting(true));
+    expect(popupTitle()).toBe(TITLE);
+    expect(popup()?.textContent).toContain("If macOS is asking, click Allow.");
+    await pressIn("Open Settings");
+    expect(api.openNetworkSettings).toHaveBeenCalledTimes(1);
+    expect(popupTitle()).toBe(TITLE);
+    await emit(waiting(false));
+    // Then the AirDrop question that was waiting behind it.
+    expect(popupTitle()).toBe("Make Device Discoverable");
+  });
+
+  it("keeps what the backend said first when the code arrives after it", async () => {
+    let answer: (init: typeof HOST_INIT) => void = () => {};
+    api.startHost.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render();
+    await press("Receive on this device");
+    await emit(waiting(true));
+    await act(async () => answer(HOST_INIT));
+    await settle();
+    expect(popupTitle()).toBe(TITLE);
+  });
+
+  it("asks the receiver once, and still shows the code after Not Now", async () => {
+    pretendToBe("iphone");
+    render();
+    await press("Receive on this device");
+    await emit(waiting(true));
+    expect(popup()?.textContent).toContain("If iPhone is asking, tap Allow.");
+    await pressIn("Not Now");
+    expect(popup()).toBeNull();
+    await emit(waiting(false));
+    await emit(waiting(true));
+    expect(popup()).toBeNull();
+    expect(title()).toBe("Show Link Code");
+  });
+
+  async function sendRefused() {
+    api.startClientByCode.mockRejectedValue({ code: "network_access_off", message: "Not allowed." });
+    render();
+    await press("Send from this device");
+    typeInto(document.getElementById("pairing-join-code-input") as HTMLInputElement, CODE);
+    await settle();
+    expect(popupTitle()).toBe(TITLE);
+    expect(api.sendFile).not.toHaveBeenCalled();
+  }
+
+  it("asks the sender instead of using AirDrop, and connects again with the code still typed", async () => {
+    await sendRefused();
+    await pressIn("Open Settings");
+    expect(api.openNetworkSettings).toHaveBeenCalledTimes(1);
+    expect(popup()).toBeNull();
+    api.startClientByCode.mockResolvedValue(undefined);
+    await press("Connect");
+    expect(api.startClientByCode).toHaveBeenCalledTimes(2);
+    expect(api.startClientByCode).toHaveBeenLastCalledWith(CODE);
+  });
+
+  it("sends by AirDrop when the sender prefers that", async () => {
+    await sendRefused();
+    await pressIn("Use AirDrop Instead");
+    expect(api.sendFile).toHaveBeenCalledTimes(1);
+    expect(api.sendFile.mock.calls[0][0]).toBe(CODE);
   });
 });
 

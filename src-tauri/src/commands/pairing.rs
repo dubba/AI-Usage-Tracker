@@ -53,12 +53,16 @@ pub async fn pairing_start_client_by_code(
 }
 
 /// A failed join as the page gets it: a search that found no one is `not_found`, for which the
-/// page offers AirDrop or Quick Share; anything else is shown as it is.
+/// page offers AirDrop or Quick Share, and one the system did not allow is `network_access_off`, for
+/// which it asks to turn that on; anything else is shown as it is.
 fn join_error(error: String) -> super::error::CommandError {
-    if error == pairing::discovery::NOT_FOUND {
-        super::error::CommandError::new(super::error::ErrorCode::NotFound, error)
-    } else {
-        error.into()
+    use super::error::{CommandError, ErrorCode};
+    match error.as_str() {
+        pairing::discovery::NOT_FOUND => CommandError::new(ErrorCode::NotFound, error),
+        pairing::discovery::NETWORK_ACCESS_OFF => {
+            CommandError::new(ErrorCode::NetworkAccessOff, error)
+        }
+        _ => error.into(),
     }
 }
 
@@ -715,6 +719,34 @@ pub async fn pairing_open_receive_settings(
     Ok(())
 }
 
+/// Mac and iPhone: opens the Settings page where the app is allowed to use the local network, which
+/// the system asks about only once. Does nothing elsewhere.
+#[tauri::command]
+pub async fn pairing_open_network_settings(
+    #[allow(unused_variables)] app: AppHandle,
+) -> CommandResult<()> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        /// System Settings → Privacy & Security → Local Network.
+        #[cfg(target_os = "macos")]
+        const SETTINGS: &str =
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork";
+        /// `UIApplicationOpenSettingsURLString`: the app's page in Settings, with Local Network.
+        #[cfg(target_os = "ios")]
+        const SETTINGS: &str = "app-settings:";
+        app.opener().open_url(SETTINGS, None::<&str>).map_err(|_| {
+            let error = file_error(
+                "Couldn't open Settings. Open it and allow AI Usage Tracker under Local Network.",
+            );
+            sync_log::failed("link code: opening the local network settings", &error);
+            error
+        })?;
+        sync_log::note("link code: opened the local network settings");
+    }
+    Ok(())
+}
+
 /// The transfer file that arrived in Downloads since [`pairing_file_watch`], opened as a file
 /// tapped in another app is. `None` while nothing new has arrived; a file that is not a transfer
 /// file is skipped (and logged), so the watch goes on. One that opened is deleted.
@@ -824,6 +856,8 @@ mod tests {
         let found_no_one = join_error(pairing::discovery::NOT_FOUND.to_string());
         assert_eq!(found_no_one.code, ErrorCode::NotFound);
         assert!(found_no_one.message.contains("VPN"));
+        let refused = join_error(pairing::discovery::NETWORK_ACCESS_OFF.to_string());
+        assert_eq!(refused.code, ErrorCode::NetworkAccessOff);
         for other in [
             pairing::discovery::OLDER_VERSION,
             pairing::discovery::INVALID_CODE,

@@ -39,6 +39,8 @@ pub enum ErrorCode {
     Storage,
     /// The link to the other device broke.
     Pairing,
+    /// The system does not let the app use the local network.
+    NetworkAccessOff,
     Cancelled,
     /// Not available on this platform.
     Unsupported,

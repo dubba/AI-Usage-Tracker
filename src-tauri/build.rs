@@ -89,6 +89,7 @@ const APP_COMMANDS: &[&str] = &[
     "pairing_file_poll",
     "pairing_file_request_access",
     "pairing_open_receive_settings",
+    "pairing_open_network_settings",
 ];
 
 fn main() {

@@ -89,7 +89,8 @@ describe("usePairingSession: showing a link code", () => {
     render();
     await act(() => session.initHostSession("receive"));
     expect(spies.setErrorMessage).toHaveBeenCalledWith(null);
-    expect(spies.setStatus).toHaveBeenCalledWith({ status: "hostWaiting", data: hostInit });
+    const shown = spies.setStatus.mock.calls[0][0]({ status: "idle" });
+    expect(shown).toEqual({ status: "hostWaiting", data: { ...hostInit, networkBlocked: false } });
     expect(spies.setBusy.mock.calls).toEqual([[true], [false]]);
     expect(api.startHost).toHaveBeenLastCalledWith("receive");
   });

@@ -24,7 +24,7 @@ import { usePairingStatus } from "./usePairingStatus";
 const connecting: PairingStatus = { status: "clientConnecting", data: { sessionId: "s1" } };
 const waiting: PairingStatus = {
   status: "hostWaiting",
-  data: { sessionId: "s1", joinCode: "KTQMPRXDHWAB", expiresAt: Math.floor(Date.now() / 1000) + 600 },
+  data: { sessionId: "s1", joinCode: "KTQMPRXDHWAB", expiresAt: Math.floor(Date.now() / 1000) + 600, networkBlocked: false },
 };
 
 let latest: ReturnType<typeof usePairingStatus>;

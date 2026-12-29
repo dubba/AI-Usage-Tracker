@@ -319,6 +319,11 @@ export type PairingStatus = {
     sessionId: string,
     joinCode: string,
     expiresAt: number,
+    /**
+     * Mac and iPhone: local network access is off, or not answered yet, so no other device can
+     * find this one over Wi-Fi. Tried again while the code shows, so it can turn false.
+     */
+    networkBlocked: boolean,
   }
 } | {
   "status": "clientConnecting",
@@ -400,7 +405,7 @@ export type IncomingWatchInfo = {
  * What kind of failure a command reports. The frontend picks its wording by this, and never
  * adds codes of its own.
  */
-export type ErrorCode = "invalid" | "not_found" | "login_in_progress" | "login_attempt_gone" | "auth_required" | "rate_limited" | "network" | "provider" | "storage" | "pairing" | "cancelled" | "unsupported" | "internal" | "unclassified";
+export type ErrorCode = "invalid" | "not_found" | "login_in_progress" | "login_attempt_gone" | "auth_required" | "rate_limited" | "network" | "provider" | "storage" | "pairing" | "network_access_off" | "cancelled" | "unsupported" | "internal" | "unclassified";
 
 export type CommandError = {
   code: ErrorCode,

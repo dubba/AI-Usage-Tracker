@@ -156,6 +156,7 @@ export const pairingApi = {
    * Nearby sharing on Windows. Does nothing elsewhere.
    */
   openReceiveSettings: () => invoke<void>("pairing_open_receive_settings"),
+  openNetworkSettings: () => invoke<void>("pairing_open_network_settings"),
   /** Receiver: imports the opened file, with the ticket opening it gave. */
   importFile: (ticket: string, acceptSettings: boolean) =>
     invoke<SyncSummary>("pairing_file_import", { ticket, acceptSettings }),
