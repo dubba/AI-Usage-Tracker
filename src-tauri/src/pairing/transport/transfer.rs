@@ -1,7 +1,7 @@
 //! The confirmed, encrypted transfer both sides run once the roles are chosen.
 
 use super::{
-    events::TransferEvent, send_abort, AuthenticatedPeer, CANCELED_BY_USER, CONFIRM_TIMEOUT_SECS,
+    events::PairingEvent, send_abort, AuthenticatedPeer, CANCELED_BY_USER, CONFIRM_TIMEOUT_SECS,
     DECLINED_HERE, MORE_ACCOUNTS_THAN_SHOWN, OTHER_DEVICE_CANCELED, OTHER_DEVICE_DECLINED,
     ROLES_DISAGREE, SOCKET_TIMEOUT_SECS,
 };
@@ -29,22 +29,20 @@ use tokio::{
 use zeroize::Zeroizing;
 
 /// Shared transfer confirmation and authenticated data transfer for both Host and Client
-pub(super) async fn run_authenticated_transfer<E>(
+pub(super) async fn run_authenticated_transfer(
     state: Arc<AppState>,
     mut peer: AuthenticatedPeer,
     is_sender: bool,
     confirm_rx: oneshot::Receiver<bool>,
     cancel_rx: oneshot::Receiver<()>,
-    status_tx: mpsc::Sender<E>,
-) where
-    E: From<TransferEvent> + Send + 'static,
-{
+    status_tx: mpsc::Sender<PairingEvent>,
+) {
     if let Err(e) = exchange_confirmations(&mut peer, is_sender, confirm_rx, cancel_rx).await {
-        let _ = status_tx.send(TransferEvent::Failed(e).into()).await;
+        let _ = status_tx.send(PairingEvent::Failed(e)).await;
         return;
     }
 
-    let _ = status_tx.send(TransferEvent::Transferring.into()).await;
+    let _ = status_tx.send(PairingEvent::Transferring).await;
 
     let result = if is_sender {
         send_accounts(&state, &mut peer).await
@@ -53,10 +51,10 @@ pub(super) async fn run_authenticated_transfer<E>(
     };
 
     let event = match result {
-        Ok(summary) => TransferEvent::Completed(summary),
-        Err(e) => TransferEvent::Failed(e),
+        Ok(summary) => PairingEvent::Completed(summary),
+        Err(e) => PairingEvent::Failed(e),
     };
-    let _ = status_tx.send(event.into()).await;
+    let _ = status_tx.send(event).await;
 }
 
 /// Both sides agree to the transfer before anything large is sent or read.

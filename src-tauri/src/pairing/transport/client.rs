@@ -2,7 +2,7 @@
 //! sends.
 
 use super::{
-    send_abort, transfer::run_authenticated_transfer, AuthenticatedPeer, ClientEvent,
+    send_abort, transfer::run_authenticated_transfer, AuthenticatedPeer, PairingEvent,
     SessionChannels, BAD_ADDRESS, CONNECTION_REJECTED, CONNECT_TIMEOUT_SECS, MAX_HOSTS_TRIED,
     NO_DEVICE, ROLES_DISAGREE, ROLE_SELECTION_CANCELED, SOCKET_TIMEOUT_SECS, WRONG_CODE,
 };
@@ -156,7 +156,7 @@ pub async fn run_client_connector(
     session_id: String,
     hosts: Vec<DiscoveredHost>,
     code: String,
-    channels: SessionChannels<ClientEvent>,
+    channels: SessionChannels,
     role: RoleChannels,
 ) {
     let SessionChannels {
@@ -171,7 +171,7 @@ pub async fn run_client_connector(
     } = role;
     let joined = tokio::select! {
         _ = &mut cancel_rx => {
-            let _ = status_tx.send(ClientEvent::Cancelled).await;
+            let _ = status_tx.send(PairingEvent::Cancelled).await;
             return;
         }
         joined = join_any_host(&hosts, &code) => joined,
@@ -179,7 +179,7 @@ pub async fn run_client_connector(
     let mut peer = match joined {
         Ok(peer) => peer,
         Err(e) => {
-            let _ = status_tx.send(ClientEvent::Failed(e)).await;
+            let _ = status_tx.send(PairingEvent::Failed(e)).await;
             return;
         }
     };
@@ -190,7 +190,7 @@ pub async fn run_client_connector(
     if let Some(tx) = role_offer.take() {
         state.pairing.offer_role_select(&session_id, tx).await;
     }
-    let _ = status_tx.send(ClientEvent::RoleSelection).await;
+    let _ = status_tx.send(PairingEvent::RoleSelection).await;
 
     let client_is_sender =
         match await_role_choice(&mut peer.stream, &mut cancel_rx, &mut role_select_rx).await {
@@ -237,7 +237,7 @@ pub async fn run_client_connector(
     let account_count = match announced {
         Ok(count) => count,
         Err(e) => {
-            let _ = status_tx.send(ClientEvent::Failed(e)).await;
+            let _ = status_tx.send(PairingEvent::Failed(e)).await;
             return;
         }
     };
@@ -251,7 +251,7 @@ pub async fn run_client_connector(
         state.pairing.offer_transfer_confirm(&session_id, tx).await;
     }
     let _ = status_tx
-        .send(ClientEvent::ConfirmTransfer {
+        .send(PairingEvent::ConfirmTransfer {
             role: client_role.to_string(),
             account_count,
         })
@@ -324,18 +324,18 @@ async fn await_role_choice(
     stream: &mut TcpStream,
     cancel_rx: &mut oneshot::Receiver<()>,
     role_select_rx: &mut oneshot::Receiver<String>,
-) -> Result<bool, ClientEvent> {
+) -> Result<bool, PairingEvent> {
     let role_choice = tokio::select! {
         _ = &mut *cancel_rx => {
             send_abort(stream, AbortReason::CanceledBeforeRole).await;
-            return Err(ClientEvent::Cancelled);
+            return Err(PairingEvent::Cancelled);
         }
         res = &mut *role_select_rx => {
             match res {
                 Ok(r) => r,
                 Err(_) => {
                     send_abort(stream, AbortReason::RoleChoiceDropped).await;
-                    return Err(ClientEvent::Failed(ROLE_SELECTION_CANCELED.into()));
+                    return Err(PairingEvent::Failed(ROLE_SELECTION_CANCELED.into()));
                 }
             }
         }
@@ -346,7 +346,7 @@ async fn await_role_choice(
         "receive" => Ok(false),
         _ => {
             send_abort(stream, AbortReason::InvalidRole).await;
-            Err(ClientEvent::Failed(
+            Err(PairingEvent::Failed(
                 "Invalid pairing role. Expected 'send' or 'receive'.".into(),
             ))
         }

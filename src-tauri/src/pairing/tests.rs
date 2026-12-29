@@ -13,7 +13,7 @@ use super::{
         ROLE_JOINER_SENDS, TRANSFER_ACCEPTED,
     },
     transport::{
-        run_client_connector, run_host_listener, ClientEvent, HostEvent, HostSession, RoleChannels,
+        run_client_connector, run_host_listener, HostSession, PairingEvent, RoleChannels,
         SessionChannels, MAX_CODE_ATTEMPTS, MAX_HOSTS_TRIED, MORE_ACCOUNTS_THAN_SHOWN,
         ROLES_DISAGREE, TOO_MANY_WRONG_CODES, WRONG_CODE,
     },
@@ -1364,7 +1364,7 @@ async fn app_with_account() -> TestApp {
 /// A host session listening on loopback.
 struct TestHost {
     found: DiscoveredHost,
-    events: mpsc::Receiver<HostEvent>,
+    events: mpsc::Receiver<PairingEvent>,
     confirm: oneshot::Sender<bool>,
     cancel: oneshot::Sender<()>,
 }
@@ -1412,7 +1412,7 @@ async fn spawn_host_as(state: &Arc<AppState>, code: &str, role: PairingRole) -> 
 
 /// A joining device.
 struct TestClient {
-    events: mpsc::Receiver<ClientEvent>,
+    events: mpsc::Receiver<PairingEvent>,
     role: oneshot::Sender<String>,
     confirm: oneshot::Sender<bool>,
     cancel: oneshot::Sender<()>,
@@ -1452,11 +1452,11 @@ async fn join_as(state: &Arc<AppState>, host: &mut TestHost, role: &str) -> Test
     let mut client = spawn_client(state, vec![host.found.clone()], TEST_CODE);
     assert!(matches!(
         next(&mut host.events).await,
-        HostEvent::PeerConnected
+        PairingEvent::PeerConnected
     ));
     assert!(matches!(
         next(&mut client.events).await,
-        ClientEvent::RoleSelection
+        PairingEvent::RoleSelection
     ));
     let (role_tx, _) = oneshot::channel();
     let choose = std::mem::replace(&mut client.role, role_tx);
@@ -1470,7 +1470,7 @@ async fn receive_from(mut host: TestHost, state: &Arc<AppState>) {
     next(&mut host.events).await;
     host.confirm.send(true).unwrap();
     client.confirm.send(true).unwrap();
-    assert_eq!(client_completed(&mut client.events).await.added, 1);
+    assert_eq!(completed(&mut client.events).await.added, 1);
 }
 
 async fn next<E>(events: &mut mpsc::Receiver<E>) -> E {
@@ -1480,37 +1480,30 @@ async fn next<E>(events: &mut mpsc::Receiver<E>) -> E {
         .expect("the session is still running")
 }
 
-async fn host_completed(events: &mut mpsc::Receiver<HostEvent>) -> super::payload::SyncSummary {
+async fn completed(events: &mut mpsc::Receiver<PairingEvent>) -> super::payload::SyncSummary {
     loop {
         match next(events).await {
-            HostEvent::Completed(summary) => return summary,
-            HostEvent::Failed(error) => panic!("host failed: {error}"),
+            PairingEvent::Completed(summary) => return summary,
+            PairingEvent::Failed(error) => panic!("the transfer failed: {error}"),
             _ => {}
         }
     }
 }
 
-async fn client_completed(events: &mut mpsc::Receiver<ClientEvent>) -> super::payload::SyncSummary {
-    loop {
-        match next(events).await {
-            ClientEvent::Completed(summary) => return summary,
-            ClientEvent::Failed(error) => panic!("client failed: {error}"),
-            _ => {}
-        }
+/// The role and account count the confirm screen would show next.
+async fn confirm_prompt(events: &mut mpsc::Receiver<PairingEvent>) -> (String, usize) {
+    match next(events).await {
+        PairingEvent::ConfirmTransfer {
+            role,
+            account_count,
+        } => (role, account_count),
+        other => panic!("unexpected event: {other:?}"),
     }
 }
 
-async fn host_failure(events: &mut mpsc::Receiver<HostEvent>) -> String {
+async fn failure(events: &mut mpsc::Receiver<PairingEvent>) -> String {
     loop {
-        if let HostEvent::Failed(error) = next(events).await {
-            return error;
-        }
-    }
-}
-
-async fn client_failure(events: &mut mpsc::Receiver<ClientEvent>) -> String {
-    loop {
-        if let ClientEvent::Failed(error) = next(events).await {
+        if let PairingEvent::Failed(error) = next(events).await {
             return error;
         }
     }
@@ -1526,34 +1519,22 @@ async fn both_sides_must_confirm_before_accounts_transfer() {
 
     assert!(matches!(
         next(&mut host.events).await,
-        HostEvent::PeerConnected
+        PairingEvent::PeerConnected
     ));
     assert!(matches!(
         next(&mut client.events).await,
-        ClientEvent::RoleSelection
+        PairingEvent::RoleSelection
     ));
     client.role.send("send".into()).unwrap();
 
-    match next(&mut client.events).await {
-        ClientEvent::ConfirmTransfer {
-            role,
-            account_count,
-        } => {
-            assert_eq!(role, "sender");
-            assert_eq!(account_count, 1);
-        }
-        other => panic!("unexpected client event: {other:?}"),
-    }
-    match next(&mut host.events).await {
-        HostEvent::ConfirmTransfer {
-            role,
-            account_count,
-        } => {
-            assert_eq!(role, "receiver");
-            assert_eq!(account_count, 1);
-        }
-        other => panic!("unexpected host event: {other:?}"),
-    }
+    assert_eq!(
+        confirm_prompt(&mut client.events).await,
+        ("sender".into(), 1)
+    );
+    assert_eq!(
+        confirm_prompt(&mut host.events).await,
+        ("receiver".into(), 1)
+    );
 
     // Nothing moves until the sending user confirms.
     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -1565,8 +1546,8 @@ async fn both_sides_must_confirm_before_accounts_transfer() {
     assert!(host_state.store.list().is_empty());
 
     host.confirm.send(true).unwrap();
-    assert_eq!(host_completed(&mut host.events).await.added, 1);
-    assert_eq!(client_completed(&mut client.events).await.added, 1);
+    assert_eq!(completed(&mut host.events).await.added, 1);
+    assert_eq!(completed(&mut client.events).await.added, 1);
     assert_eq!(host_state.store.list()[0].label, "Claude Pair");
 }
 
@@ -1582,10 +1563,8 @@ async fn the_receiver_declining_sends_nothing() {
 
     client.confirm.send(true).unwrap();
     host.confirm.send(false).unwrap();
-    assert!(host_failure(&mut host.events).await.contains("declined"));
-    assert!(client_failure(&mut client.events)
-        .await
-        .contains("declined"));
+    assert!(failure(&mut host.events).await.contains("declined"));
+    assert!(failure(&mut client.events).await.contains("declined"));
     assert!(host_state.store.list().is_empty());
 }
 
@@ -1604,27 +1583,18 @@ async fn a_sender_cannot_deliver_more_accounts_than_it_showed() {
 
     assert!(matches!(
         next(&mut host.events).await,
-        HostEvent::PeerConnected
+        PairingEvent::PeerConnected
     ));
-    match next(&mut host.events).await {
-        HostEvent::ConfirmTransfer {
-            role,
-            account_count,
-        } => {
-            assert_eq!(role, "receiver");
-            assert_eq!(account_count, 0);
-        }
-        other => panic!("unexpected host event: {other:?}"),
-    }
+    assert_eq!(
+        confirm_prompt(&mut host.events).await,
+        ("receiver".into(), 0)
+    );
     host.confirm.send(true).unwrap();
     assert!(matches!(
         next(&mut host.events).await,
-        HostEvent::Transferring
+        PairingEvent::Transferring
     ));
-    assert_eq!(
-        host_failure(&mut host.events).await,
-        MORE_ACCOUNTS_THAN_SHOWN
-    );
+    assert_eq!(failure(&mut host.events).await, MORE_ACCOUNTS_THAN_SHOWN);
     assert!(
         host_state.store.list().is_empty(),
         "a payload larger than the shown count must not be imported"
@@ -1729,18 +1699,12 @@ async fn the_host_sends_when_the_joiner_chooses_to_receive() {
     let mut host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
     let mut client = join_as(&client_state, &mut host, "receive").await;
 
-    match next(&mut host.events).await {
-        HostEvent::ConfirmTransfer { role, .. } => assert_eq!(role, "sender"),
-        other => panic!("unexpected host event: {other:?}"),
-    }
-    match next(&mut client.events).await {
-        ClientEvent::ConfirmTransfer { role, .. } => assert_eq!(role, "receiver"),
-        other => panic!("unexpected client event: {other:?}"),
-    }
+    assert_eq!(confirm_prompt(&mut host.events).await.0, "sender");
+    assert_eq!(confirm_prompt(&mut client.events).await.0, "receiver");
     host.confirm.send(true).unwrap();
     client.confirm.send(true).unwrap();
-    assert_eq!(client_completed(&mut client.events).await.added, 1);
-    assert_eq!(host_completed(&mut host.events).await.added, 1);
+    assert_eq!(completed(&mut client.events).await.added, 1);
+    assert_eq!(completed(&mut host.events).await.added, 1);
     assert_eq!(client_state.store.list().len(), 1);
     assert!(
         client_state.settings.get().automatic_updates_enabled,
@@ -1760,13 +1724,13 @@ async fn a_host_that_chose_receive_never_sends() {
     let _ = client.confirm.send(true);
 
     // No ConfirmTransfer comes first: the next event is the refusal, on both devices.
-    assert_eq!(host_failure(&mut host.events).await, ROLES_DISAGREE);
-    assert_eq!(client_failure(&mut client.events).await, ROLES_DISAGREE);
+    assert_eq!(failure(&mut host.events).await, ROLES_DISAGREE);
+    assert_eq!(failure(&mut client.events).await, ROLES_DISAGREE);
     assert!(client_state.store.list().is_empty());
 
     // The code is used up: the same code no longer connects.
     let mut again = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
-    client_failure(&mut again.events).await;
+    failure(&mut again.events).await;
 }
 
 #[tokio::test]
@@ -1778,7 +1742,7 @@ async fn a_host_that_chose_receive_does_not_reveal_its_account_count() {
     // A ConfirmTransfer event would carry the count.
     assert!(matches!(
         next(&mut client.events).await,
-        ClientEvent::Failed(_)
+        PairingEvent::Failed(_)
     ));
 }
 
@@ -1791,8 +1755,8 @@ async fn a_host_that_chose_send_never_receives() {
     let mut client = join_as(&client_state, &mut host, "send").await;
     let _ = client.confirm.send(true);
 
-    assert_eq!(host_failure(&mut host.events).await, ROLES_DISAGREE);
-    assert_eq!(client_failure(&mut client.events).await, ROLES_DISAGREE);
+    assert_eq!(failure(&mut host.events).await, ROLES_DISAGREE);
+    assert_eq!(failure(&mut client.events).await, ROLES_DISAGREE);
     assert!(host_state.store.list().is_empty());
 }
 
@@ -1819,10 +1783,8 @@ async fn a_declined_transfer_sends_nothing() {
     next(&mut client.events).await;
 
     client.confirm.send(false).unwrap();
-    assert!(client_failure(&mut client.events)
-        .await
-        .contains("declined"));
-    host_failure(&mut host.events).await;
+    assert!(failure(&mut client.events).await.contains("declined"));
+    failure(&mut host.events).await;
     assert!(host_state.store.list().is_empty());
 }
 
@@ -1836,15 +1798,15 @@ async fn the_receiver_can_cancel_while_waiting_for_the_sender() {
     next(&mut client.events).await;
     assert!(matches!(
         next(&mut host.events).await,
-        HostEvent::ConfirmTransfer { .. }
+        PairingEvent::ConfirmTransfer { .. }
     ));
 
     // The receiving host cancels before the sender presses Send.
     host.cancel.send(()).unwrap();
-    assert!(host_failure(&mut host.events).await.contains("Canceled"));
+    assert!(failure(&mut host.events).await.contains("Canceled"));
     // A Send pressed afterwards must not transfer anything.
     let _ = client.confirm.send(true);
-    client_failure(&mut client.events).await;
+    failure(&mut client.events).await;
     assert!(host_state.store.list().is_empty());
 }
 
@@ -1856,7 +1818,7 @@ async fn a_wrong_code_shows_nothing_on_the_host_and_three_end_the_session() {
 
     for attempt in 1..MAX_CODE_ATTEMPTS {
         let mut wrong = spawn_client(&client_state, vec![host.found.clone()], "482018");
-        assert_eq!(client_failure(&mut wrong.events).await, WRONG_CODE);
+        assert_eq!(failure(&mut wrong.events).await, WRONG_CODE);
         // A device that does not know the code never reaches the host's user.
         assert!(
             host.events.try_recv().is_err(),
@@ -1865,12 +1827,12 @@ async fn a_wrong_code_shows_nothing_on_the_host_and_three_end_the_session() {
     }
 
     let mut last = spawn_client(&client_state, vec![host.found.clone()], "482017");
-    assert_eq!(client_failure(&mut last.events).await, WRONG_CODE);
-    assert_eq!(host_failure(&mut host.events).await, TOO_MANY_WRONG_CODES);
+    assert_eq!(failure(&mut last.events).await, WRONG_CODE);
+    assert_eq!(failure(&mut host.events).await, TOO_MANY_WRONG_CODES);
 
     // The session is over: even the right code no longer connects.
     let mut late = spawn_client(&client_state, vec![host.found.clone()], TEST_CODE);
-    client_failure(&mut late.events).await;
+    failure(&mut late.events).await;
     assert!(client_state.store.list().is_empty());
 }
 
@@ -1881,7 +1843,7 @@ async fn a_typo_does_not_end_the_session() {
     let host = spawn_host_as(&host_state, TEST_CODE, PairingRole::Send).await;
 
     let mut wrong = spawn_client(&client_state, vec![host.found.clone()], "482010");
-    assert_eq!(client_failure(&mut wrong.events).await, WRONG_CODE);
+    assert_eq!(failure(&mut wrong.events).await, WRONG_CODE);
 
     receive_from(host, &client_state).await;
 }
@@ -1966,11 +1928,11 @@ async fn a_joiner_skips_hosts_that_do_not_share_the_code_but_only_a_few() {
     );
     assert!(matches!(
         next(&mut real.events).await,
-        HostEvent::PeerConnected
+        PairingEvent::PeerConnected
     ));
     assert!(matches!(
         next(&mut client.events).await,
-        ClientEvent::RoleSelection
+        PairingEvent::RoleSelection
     ));
     drop(client.cancel);
 
@@ -1980,7 +1942,7 @@ async fn a_joiner_skips_hosts_that_do_not_share_the_code_but_only_a_few() {
     let mut second_real = spawn_host(&real_state, TEST_CODE).await;
     hosts.push(second_real.found.clone());
     let mut crowded = spawn_client(&client_state, hosts, TEST_CODE);
-    assert_eq!(client_failure(&mut crowded.events).await, WRONG_CODE);
+    assert_eq!(failure(&mut crowded.events).await, WRONG_CODE);
     assert!(second_real.events.try_recv().is_err());
 }
 

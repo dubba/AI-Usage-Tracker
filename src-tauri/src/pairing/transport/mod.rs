@@ -9,7 +9,7 @@ pub(crate) mod lan;
 mod transfer;
 
 pub use client::{reachable_hosts, run_client_connector, RoleChannels};
-pub use events::{ClientEvent, HostEvent};
+pub use events::PairingEvent;
 pub use host::{run_host_listener, HostSession};
 pub use lan::get_local_lan_ip;
 
@@ -81,9 +81,9 @@ pub struct AuthenticatedPeer {
 
 /// The channels between one running session and the rest of the app, the same
 /// for both devices.
-pub struct SessionChannels<E> {
+pub struct SessionChannels {
     /// Progress for the UI.
-    pub status_tx: mpsc::Sender<E>,
+    pub status_tx: mpsc::Sender<PairingEvent>,
     /// Where the user's answer to "send these accounts?" should go. It is handed
     /// to the pairing manager only once that step is reached, so an earlier
     /// answer has nothing to send on. Tests pass `None` and answer directly.

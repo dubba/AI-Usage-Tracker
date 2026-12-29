@@ -19,8 +19,8 @@ use crate::{
     pairing::{
         payload::SyncSummary,
         transport::{
-            get_local_lan_ip, run_client_connector, run_host_listener, ClientEvent, HostEvent,
-            HostSession, RoleChannels, SessionChannels, SESSION_TIMEOUT_SECS,
+            get_local_lan_ip, run_client_connector, run_host_listener, HostSession, PairingEvent,
+            RoleChannels, SessionChannels, SESSION_TIMEOUT_SECS,
         },
     },
     state::AppState,
@@ -226,6 +226,23 @@ pub struct ActiveSession {
     pub file_code: FileCode,
 }
 
+impl ActiveSession {
+    fn new(
+        session_id: String,
+        cancel_tx: Option<oneshot::Sender<()>>,
+        file_code: FileCode,
+    ) -> Self {
+        Self {
+            session_id,
+            cancel_tx,
+            role_select_tx: None,
+            transfer_confirm_tx: None,
+            advertisement: None,
+            file_code,
+        }
+    }
+}
+
 /// What a session's code can do for a transfer file.
 pub enum FileCode {
     /// A joiner: it shows no code.
@@ -423,6 +440,50 @@ impl PairingSessionManager {
         drop(tx);
     }
 
+    /// Installs a started session with its first status, follows its progress, and returns the
+    /// channels to run it with.
+    async fn open_session(
+        &self,
+        epoch: u64,
+        session_id: &str,
+        first_status: PairingStatus,
+        file_code: FileCode,
+        side: sync_log::Side,
+    ) -> Result<SessionChannels, String> {
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let (confirm_tx, confirm_rx) = oneshot::channel();
+        let (status_tx, status_rx) = mpsc::channel(16);
+        {
+            // Checked and installed under the lock `cancel` takes, so a cancel
+            // either lands before this check or cancels the installed session.
+            let mut active = self.active.write().await;
+            if !self.is_current(epoch) {
+                // A concurrent start/cancel superseded this session. Never hand the
+                // caller a code for a session that has no listener behind it.
+                return Err(INTERRUPTED.to_string());
+            }
+            set_status(&self.status, first_status);
+            *active = Some(ActiveSession::new(
+                session_id.to_string(),
+                Some(cancel_tx),
+                file_code,
+            ));
+        }
+        tokio::spawn(follow_events(
+            self.active.clone(),
+            self.status.clone(),
+            session_id.to_string(),
+            side,
+            status_rx,
+        ));
+        Ok(SessionChannels {
+            status_tx,
+            confirm_offer: Some(confirm_tx),
+            confirm_rx,
+            cancel_rx,
+        })
+    }
+
     /// Starts hosting: shows a link code and waits for the device that types it, on the network
     /// or in a transfer file. `role` is what this device's user chose; a joiner that wants the
     /// same is refused.
@@ -476,29 +537,15 @@ impl PairingSessionManager {
             expires_at,
         };
 
-        let (cancel_tx, cancel_rx) = oneshot::channel();
-        let (confirm_tx, confirm_rx) = oneshot::channel();
-        let (status_tx, mut status_rx) = mpsc::channel(16);
-
-        {
-            // Checked and installed under the lock `cancel` takes, so a cancel
-            // either lands before this check or cancels the installed session.
-            let mut active = self.active.write().await;
-            if !self.is_current(epoch) {
-                // A concurrent start/cancel superseded this session. Never hand the
-                // caller a code for a session that has no listener behind it.
-                return Err(INTERRUPTED.to_string());
-            }
-            set_status(&self.status, new_status);
-            *active = Some(ActiveSession {
-                session_id: session_id.to_string(),
-                cancel_tx: Some(cancel_tx),
-                role_select_tx: None,
-                transfer_confirm_tx: None,
-                advertisement: None,
-                file_code: FileCode::for_code(&join_code),
-            });
-        }
+        let channels = self
+            .open_session(
+                epoch,
+                &session_id.to_string(),
+                new_status,
+                FileCode::for_code(&join_code),
+                sync_log::Side::Showing,
+            )
+            .await?;
 
         // mDNS advertise is best-effort and must not block returning the code:
         // ServiceDaemon::new() can hang on Android until multicast is ready.
@@ -562,75 +609,9 @@ impl PairingSessionManager {
                     session_nonce,
                     role,
                 },
-                SessionChannels {
-                    status_tx,
-                    confirm_offer: Some(confirm_tx),
-                    confirm_rx,
-                    cancel_rx,
-                },
+                channels,
             )
             .await;
-        });
-
-        // Spawn event handler
-        let status_lock = self.status.clone();
-        let active_lock = self.active.clone();
-        let session_id_str = session_id.to_string();
-
-        tokio::spawn(async move {
-            while let Some(event) = status_rx.recv().await {
-                let current_status = match event {
-                    HostEvent::PeerConnected => PairingStatus::PeerConnected {
-                        session_id: session_id_str.clone(),
-                    },
-                    HostEvent::ConfirmTransfer {
-                        role,
-                        account_count,
-                    } => PairingStatus::ConfirmTransfer {
-                        session_id: session_id_str.clone(),
-                        role,
-                        account_count: Some(account_count),
-                    },
-                    HostEvent::Transferring => PairingStatus::Transferring {
-                        session_id: session_id_str.clone(),
-                    },
-                    HostEvent::Completed(summary) => PairingStatus::Completed { summary },
-                    HostEvent::Cancelled => PairingStatus::Idle,
-                    HostEvent::Expired => PairingStatus::Failed {
-                        error: failure(transport::SESSION_TIMED_OUT.into()),
-                    },
-                    HostEvent::Failed(err) => PairingStatus::Failed {
-                        error: failure(err),
-                    },
-                };
-
-                publish_status(&active_lock, &status_lock, &session_id_str, &current_status).await;
-                sync_log::status(sync_log::Side::Showing, &current_status);
-
-                match &current_status {
-                    PairingStatus::Completed { .. }
-                    | PairingStatus::Failed { .. }
-                    | PairingStatus::Idle => {
-                        let advertisement = {
-                            let mut act = active_lock.write().await;
-                            let ended =
-                                if act.as_ref().map(|s| &s.session_id) == Some(&session_id_str) {
-                                    act.take().and_then(|session| session.advertisement)
-                                } else {
-                                    None
-                                };
-                            // A session that replaced this one keeps the network binding.
-                            if act.is_none() {
-                                crate::platform::lan_binding::configure_pairing_network(false);
-                            }
-                            ended
-                        };
-                        withdraw(advertisement).await;
-                        break;
-                    }
-                    _ => {}
-                }
-            }
         });
 
         Ok(init)
@@ -720,106 +701,37 @@ impl PairingSessionManager {
     ) -> Result<(), String> {
         let session_id_str = Uuid::new_v4().to_string();
 
-        let (cancel_tx, cancel_rx) = oneshot::channel();
         let (role_select_tx, role_select_rx) = oneshot::channel();
-        let (confirm_tx, confirm_rx) = oneshot::channel();
-        let (status_tx, mut status_rx) = mpsc::channel(16);
-
-        {
-            // A cancel during discovery moved the generation on: stop here,
-            // before any status, session, or connection exists (L-105).
-            let mut active = self.active.write().await;
-            if !self.is_current(epoch) {
-                return Err(INTERRUPTED.to_string());
-            }
-            set_status(
-                &self.status,
+        // A cancel during discovery moved the generation on: this stops here,
+        // before any status, session, or connection exists (L-105).
+        let channels = self
+            .open_session(
+                epoch,
+                &session_id_str,
                 PairingStatus::ClientConnecting {
                     session_id: session_id_str.clone(),
                 },
-            );
-            *active = Some(ActiveSession {
-                session_id: session_id_str.clone(),
-                cancel_tx: Some(cancel_tx),
-                role_select_tx: None,
-                transfer_confirm_tx: None,
-                advertisement: None,
-                file_code: FileCode::NotShown,
-            });
-        }
+                FileCode::NotShown,
+                sync_log::Side::Entering,
+            )
+            .await?;
 
         let state_for_client = state.clone();
 
         // Spawn client connector
-        let sid = session_id_str.clone();
         tokio::spawn(async move {
             run_client_connector(
                 state_for_client,
                 session_id_str,
                 hosts,
                 code,
-                SessionChannels {
-                    status_tx,
-                    confirm_offer: Some(confirm_tx),
-                    confirm_rx,
-                    cancel_rx,
-                },
+                channels,
                 RoleChannels {
                     role_offer: Some(role_select_tx),
                     role_select_rx,
                 },
             )
             .await;
-        });
-
-        // Spawn event handler
-        let status_lock = self.status.clone();
-        let active_lock = self.active.clone();
-
-        tokio::spawn(async move {
-            while let Some(event) = status_rx.recv().await {
-                let current_status = match event {
-                    ClientEvent::RoleSelection => PairingStatus::RoleSelection {
-                        session_id: sid.clone(),
-                    },
-                    ClientEvent::ConfirmTransfer {
-                        role,
-                        account_count,
-                    } => PairingStatus::ConfirmTransfer {
-                        session_id: sid.clone(),
-                        role,
-                        account_count: Some(account_count),
-                    },
-                    ClientEvent::Transferring => PairingStatus::Transferring {
-                        session_id: sid.clone(),
-                    },
-                    ClientEvent::Completed(summary) => PairingStatus::Completed { summary },
-                    ClientEvent::Cancelled => PairingStatus::Idle,
-                    ClientEvent::Failed(err) => PairingStatus::Failed {
-                        error: failure(err),
-                    },
-                };
-
-                publish_status(&active_lock, &status_lock, &sid, &current_status).await;
-                sync_log::status(sync_log::Side::Entering, &current_status);
-
-                match &current_status {
-                    PairingStatus::Completed { .. }
-                    | PairingStatus::Failed { .. }
-                    | PairingStatus::Idle => {
-                        let mut act = active_lock.write().await;
-                        if act.as_ref().map(|s| &s.session_id) == Some(&sid) {
-                            *act = None;
-                        }
-                        // A session that replaced this one keeps the network binding.
-                        if act.is_none() {
-                            crate::platform::lan_binding::configure_pairing_network(false);
-                        }
-                        break;
-                    }
-                    _ => {}
-                }
-            }
         });
         Ok(())
     }
@@ -833,14 +745,11 @@ impl PairingSessionManager {
     /// An open session with neither answer channel installed, for tests of the phase gate.
     #[cfg(test)]
     pub(crate) async fn testing_open_session(&self, session_id: &str) {
-        *self.active.write().await = Some(ActiveSession {
-            session_id: session_id.to_string(),
-            cancel_tx: None,
-            role_select_tx: None,
-            transfer_confirm_tx: None,
-            advertisement: None,
-            file_code: FileCode::NotShown,
-        });
+        *self.active.write().await = Some(ActiveSession::new(
+            session_id.to_string(),
+            None,
+            FileCode::NotShown,
+        ));
     }
 
     /// A host session showing `code`, with no listener behind it, for tests of the file route.
@@ -855,14 +764,62 @@ impl PairingSessionManager {
                 expires_at: 0,
             },
         );
-        *self.active.write().await = Some(ActiveSession {
-            session_id,
-            cancel_tx: None,
-            role_select_tx: None,
-            transfer_confirm_tx: None,
-            advertisement: None,
-            file_code: FileCode::for_code(code),
-        });
+        *self.active.write().await = Some(ActiveSession::new(
+            session_id.to_string(),
+            None,
+            FileCode::for_code(code),
+        ));
+    }
+}
+
+/// Turns a running session's progress into the status the app shows, until the session ends.
+async fn follow_events(
+    active: Arc<RwLock<Option<ActiveSession>>>,
+    status: Arc<watch::Sender<PairingStatus>>,
+    own_id: String,
+    side: sync_log::Side,
+    mut events: mpsc::Receiver<PairingEvent>,
+) {
+    while let Some(event) = events.recv().await {
+        let session_id = own_id.clone();
+        let (new, ended) = match event {
+            PairingEvent::PeerConnected => (PairingStatus::PeerConnected { session_id }, false),
+            PairingEvent::RoleSelection => (PairingStatus::RoleSelection { session_id }, false),
+            PairingEvent::ConfirmTransfer {
+                role,
+                account_count,
+            } => (
+                PairingStatus::ConfirmTransfer {
+                    session_id,
+                    role,
+                    account_count: Some(account_count),
+                },
+                false,
+            ),
+            PairingEvent::Transferring => (PairingStatus::Transferring { session_id }, false),
+            PairingEvent::Completed(summary) => (PairingStatus::Completed { summary }, true),
+            PairingEvent::Cancelled => (PairingStatus::Idle, true),
+            PairingEvent::Failed(error) => {
+                let error = failure(error);
+                (PairingStatus::Failed { error }, true)
+            }
+        };
+        publish_status(&active, &status, &own_id, &new).await;
+        sync_log::status(side, &new);
+        if !ended {
+            continue;
+        }
+        let advertisement = {
+            let mut active = active.write().await;
+            let own = active.take_if(|session| session.session_id == own_id);
+            // A session that replaced this one keeps the network binding.
+            if active.is_none() {
+                crate::platform::lan_binding::configure_pairing_network(false);
+            }
+            own.and_then(|session| session.advertisement)
+        };
+        withdraw(advertisement).await;
+        break;
     }
 }
 

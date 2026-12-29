@@ -352,7 +352,7 @@ mod tests {
             ("someone-else", LoginState::Waiting, false),
         ] {
             let app = TestApp::new();
-            *app.pending_login.write() = Some(waiting(attempt, status.clone()));
+            *app.pending_login.write() = Some(waiting(attempt, status));
             spawn_login_timeout(
                 app.clone(),
                 "a1".into(),

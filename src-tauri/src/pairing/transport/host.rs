@@ -2,8 +2,8 @@
 //! the role selection.
 
 use super::{
-    send_abort, transfer::run_authenticated_transfer, AuthenticatedPeer, HostEvent,
-    SessionChannels, FAILED_HANDSHAKE_DELAY, MAX_CODE_ATTEMPTS, ROLES_DISAGREE,
+    send_abort, transfer::run_authenticated_transfer, AuthenticatedPeer, PairingEvent,
+    SessionChannels, FAILED_HANDSHAKE_DELAY, MAX_CODE_ATTEMPTS, ROLES_DISAGREE, SESSION_TIMED_OUT,
     SESSION_TIMEOUT_SECS, SOCKET_TIMEOUT_SECS, TOO_MANY_WRONG_CODES,
 };
 use crate::{
@@ -65,7 +65,7 @@ pub struct HostSession {
 pub async fn run_host_listener(
     state: Arc<AppState>,
     session: HostSession,
-    channels: SessionChannels<HostEvent>,
+    channels: SessionChannels,
 ) {
     let SessionChannels {
         status_tx,
@@ -121,7 +121,7 @@ pub async fn run_host_listener(
             .await;
     }
     let _ = status_tx
-        .send(HostEvent::ConfirmTransfer {
+        .send(PairingEvent::ConfirmTransfer {
             role: host_role.to_string(),
             account_count: negotiated.account_count,
         })
@@ -150,29 +150,31 @@ async fn accept_handshake(
     deadline: Instant,
     session_id_bytes: &[u8; SESSION_ID_LEN],
     cancel_rx: &mut oneshot::Receiver<()>,
-    status_tx: &mpsc::Sender<HostEvent>,
+    status_tx: &mpsc::Sender<PairingEvent>,
 ) -> Option<(TcpStream, [u8; PAKE_MESSAGE_LEN])> {
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            let _ = status_tx.send(HostEvent::Expired).await;
+            let _ = status_tx
+                .send(PairingEvent::Failed(SESSION_TIMED_OUT.into()))
+                .await;
             return None;
         }
 
         let mut stream = tokio::select! {
             _ = &mut *cancel_rx => {
-                let _ = status_tx.send(HostEvent::Cancelled).await;
+                let _ = status_tx.send(PairingEvent::Cancelled).await;
                 return None;
             }
             res = timeout(remaining, listener.accept()) => {
                 match res {
                     Ok(Ok((stream, _))) => stream,
                     Ok(Err(e)) => {
-                        let _ = status_tx.send(HostEvent::Failed(format!("Socket accept error: {e}"))).await;
+                        let _ = status_tx.send(PairingEvent::Failed(format!("Socket accept error: {e}"))).await;
                         return None;
                     }
                     Err(_) => {
-                        let _ = status_tx.send(HostEvent::Expired).await;
+                        let _ = status_tx.send(PairingEvent::Failed(SESSION_TIMED_OUT.into())).await;
                         return None;
                     }
                 }
@@ -266,7 +268,7 @@ async fn negotiate_as_host(
     joiner_message: [u8; PAKE_MESSAGE_LEN],
     session: &HostSession,
     wrong_codes: &mut u8,
-    status_tx: &mpsc::Sender<HostEvent>,
+    status_tx: &mpsc::Sender<PairingEvent>,
 ) -> HostStep {
     let code = session.code.as_str();
     let session_id_bytes = session.session_id.as_bytes();
@@ -312,7 +314,7 @@ async fn negotiate_as_host(
             tokio::time::sleep(FAILED_HANDSHAKE_DELAY).await;
             if *wrong_codes >= MAX_CODE_ATTEMPTS {
                 let _ = status_tx
-                    .send(HostEvent::Failed(TOO_MANY_WRONG_CODES.into()))
+                    .send(PairingEvent::Failed(TOO_MANY_WRONG_CODES.into()))
                     .await;
                 return HostStep::EndSession;
             }
@@ -337,7 +339,7 @@ async fn negotiate_as_host(
     }
 
     // Tell the UI the other device has connected
-    let _ = status_tx.send(HostEvent::PeerConnected).await;
+    let _ = status_tx.send(PairingEvent::PeerConnected).await;
 
     // Wait for the joiner to pick send/receive. This is a user action, so it
     // uses the session timeout rather than the short socket timeout.
@@ -362,7 +364,7 @@ async fn negotiate_as_host(
             // the session ends and the user is told, rather than waiting on.
             send_abort(&mut peer.stream, AbortReason::RoleConflict).await;
             let _ = status_tx
-                .send(HostEvent::Failed(ROLES_DISAGREE.into()))
+                .send(PairingEvent::Failed(ROLES_DISAGREE.into()))
                 .await;
             HostStep::EndSession
         }
@@ -376,7 +378,7 @@ async fn negotiate_as_host(
         Err(_) => {
             send_abort(&mut peer.stream, AbortReason::RoleSelectTimedOut).await;
             let _ = status_tx
-                .send(HostEvent::Failed(
+                .send(PairingEvent::Failed(
                     "Timed out waiting for role selection".into(),
                 ))
                 .await;
