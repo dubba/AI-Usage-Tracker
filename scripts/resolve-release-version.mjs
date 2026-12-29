@@ -7,8 +7,6 @@ import { execSync } from "node:child_process";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, "..");
 const defaultPackageJsonPath = resolve(rootDir, "package.json");
-const defaultTauriConfPath = resolve(rootDir, "src-tauri/tauri.conf.json");
-const defaultCargoTomlPath = resolve(rootDir, "src-tauri/Cargo.toml");
 
 export function parseSemver(versionStr) {
   const clean = versionStr.trim().replace(/^v/i, "");

@@ -1,7 +1,8 @@
 import { AdvancedToggle } from "./AdvancedToggle";
 import type { FieldsProps } from "./types";
 
-export function GrokFields({ draft, update, setError, busy }: FieldsProps) {
+export function GrokFields(props: FieldsProps) {
+  const { draft, update, setError, busy } = props;
   return (
     <>
       {draft.advancedManual && (
@@ -25,15 +26,7 @@ export function GrokFields({ draft, update, setError, busy }: FieldsProps) {
         </div>
       )}
 
-      {!busy ? (
-        <AdvancedToggle
-          manual={draft.advancedManual}
-          onToggle={() => {
-            update({ advancedManual: !draft.advancedManual });
-            setError(null);
-          }}
-        />
-      ) : null}
+      <AdvancedToggle {...props} />
     </>
   );
 }

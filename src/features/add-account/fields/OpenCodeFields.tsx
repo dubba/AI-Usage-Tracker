@@ -1,7 +1,8 @@
 import { AdvancedToggle } from "./AdvancedToggle";
 import type { FieldsProps } from "./types";
 
-export function OpenCodeFields({ draft, update, setError, busy }: FieldsProps) {
+export function OpenCodeFields(props: FieldsProps) {
+  const { draft, update, setError, busy } = props;
   return (
     <>
       <label className="field-label field-spaced" htmlFor="opencode-email">Account email (optional)</label>
@@ -46,15 +47,7 @@ export function OpenCodeFields({ draft, update, setError, busy }: FieldsProps) {
         </div>
       )}
 
-      {!busy ? (
-        <AdvancedToggle
-          manual={draft.advancedManual}
-          onToggle={() => {
-            update({ advancedManual: !draft.advancedManual });
-            setError(null);
-          }}
-        />
-      ) : null}
+      <AdvancedToggle {...props} />
     </>
   );
 }

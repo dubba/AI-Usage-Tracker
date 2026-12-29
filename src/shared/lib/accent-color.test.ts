@@ -12,7 +12,7 @@ import {
   readAccentColor,
   setAccentColor,
 } from "./accent-color";
-import { ACCENT_PRESETS, MODAL_ACCENT_PRESETS, getAccentColorName, hexToHsv, hsvToHex } from "./accent-picker";
+import { MODAL_ACCENT_PRESETS, getAccentColorName, hexToHsv, hsvToHex } from "./accent-picker";
 import { STORAGE_KEYS } from "./storage";
 
 let env: ReturnType<typeof installFakeWindow>;
@@ -36,20 +36,11 @@ afterEach(() => {
 });
 
 describe("accent color", () => {
-  it("offers five distinct curated presets starting with default Purple", () => {
-    expect(ACCENT_PRESETS).toHaveLength(5);
-    expect(ACCENT_PRESETS[0]).toEqual({ id: "purple", label: "Purple", hex: DEFAULT_ACCENT_COLOR });
-    const uniqueHexes = new Set(ACCENT_PRESETS.map((p) => p.hex));
-    expect(uniqueHexes.size).toBe(5);
-  });
-
-  it("offers eleven distinct modal presets that include every quick preset", () => {
+  it("offers eleven distinct presets, the default Purple among them", () => {
+    const hexes = new Set(MODAL_ACCENT_PRESETS.map((preset) => preset.hex));
     expect(MODAL_ACCENT_PRESETS).toHaveLength(11);
-    const modalHexes = new Set(MODAL_ACCENT_PRESETS.map((p) => p.hex));
-    expect(modalHexes.size).toBe(11);
-    for (const preset of ACCENT_PRESETS) {
-      expect(modalHexes.has(preset.hex)).toBe(true);
-    }
+    expect(hexes.size).toBe(11);
+    expect(hexes).toContain(DEFAULT_ACCENT_COLOR);
   });
 
   it("round-trips hex <-> HSV cleanly", () => {

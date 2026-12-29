@@ -8,7 +8,6 @@ import {
   cardWindows,
   isWindowExpired,
   lowLimitEntries,
-  lowLimitSummary,
   nextResetSummary,
   nextResetSummaryChange,
   nextWindowExpiry,
@@ -156,42 +155,12 @@ describe("usageTone", () => {
   });
 });
 
-describe("lowLimitSummary", () => {
-  it("reports zero when all active windows are above 30%", () => {
-    const accounts = [account({ lastUsage: usage({ windows: [win({ remainingPercent: 31 })] }) })];
-    expect(lowLimitSummary(accounts, NOW)).toEqual({ count: 0, level: null });
-  });
-
-  it("flags warning at <= 30% and critical at <= 15%, counting each account once", () => {
-    const warning = account({
-      id: "w",
-      lastUsage: usage({ windows: [win({ remainingPercent: 25 }), win({ id: "weekly", remainingPercent: 20 })] }),
-    });
-    expect(lowLimitSummary([warning], NOW)).toEqual({ count: 1, level: "warning" });
-
-    const critical = account({
-      id: "c",
-      lastUsage: usage({ windows: [win({ remainingPercent: 10 }), win({ id: "weekly", remainingPercent: 25 })] }),
-    });
-    expect(lowLimitSummary([warning, critical], NOW)).toEqual({ count: 2, level: "critical" });
-  });
-
-  it("ignores expired low windows", () => {
-    const expired = account({
-      lastUsage: usage({
-        windows: [win({ remainingPercent: 5, resetsAt: new Date(NOW - MINUTE).toISOString() })],
-      }),
-    });
-    expect(lowLimitSummary([expired], NOW)).toEqual({ count: 0, level: null });
-  });
-});
-
 describe("lowLimitEntries", () => {
   it("picks each affected account's lowest active low window and orders lowest remaining first", () => {
     const healthy = account({
       id: "h",
       label: "Healthy",
-      lastUsage: usage({ windows: [win({ remainingPercent: 50 })] }),
+      lastUsage: usage({ windows: [win({ remainingPercent: 31 })] }),
     });
     const warning = account({
       id: "w",

@@ -11,16 +11,7 @@ export interface AccentPreset {
   hex: string;
 }
 
-/** Curated quick-select accent presets shown inline in Settings (Purple is the default). */
-export const ACCENT_PRESETS: readonly AccentPreset[] = [
-  { id: "purple", label: "Purple", hex: DEFAULT_ACCENT_COLOR },
-  { id: "blue", label: "Blue", hex: "#2563eb" },
-  { id: "teal", label: "Teal", hex: "#0f766e" },
-  { id: "rose", label: "Rose", hex: "#e11d48" },
-  { id: "amber", label: "Amber", hex: "#b45309" },
-] as const;
-
-/** Extended 11-color grid shown inside the custom "Pick accent color" modal (plus the custom + wheel). */
+/** The colors offered in the "Pick accent color" modal, beside its color wheel. */
 export const MODAL_ACCENT_PRESETS: readonly AccentPreset[] = [
   { id: "emerald", label: "Emerald", hex: "#0ea472" },
   { id: "coral", label: "Coral", hex: "#f96b59" },
