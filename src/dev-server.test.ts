@@ -45,9 +45,17 @@ describe("the dev server", () => {
     expect(await status("/node_modules/react/package.json")).toBe(200);
   });
 
+  it("serves the CSS comparison page", async () => {
+    const page = "/scripts/css-check/css-check.html";
+    const response = await fetch(origin + page, { headers: { "Sec-Fetch-Dest": "document" } });
+    expect(await response.text()).toContain("<title>css check</title>");
+    // The script that loads the app into it.
+    expect(await status(`${page}?html-proxy&index=0.js`, "script")).toBe(200);
+  });
+
   // (`package.json` is served: the app imports its version.)
   // Stand-ins for what is beside them in the repository folder: `.secrets/`, `.audits/`, captures.
-  it.each(["/LICENSE", "/AGENTS.md", "/.gitignore", "/docs/THREAT_MODEL.md", "/src-tauri/tauri.conf.json", "/.github/workflows/validate.yml"])(
+  it.each(["/LICENSE", "/AGENTS.md", "/.gitignore", "/docs/THREAT_MODEL.md", "/src-tauri/tauri.conf.json", "/.github/workflows/validate.yml", "/scripts/preflight.sh"])(
     "does not serve %s",
     async (path) => {
       const root = server.config.root;

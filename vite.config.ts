@@ -15,8 +15,9 @@ export default defineConfig({
     host: host || "127.0.0.1",
     fs: {
       // Vite would serve the whole repository folder, gitignored files included: the signing
-      // secrets in `.secrets/`, the audit reports, device captures. Only the app's own files.
-      allow: ["src", "public", "index.html", "node_modules"],
+      // secrets in `.secrets/`, the audit reports, device captures. Only the app's own files,
+      // and the page of the CSS comparison tool (docs/CSS_ARCHITECTURE.md).
+      allow: ["src", "public", "index.html", "node_modules", "scripts/css-check"],
     },
     hmr: host
       ? {
