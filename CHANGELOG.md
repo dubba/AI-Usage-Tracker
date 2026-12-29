@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (3 changes)
+## Unreleased (4 changes)
+
+### Fixed (1)
+
+- Sync Devices no longer gets stuck when accounts arrive by Quick Share or AirDrop: the file was opened, but Add Accounts did not always appear.
 
 ### Improved (3)
 

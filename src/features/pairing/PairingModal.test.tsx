@@ -735,6 +735,43 @@ describe("transfer by file", () => {
     expect(title()).toBe("Devices Linked");
   }, 10_000);
 
+  /** The watch picks a file up, and the backend ends the session (the code is used up) before it answers. */
+  async function opensAfterTheCodeIsUsedUp() {
+    let answer: (opened: typeof PREVIEW) => void = () => {};
+    const asked = new Promise<void>((resolve) => {
+      api.pollForFile.mockImplementationOnce(() => {
+        resolve();
+        return new Promise((done) => (answer = done));
+      });
+    });
+    await act(async () => asked);
+    await emit({ status: "idle" });
+    return async () => {
+      await act(async () => answer(PREVIEW));
+      await settle();
+    };
+  }
+
+  it("adds a file whose code was reported used up before the file was handed over", async () => {
+    render();
+    await press("Receive on this device");
+    const handOver = await opensAfterTheCodeIsUsedUp();
+    await handOver();
+    expect(text()).toContain("Are you sure you want to add these 2 accounts");
+    await press("Add Accounts");
+    expect(api.importFile).toHaveBeenCalledWith("ticket-1", true);
+  }, 10_000);
+
+  it("drops a file handed over after its user went back", async () => {
+    render();
+    await press("Receive on this device");
+    const handOver = await opensAfterTheCodeIsUsedUp();
+    await press("Back");
+    await handOver();
+    expect(title()).toBe("Send or Receive Accounts");
+    expect(text()).not.toContain("Are you sure you want to add");
+  }, 10_000);
+
   it("asks beside Add Accounts whether to take the file's settings too", async () => {
     render();
     await press("Receive on this device");
@@ -961,6 +998,20 @@ describe("transfer by file", () => {
       expect(api.importFile).toHaveBeenCalledWith("ticket-1", true);
       expect(title()).toBe("Devices Linked");
     });
+
+    it("ignores a tap on the file that was already picked up from Downloads", async () => {
+      pretendToBe("android");
+      api.openTappedFile.mockRejectedValue({ code: "pairing", message: "Couldn't read that file. Choose it again." });
+      render();
+      await press("Receive on this device");
+      await arrives(PREVIEW);
+      await comeBackWithTappedFile();
+      // Taken, so it is not offered again once Sync Devices closes.
+      expect(api.openTappedFile).toHaveBeenCalledTimes(1);
+      expect(document.querySelector(".modal-error")).toBeNull();
+      await press("Add Accounts");
+      expect(api.importFile).toHaveBeenCalledWith("ticket-1", true);
+    }, 10_000);
 
     it("says why a tapped file did not open", async () => {
       pretendToBe("android");

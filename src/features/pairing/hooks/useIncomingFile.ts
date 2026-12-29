@@ -13,6 +13,7 @@ const ACCESS_POLL_MS = 1500;
  * tap. Rust watches Downloads, where AirDrop (Mac/iPhone) and Quick Share (Windows/Android) save
  * what they receive, and opens the file that arrives with the code; `onOpened` gets it. On iPhone
  * tapping the file directly in Files also hands it to the app (`useTappedTransferFile`).
+ * `onOpened` can come just after `active` ends, since opening the file ends the session.
  *
  * Android (All files access) and iPhone (one-time Downloads folder bookmark) need user permission
  * first: `needsAccess` is then true until allowed through `requestAccess`, which is re-checked
@@ -50,7 +51,9 @@ export function useIncomingFile({
       polling = true;
       try {
         const opened = await pairingApi.pollForFile();
-        if (!cancelled && opened) handleOpened(opened);
+        // Not dropped when `active` has ended: opening the file uses the code up, so the session's
+        // end usually reaches the page before this answer does. The caller knows if its user left.
+        if (opened) handleOpened(opened);
       } catch (cause) {
         if (!cancelled) handleError(cause);
       } finally {

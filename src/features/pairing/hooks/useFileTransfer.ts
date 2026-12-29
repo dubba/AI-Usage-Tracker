@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { pairingApi } from "../../../shared/lib/api";
+import { logIgnored } from "../../../shared/lib/log";
 import type { FilePreview, SyncSummary } from "../../../types";
 import { collectUiState } from "../../layout/ui-state";
 import type { ViewMode } from "../lib/view-model";
@@ -192,6 +193,12 @@ export function useFileTransfer({
       step("Couldn't open the file", () => pairingApi.openTappedFile(), (opened) => {
         if (opened) showOpened(opened);
       }),
+    /** Takes a tapped file without using it, so it is not offered again. */
+    discardTapped: () =>
+      pairingApi.openTappedFile().then(
+        () => {},
+        (cause) => logIgnored("pairing.discardTapped", cause),
+      ),
     /** Forget both sides' screens (the dialog closed). */
     reset: () => {
       setSendState(null);

@@ -141,10 +141,18 @@ export function PairingModal({
     isLinkCode(hostWaitingFields(status)?.joinCode ?? "");
   // A file opened from Quick Share, AirDrop or Files: open it with the code shown.
   // On iOS, also poll the app inbox while showing a code in case AirDrop wrote it without firing Opened.
-  useTappedTransferFile(open, () => void fileTransfer.openTapped(), { poll: watchingForFile });
+  // Once a file is open, a tap is on that same file (picked up from Downloads first): only take it.
+  useTappedTransferFile(
+    open,
+    () => void (viewMode === "file-receive" ? fileTransfer.discardTapped() : fileTransfer.openTapped()),
+    { poll: watchingForFile },
+  );
   const incoming = useIncomingFile({
     active: watchingForFile,
-    onOpened: fileTransfer.handleOpened,
+    // Dropped if the user left the code meanwhile: going back or closing discards the opened file.
+    onOpened: (opened) => {
+      if (open && viewMode === "host") fileTransfer.handleOpened(opened);
+    },
     onError: (cause) => showError("Couldn't open the file that arrived", cause),
   });
   const fileAccess = incoming.needsAccess ? { needed: true, onAllow: incoming.requestAccess } : undefined;
