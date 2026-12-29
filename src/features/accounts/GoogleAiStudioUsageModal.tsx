@@ -15,6 +15,13 @@ import { DialogError } from "../../shared/ui/DialogError";
 
 type SetupStage = "signin" | "choose_project" | "monitoring_disabled";
 
+/** Each step's heading, and its button at rest and while it works. */
+const STAGES: Record<SetupStage, { title: string; action: string; busyAction: string }> = {
+  signin: { title: "Connect Google Usage", action: "Sign In with Google", busyAction: "Waiting for Google…" },
+  choose_project: { title: "Choose the API key project", action: "Connect This Project", busyAction: "Checking Project…" },
+  monitoring_disabled: { title: "Enable Cloud Monitoring", action: "Enable Cloud Monitoring", busyAction: "Waiting for Google…" },
+};
+
 export function GoogleAiStudioUsageModal({
   account,
   onClose,
@@ -90,7 +97,10 @@ export function GoogleAiStudioUsageModal({
 
   if (!account) return null;
 
-  const start = async (projectId = "", enableMonitoring = false) => {
+  /** Starts the current step: the sign-in, or the chosen project with or without turning Monitoring on. */
+  const start = async () => {
+    const projectId = stage === "signin" ? "" : selectedProjectId;
+    const enableMonitoring = stage === "monitoring_disabled";
     // Busy stays on after a successful start: the backend reports the result through the poll.
     await run(
       async () => {
@@ -117,14 +127,6 @@ export function GoogleAiStudioUsageModal({
       setBusy(true);
       return;
     }
-    if (stage === "choose_project") {
-      void start(selectedProjectId);
-      return;
-    }
-    if (stage === "monitoring_disabled") {
-      void start(selectedProjectId, true);
-      return;
-    }
     void start();
   };
 
@@ -134,7 +136,7 @@ export function GoogleAiStudioUsageModal({
     <ModalDialog dialogRef={dialogRef} labelledBy="google-cloud-usage-title" className="google-cloud-usage-modal" onClose={closeModal}>
       <div className="modal-kicker">Google AI Studio quota usage</div>
       <h2 id="google-cloud-usage-title">
-        {stage === "choose_project" ? "Choose the API key project" : stage === "monitoring_disabled" ? "Enable Cloud Monitoring" : "Connect Google Usage"}
+        {STAGES[stage].title}
       </h2>
 
       {stage === "signin" ? (
@@ -191,22 +193,16 @@ export function GoogleAiStudioUsageModal({
           <button type="button" className="button primary" onClick={retry} disabled={busy}>
             Retry
           </button>
-        ) : null}
-        {status?.status !== "failed" && stage === "signin" ? (
-          <button type="button" className="button primary" onClick={() => void start()} disabled={busy}>
-            {busy ? "Waiting for Google…" : "Sign In with Google"}
+        ) : (
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => void start()}
+            disabled={busy || (stage !== "signin" && !selectedProjectId)}
+          >
+            {busy ? STAGES[stage].busyAction : STAGES[stage].action}
           </button>
-        ) : null}
-        {status?.status !== "failed" && stage === "choose_project" ? (
-          <button type="button" className="button primary" onClick={() => void start(selectedProjectId)} disabled={busy || !selectedProjectId}>
-            {busy ? "Checking Project…" : "Connect This Project"}
-          </button>
-        ) : null}
-        {status?.status !== "failed" && stage === "monitoring_disabled" ? (
-          <button type="button" className="button primary" onClick={() => void start(selectedProjectId, true)} disabled={busy || !selectedProjectId}>
-            {busy ? "Waiting for Google…" : "Enable Cloud Monitoring"}
-          </button>
-        ) : null}
+        )}
       </div>
       {error ? <DialogError message={error} onDismiss={() => setError(null)} /> : null}
     </ModalDialog>

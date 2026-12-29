@@ -270,9 +270,7 @@ export function AddAccountModal({
       className={`provider-connection-modal ${isKeyboardOpen ? "keyboard-open" : ""}`}
       backdropClassName={isKeyboardOpen ? "keyboard-open" : ""}
       onClose={requestClose}
-    
       afterDialog={
-        <>
         <ConfirmDialog
           open={confirmingDiscard}
           kicker="Unsaved changes"
@@ -285,7 +283,6 @@ export function AddAccountModal({
           }}
           onCancel={() => setConfirmingDiscard(false)}
         />
-        </>
       }
     >
       <div className="modal-kicker">Provider connection</div>

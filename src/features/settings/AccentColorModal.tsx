@@ -50,8 +50,8 @@ export function AccentColorModal({ open, onClose }: { open: boolean; onClose: ()
 function AccentColorModalContent({ onClose }: { onClose: () => void }) {
   const [accentColor, setAccentColor] = useAccentColor();
   const [themePreference, setThemePreference] = useThemePreference();
-  const isInitialCustom = !MODAL_ACCENT_PRESETS.some((preset) => preset.hex === accentColor);
-  const [customOpen, setCustomOpen] = useState(isInitialCustom);
+  const isCustomActive = !MODAL_ACCENT_PRESETS.some((preset) => preset.hex === accentColor);
+  const [customOpen, setCustomOpen] = useState(isCustomActive);
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(accentColor));
   const [hexDraft, setHexDraft] = useState(accentColor.toUpperCase());
 
@@ -63,7 +63,6 @@ function AccentColorModalContent({ onClose }: { onClose: () => void }) {
   const requestClose = useModalClosePolicy(true, onClose);
   useModalA11y(dialogRef, true, requestClose);
 
-  const isCustomActive = !MODAL_ACCENT_PRESETS.some((preset) => preset.hex === accentColor);
   const viewSwitched = useRef(false);
 
   // Switching views removes the focused button: focus rests on the dialog again, as on opening,
@@ -83,19 +82,27 @@ function AccentColorModalContent({ onClose }: { onClose: () => void }) {
     setThemePreference(resolved === "light" ? "dark" : "light");
   };
 
+  /** Points the picker's square, slider and hex field at `hex`. */
+  const showInPicker = (hex: string) => {
+    setHsv(hexToHsv(hex));
+    setHexDraft(hex.toUpperCase());
+  };
+
+  const pick = (hex: string) => {
+    setAccentColor(hex);
+    showInPicker(hex);
+  };
+
   const handlePresetClick = (hex: string) => {
     if (accentColor === hex) {
       toggleLightDark();
       return;
     }
-    setAccentColor(hex);
-    setHsv(hexToHsv(hex));
-    setHexDraft(hex.toUpperCase());
+    pick(hex);
   };
 
   const openCustom = () => {
-    setHsv(hexToHsv(accentColor));
-    setHexDraft(accentColor.toUpperCase());
+    showInPicker(accentColor);
     showView(true);
   };
 
@@ -270,11 +277,7 @@ function AccentColorModalContent({ onClose }: { onClose: () => void }) {
               type="button"
               className="button ghost accent-reset-btn"
               disabled={accentColor === DEFAULT_ACCENT_COLOR}
-              onClick={() => {
-                setAccentColor(DEFAULT_ACCENT_COLOR);
-                setHsv(hexToHsv(DEFAULT_ACCENT_COLOR));
-                setHexDraft(DEFAULT_ACCENT_COLOR.toUpperCase());
-              }}
+              onClick={() => pick(DEFAULT_ACCENT_COLOR)}
             >
               Reset
             </button>
