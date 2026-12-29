@@ -281,6 +281,23 @@ mod tests {
         .await
     }
 
+    /// A refresh against `url` with the rules most providers use.
+    async fn refresh_at(url: &str, body: RefreshBody<'_>) -> Result<OAuthSecret, ProviderError> {
+        refresh_oauth_secret(
+            RefreshRequest {
+                client: &NoRedirectClient::new().unwrap(),
+                provider: "Acme",
+                url,
+                body,
+                invalid_grant: InvalidGrant::AnyStatus,
+                lifetime: Lifetime::Required,
+                id_token: IdToken::KeepCurrent,
+            },
+            &secret(),
+        )
+        .await
+    }
+
     async fn ok(body: &'static str, lifetime: Lifetime, id_token: IdToken) -> OAuthSecret {
         run(200, body, InvalidGrant::AnyStatus, lifetime, id_token)
             .await
@@ -348,21 +365,7 @@ mod tests {
                 RefreshBody::Json(serde_json::json!({ "refresh_token": "old-refresh" })),
             ] {
                 let (url, received) = redirecting_server(status).await;
-                let client = NoRedirectClient::new().unwrap();
-                let error = refresh_oauth_secret(
-                    RefreshRequest {
-                        client: &client,
-                        provider: "Acme",
-                        url: &url,
-                        body,
-                        invalid_grant: InvalidGrant::AnyStatus,
-                        lifetime: Lifetime::Required,
-                        id_token: IdToken::KeepCurrent,
-                    },
-                    &secret(),
-                )
-                .await
-                .unwrap_err();
+                let error = refresh_at(&url, body).await.unwrap_err();
                 // Transient: the saved sign-in stays, and the refresh is tried again later.
                 assert!(message(error).contains(&status.to_string()));
                 assert!(received.lock().is_empty(), "{status}: the body was sent on");
@@ -578,41 +581,14 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/token", listener.local_addr().unwrap());
         drop(listener);
-        let client = NoRedirectClient::new().unwrap();
-        let result = refresh_oauth_secret(
-            RefreshRequest {
-                client: &client,
-                provider: "Acme",
-                url: &url,
-                body: RefreshBody::Form(FORM),
-                invalid_grant: InvalidGrant::AnyStatus,
-                lifetime: Lifetime::Required,
-                id_token: IdToken::KeepCurrent,
-            },
-            &secret(),
-        )
-        .await;
+        let result = refresh_at(&url, RefreshBody::Form(FORM)).await;
         assert_eq!(message(result.unwrap_err()), "Acme token refresh failed.");
     }
 
     #[tokio::test]
     async fn the_form_and_json_bodies_are_sent_as_given() {
         let (url, server) = serve_once(200, r#"{"access_token":"a","expires_in":1}"#).await;
-        let client = NoRedirectClient::new().unwrap();
-        refresh_oauth_secret(
-            RefreshRequest {
-                client: &client,
-                provider: "Acme",
-                url: &url,
-                body: RefreshBody::Form(FORM),
-                invalid_grant: InvalidGrant::AnyStatus,
-                lifetime: Lifetime::Required,
-                id_token: IdToken::KeepCurrent,
-            },
-            &secret(),
-        )
-        .await
-        .unwrap();
+        refresh_at(&url, RefreshBody::Form(FORM)).await.unwrap();
         let sent = server.await.unwrap();
         assert!(sent.contains("grant_type=refresh_token&refresh_token=old-refresh"));
         assert!(sent
@@ -620,17 +596,11 @@ mod tests {
             .contains("application/x-www-form-urlencoded"));
 
         let (url, server) = serve_once(200, r#"{"access_token":"a","expires_in":1}"#).await;
-        refresh_oauth_secret(
-            RefreshRequest {
-                client: &client,
-                provider: "Acme",
-                url: &url,
-                body: RefreshBody::Json(serde_json::json!({"grant_type": "refresh_token", "refresh_token": "old-refresh"})),
-                invalid_grant: InvalidGrant::AnyStatus,
-                lifetime: Lifetime::Required,
-                id_token: IdToken::KeepCurrent,
-            },
-            &secret(),
+        refresh_at(
+            &url,
+            RefreshBody::Json(
+                serde_json::json!({"grant_type": "refresh_token", "refresh_token": "old-refresh"}),
+            ),
         )
         .await
         .unwrap();

@@ -70,6 +70,24 @@ fn account_with(
     }
 }
 
+/// The windows of `account` that are recorded.
+fn tracked(account: &Account) -> Vec<String> {
+    let windows = tracker_windows(account);
+    windows.iter().map(|window| window.id.clone()).collect()
+}
+
+/// An account refreshed just now.
+fn live_account(id: &str, provider: Provider, windows: Vec<UsageWindow>) -> Account {
+    account_with(id, provider, windows, now(), UsageFreshness::Live)
+}
+
+/// An empty history in its own folder.
+fn new_store() -> (tempfile::TempDir, HistoryStore) {
+    let root = tempfile::tempdir().unwrap();
+    let store = HistoryStore::load_at(root.path(), now());
+    (root, store)
+}
+
 /// A live Claude-style account with one weekly window.
 fn claude(id: &str, used: f64, reset: Option<i64>, fetched_at: i64) -> Account {
     account_with(
@@ -116,8 +134,7 @@ fn file_names(root: &Path) -> Vec<String> {
 
 #[test]
 fn the_first_reading_of_a_tracker_is_stored_with_its_reset_time() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     let reset = now() + 3 * DAY;
     store
         .record(&claude("acc", 12.345, Some(reset), now()))
@@ -134,8 +151,7 @@ fn the_first_reading_of_a_tracker_is_stored_with_its_reset_time() {
 
 #[test]
 fn files_are_compact_and_hold_no_labels_emails_or_plans() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     store.record(&claude("acc", 10.0, None, now())).unwrap();
 
     let text = fs::read_to_string(history_dir(root.path()).join("2026-10.json")).unwrap();
@@ -154,8 +170,7 @@ fn files_are_compact_and_hold_no_labels_emails_or_plans() {
 
 #[test]
 fn only_changes_and_hourly_heartbeats_are_written() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (_root, store) = new_store();
     let reset = now() + 3 * DAY;
     let record = |used: f64, reset: Option<i64>, minutes: i64| {
         store
@@ -198,8 +213,7 @@ fn only_changes_and_hourly_heartbeats_are_written() {
 
 #[test]
 fn a_reset_time_that_appears_or_goes_away_is_written() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (_root, store) = new_store();
     let reset = now() + 3 * DAY;
     store.record(&claude("acc", 20.0, None, now())).unwrap();
     store
@@ -213,8 +227,7 @@ fn a_reset_time_that_appears_or_goes_away_is_written() {
 
 #[test]
 fn a_reading_that_is_not_newer_than_the_last_is_never_stored() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (_root, store) = new_store();
     store.record(&claude("acc", 10.0, None, now())).unwrap();
     // The clock stepped back, or two refreshes finished in the same second.
     store
@@ -226,8 +239,7 @@ fn a_reading_that_is_not_newer_than_the_last_is_never_stored() {
 
 #[test]
 fn only_live_results_with_a_used_percent_are_recorded() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     for freshness in [
         UsageFreshness::Stale,
         UsageFreshness::Unavailable,
@@ -242,20 +254,16 @@ fn only_live_results_with_a_used_percent_are_recorded() {
         );
         store.record(&cached).unwrap();
     }
-    let unknown = account_with(
+    let unknown = live_account(
         "acc",
         Provider::Anthropic,
         vec![window("weekly", Some(WindowKind::Weekly), None, None)],
-        now(),
-        UsageFreshness::Live,
     );
     store.record(&unknown).unwrap();
-    let not_a_number = account_with(
+    let not_a_number = live_account(
         "acc",
         Provider::Anthropic,
         vec![weekly("weekly", f64::NAN, None)],
-        now(),
-        UsageFreshness::Live,
     );
     store.record(&not_a_number).unwrap();
 
@@ -265,19 +273,16 @@ fn only_live_results_with_a_used_percent_are_recorded() {
 
 #[test]
 fn accounts_without_a_weekly_window_produce_no_readings() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
-    let studio = account_with(
+    let (root, store) = new_store();
+    let studio = live_account(
         "studio",
         Provider::GoogleAiStudio,
         vec![
             window("daily", None, Some(10.0), None),
             window("per_minute", None, Some(1.0), None),
         ],
-        now(),
-        UsageFreshness::Live,
     );
-    let five_hour_only = account_with(
+    let five_hour_only = live_account(
         "short",
         Provider::Openai,
         vec![window(
@@ -286,8 +291,6 @@ fn accounts_without_a_weekly_window_produce_no_readings() {
             Some(40.0),
             None,
         )],
-        now(),
-        UsageFreshness::Live,
     );
     let never_refreshed = Account {
         last_usage: None,
@@ -301,14 +304,8 @@ fn accounts_without_a_weekly_window_produce_no_readings() {
 
 #[test]
 fn an_account_with_no_weekly_window_tracks_its_first_monthly_one() {
-    let names = |account: &Account| -> Vec<String> {
-        tracker_windows(account)
-            .iter()
-            .map(|window| window.id.clone())
-            .collect()
-    };
     let monthly = |id: &str| window(id, Some(WindowKind::Monthly), Some(40.0), None);
-    let free = account_with(
+    let free = live_account(
         "free",
         Provider::Openai,
         vec![
@@ -317,33 +314,22 @@ fn an_account_with_no_weekly_window_tracks_its_first_monthly_one() {
             monthly("other_monthly"),
             monthly("monthly"),
         ],
-        now(),
-        UsageFreshness::Live,
     );
-    assert_eq!(names(&free), ["monthly"]);
+    assert_eq!(tracked(&free), ["monthly"]);
 
     // A weekly limit wins: the monthly one is not tracked beside it.
-    let both = account_with(
+    let both = live_account(
         "both",
         Provider::Anthropic,
         vec![monthly("monthly"), weekly("weekly", 5.0, None)],
-        now(),
-        UsageFreshness::Live,
     );
-    assert_eq!(names(&both), ["weekly"]);
+    assert_eq!(tracked(&both), ["weekly"]);
 
     // Antigravity falls back the same way when it has no weekly window at all.
-    let anti = account_with(
-        "anti",
-        Provider::Antigravity,
-        vec![monthly("monthly")],
-        now(),
-        UsageFreshness::Live,
-    );
-    assert_eq!(names(&anti), ["monthly"]);
+    let anti = live_account("anti", Provider::Antigravity, vec![monthly("monthly")]);
+    assert_eq!(tracked(&anti), ["monthly"]);
 
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (_root, store) = new_store();
     store.record(&free).unwrap();
     assert_eq!(stored(&store, "free", "monthly").len(), 1);
     assert!(stored(&store, "free", "other_monthly").is_empty());
@@ -359,31 +345,12 @@ fn antigravity_tracks_every_weekly_window_and_other_providers_only_the_first() {
             weekly("gemini_weekly", 99.0, None),
         ]
     };
-    let antigravity = account_with(
-        "anti",
-        Provider::Antigravity,
-        weekly_windows(),
-        now(),
-        UsageFreshness::Live,
-    );
-    let other = account_with(
-        "other",
-        Provider::Grok,
-        weekly_windows(),
-        now(),
-        UsageFreshness::Live,
-    );
-    let names = |account: &Account| -> Vec<String> {
-        tracker_windows(account)
-            .iter()
-            .map(|window| window.id.clone())
-            .collect()
-    };
-    assert_eq!(names(&antigravity), ["gemini_weekly", "claude_weekly"]);
-    assert_eq!(names(&other), ["gemini_weekly"]);
+    let antigravity = live_account("anti", Provider::Antigravity, weekly_windows());
+    let other = live_account("other", Provider::Grok, weekly_windows());
+    assert_eq!(tracked(&antigravity), ["gemini_weekly", "claude_weekly"]);
+    assert_eq!(tracked(&other), ["gemini_weekly"]);
 
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     store.record(&antigravity).unwrap();
     store.record(&other).unwrap();
     let json = read_json(root.path(), "2026-10.json");
@@ -512,8 +479,7 @@ fn files_older_than_thirteen_months_are_deleted_at_startup() {
 
 #[test]
 fn files_older_than_thirteen_months_are_deleted_at_a_month_rollover() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     let dir = history_dir(root.path());
     fs::write(dir.join("2025-09.json"), r#"{"version":1,"trackers":{}}"#).unwrap();
     store.record(&claude("acc", 10.0, None, now())).unwrap();
@@ -657,8 +623,7 @@ fn readings_that_cannot_be_right_are_dropped_and_the_rest_sorted() {
 #[test]
 fn the_folder_and_its_files_are_owner_only() {
     use std::os::unix::fs::PermissionsExt;
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     store.record(&claude("acc", 10.0, None, now())).unwrap();
     let mode = |path: PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(history_dir(root.path())), 0o700);
@@ -705,8 +670,7 @@ fn removing_an_account_clears_it_from_every_month_and_leaves_the_others() {
 
 #[test]
 fn clearing_deletes_every_file_and_forgets_the_readings() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     store.record(&claude("acc", 10.0, None, now())).unwrap();
     let dir = history_dir(root.path());
     fs::write(dir.join("2026-03.json.invalid"), "x").unwrap();
@@ -727,8 +691,7 @@ fn clearing_deletes_every_file_and_forgets_the_readings() {
 
 #[test]
 fn a_failed_write_is_kept_and_retried_by_the_next_reading() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     let dir = history_dir(root.path());
     fs::remove_dir_all(&dir).unwrap();
     // A file where the folder belongs makes every write fail.
@@ -747,8 +710,7 @@ fn a_failed_write_is_kept_and_retried_by_the_next_reading() {
 
 #[test]
 fn a_write_that_finds_its_readings_already_written_does_nothing() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (root, store) = new_store();
     store.record(&claude("acc", 10.0, None, now())).unwrap();
     let month = MonthKey::from_timestamp(now()).unwrap();
     assert!(!store.inner.lock().months[&month].dirty());
@@ -761,8 +723,7 @@ fn a_write_that_finds_its_readings_already_written_does_nothing() {
 
 #[test]
 fn the_history_can_be_read_while_a_month_file_is_written() {
-    let root = tempfile::tempdir().unwrap();
-    let store = HistoryStore::load_at(root.path(), now());
+    let (_root, store) = new_store();
     store.record(&claude("acc", 10.0, None, now())).unwrap();
     // A write in progress holds only `writer`; readers take `inner`.
     let _writing = store.writer.lock();
