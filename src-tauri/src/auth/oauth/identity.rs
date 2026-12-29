@@ -30,11 +30,7 @@ pub(super) async fn fetch_json_with_headers(
         .await
         .map_err(|error| crate::providers::request_failed("Profile request failed", &error))?;
     let status = response.status();
-    let body = crate::providers::read_sign_in_body(
-        response,
-        "The provider returned a response that is too large.",
-    )
-    .await?;
+    let body = crate::providers::read_sign_in_body(response, "The provider").await?;
     if !status.is_success() {
         return Err(format!("Profile request returned {status}."));
     }

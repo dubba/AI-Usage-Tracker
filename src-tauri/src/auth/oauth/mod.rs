@@ -5,15 +5,15 @@ use crate::{
     auth::login_window::{is_back_request, BACK_QUERY_FLAG},
     auth::{
         oauth_common::{
-            merge_into_existing, spawn_callback_server, spawn_login_timeout, CallbackQuery,
-            ConnectedFields, OAUTH_LOGIN_TIMEOUT_MINUTES,
+            login_expires_at, merge_into_existing, wait_for_callback, CallbackQuery,
+            ConnectedFields,
         },
         pkce::{pkce_challenge, random_base64},
         result_pages::{
             account_connected_html, account_connected_in_tab_html, auth_failure_html, callback_html,
         },
     },
-    model::{Account, LoginStart, LoginState, LoginStatus, OAuthSecret, Provider, ProviderSecret},
+    model::{Account, LoginStart, LoginStatus, OAuthSecret, Provider, ProviderSecret},
     providers::{
         anthropic::{CLIENT_ID as ANTHROPIC_CLIENT_ID, TOKEN_URL as ANTHROPIC_TOKEN_URL},
         oauth_refresh::{Lifetime, RefreshBody, TokenResponse},
@@ -28,7 +28,6 @@ use axum::{
     Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{Duration, Utc};
 use serde_json::{json, Value};
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,7 +40,7 @@ use tauri::{
     webview::{NewWindowResponse, PageLoadEvent},
     Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
-use tokio::{net::TcpListener, sync::oneshot};
+use tokio::net::TcpListener;
 use url::Url;
 use uuid::Uuid;
 
@@ -106,10 +105,8 @@ pub async fn start_login(
     )?;
     // From here a failure is shown as a failed attempt instead of being forgotten.
     pending.keep();
-    let expires_at = (Utc::now() + Duration::minutes(OAUTH_LOGIN_TIMEOUT_MINUTES)).to_rfc3339();
+    let expires_at = login_expires_at();
 
-    let (shutdown_tx, shutdown_rx) = oneshot::channel();
-    app.register_login_shutdown(attempt_id.clone(), shutdown_tx);
     let context = Arc::new(LoginContext {
         app: app.clone(),
         attempt_id: attempt_id.clone(),
@@ -127,35 +124,16 @@ pub async fn start_login(
         .route("/auth/callback", get(callback))
         .with_state(context.clone());
 
-    let server_context = context.clone();
-    spawn_callback_server(
-        app.clone(),
-        attempt_id.clone(),
+    wait_for_callback(
+        &app,
+        &attempt_id,
         listener,
         router,
-        shutdown_rx,
         "Callback server failed",
-        move |message| {
-            server_context
-                .app
-                .fail_login_if_waiting(&server_context.attempt_id, message)
-        },
-    );
-
-    let timeout_context = context.clone();
-    spawn_login_timeout(
-        app.clone(),
-        attempt_id.clone(),
-        std::time::Duration::from_secs((OAUTH_LOGIN_TIMEOUT_MINUTES * 60) as u64),
         format!(
             "{} login timed out. Start the login again.",
             context.provider.display_name()
         ),
-        move |message| {
-            timeout_context
-                .app
-                .fail_login_if_waiting(&timeout_context.attempt_id, message)
-        },
     );
 
     #[cfg(mobile)]
@@ -173,26 +151,36 @@ pub async fn start_login(
     }
 
     #[cfg(desktop)]
-    {
-        // The sign-in page opens in this app's window, not the system browser,
-        // so the top-left Back button can sit on the provider page (the Google
-        // account chooser included) and a fresh profile can ask for the account.
-        if let Err(error) = open_provider_login_window(
-            &app,
-            &attempt_id,
-            &authorization_url,
-            &format!("Sign in to {}", context.provider.display_name()),
-        ) {
-            app.fail_login_if_waiting(&attempt_id, error.clone());
-            app.abort_login_resources(&attempt_id);
-            return Err(error);
-        }
-        Ok(LoginStart {
-            attempt_id,
-            authorization_url: String::new(),
-            expires_at,
-        })
+    open_desktop_login(
+        &app,
+        attempt_id,
+        &authorization_url,
+        &format!("Sign in to {}", context.provider.display_name()),
+        expires_at,
+    )
+}
+
+/// Opens a started sign-in's page in this app's own window, not the system browser, so the
+/// top-left Back button can sit on the provider page (the Google account chooser included) and a
+/// fresh profile can ask for the account. If that fails, so does the attempt.
+#[cfg(desktop)]
+pub(crate) fn open_desktop_login(
+    app: &Arc<AppState>,
+    attempt_id: String,
+    authorization_url: &str,
+    title: &str,
+    expires_at: String,
+) -> Result<LoginStart, String> {
+    if let Err(error) = open_provider_login_window(app, &attempt_id, authorization_url, title) {
+        app.fail_login_if_waiting(&attempt_id, error.clone());
+        app.abort_login_resources(&attempt_id);
+        return Err(error);
     }
+    Ok(LoginStart {
+        attempt_id,
+        authorization_url: String::new(),
+        expires_at,
+    })
 }
 
 pub async fn login_status(app: &Arc<AppState>, attempt_id: &str) -> Result<LoginStatus, String> {
@@ -229,14 +217,7 @@ pub async fn login_status(app: &Arc<AppState>, attempt_id: &str) -> Result<Login
                     let error = error.into_message();
                     app.fail_login_if_waiting(attempt_id, error.clone());
                     app.abort_login_resources(attempt_id);
-                    return Ok(LoginStatus {
-                        attempt_id: attempt_id.into(),
-                        status: LoginState::Failed,
-                        message: Some(error),
-                        account: None,
-                        projects: None,
-                        selected_project_id: None,
-                    });
+                    return Ok(LoginStatus::failed(attempt_id, error));
                 }
             }
         }
@@ -265,88 +246,99 @@ fn build_authorization_url(
     // is honored by all three endpoints and only pre-selects an address.
     let login_hint = email.map(str::trim).filter(|hint| !hint.is_empty());
     match provider {
-        Provider::Openai => {
-            let mut url = Url::parse(&format!("{OPENAI_ISSUER}/oauth/authorize"))
-                .map_err(|error| error.to_string())?;
-            {
-                let mut pairs = url.query_pairs_mut();
-                pairs
-                    .append_pair("response_type", "code")
-                    .append_pair("client_id", OPENAI_CLIENT_ID)
-                    .append_pair("redirect_uri", redirect_uri)
-                    .append_pair("scope", "openid profile email offline_access")
-                    .append_pair("code_challenge", challenge)
-                    .append_pair("code_challenge_method", "S256")
-                    .append_pair("id_token_add_organizations", "true")
-                    .append_pair("codex_cli_simplified_flow", "true")
-                    .append_pair("state", state)
-                    .append_pair("originator", OPENAI_ORIGINATOR)
-                    // Auth0 shows the login page even when an SSO session
-                    // exists, so a different address can be entered.
-                    .append_pair("prompt", "login");
-                if let Some(hint) = login_hint {
-                    pairs.append_pair("login_hint", hint);
-                }
-            }
-            Ok(url.to_string())
-        }
-        Provider::Anthropic => {
-            let mut url = Url::parse("https://claude.ai/oauth/authorize")
-                .map_err(|error| error.to_string())?;
-            {
-                let mut pairs = url.query_pairs_mut();
-                pairs
-                    .append_pair("code", "true")
-                    .append_pair("client_id", ANTHROPIC_CLIENT_ID)
-                    .append_pair("response_type", "code")
-                    .append_pair("redirect_uri", redirect_uri)
-                    .append_pair("scope", ANTHROPIC_SCOPES)
-                    .append_pair("code_challenge", challenge)
-                    .append_pair("code_challenge_method", "S256")
-                    // Always show the sign-in page instead of jumping straight
-                    // to consent with the active session, so a second account
-                    // starts at the login screen. Safe per RFC 6749 section
-                    // 3.1: an authorization server must ignore parameters it
-                    // does not know, so this degrades to the old behavior if
-                    // claude.ai does not honor it.
-                    .append_pair("prompt", "login")
-                    .append_pair("state", state);
-                if let Some(hint) = login_hint {
-                    pairs.append_pair("login_hint", hint);
-                }
-            }
-            Ok(url.to_string())
-        }
-        Provider::Antigravity => {
-            let mut url = Url::parse("https://accounts.google.com/o/oauth2/auth")
-                .map_err(|error| error.to_string())?;
-            {
-                let mut pairs = url.query_pairs_mut();
-                pairs
-                    .append_pair("client_id", CLIENT_ID)
-                    .append_pair("redirect_uri", redirect_uri)
-                    .append_pair("response_type", "code")
-                    .append_pair("scope", ANTIGRAVITY_SCOPES)
-                    .append_pair("state", state)
-                    .append_pair("code_challenge", challenge)
-                    .append_pair("code_challenge_method", "S256")
-                    .append_pair("access_type", "offline")
-                    // `select_account` always shows Google's account chooser
-                    // (combinable with `consent`, which keeps returning a
-                    // refresh token for a second account).
-                    .append_pair("prompt", "select_account consent");
-                if let Some(hint) = login_hint {
-                    pairs.append_pair("login_hint", hint);
-                }
-            }
-            Ok(url.to_string())
-        }
+        Provider::Openai => authorization_url(
+            &format!("{OPENAI_ISSUER}/oauth/authorize"),
+            &[
+                ("response_type", "code"),
+                ("client_id", OPENAI_CLIENT_ID),
+                ("redirect_uri", redirect_uri),
+                ("scope", "openid profile email offline_access"),
+                ("code_challenge", challenge),
+                ("code_challenge_method", "S256"),
+                ("id_token_add_organizations", "true"),
+                ("codex_cli_simplified_flow", "true"),
+                ("state", state),
+                ("originator", OPENAI_ORIGINATOR),
+                // Auth0 shows the login page even when an SSO session
+                // exists, so a different address can be entered.
+                ("prompt", "login"),
+            ],
+            login_hint,
+        ),
+        Provider::Anthropic => authorization_url(
+            "https://claude.ai/oauth/authorize",
+            &[
+                ("code", "true"),
+                ("client_id", ANTHROPIC_CLIENT_ID),
+                ("response_type", "code"),
+                ("redirect_uri", redirect_uri),
+                ("scope", ANTHROPIC_SCOPES),
+                ("code_challenge", challenge),
+                ("code_challenge_method", "S256"),
+                // Always show the sign-in page instead of jumping straight
+                // to consent with the active session, so a second account
+                // starts at the login screen. Safe per RFC 6749 section
+                // 3.1: an authorization server must ignore parameters it
+                // does not know, so this degrades to the old behavior if
+                // claude.ai does not honor it.
+                ("prompt", "login"),
+                ("state", state),
+            ],
+            login_hint,
+        ),
+        Provider::Antigravity => google_authorization_url(
+            redirect_uri,
+            state,
+            ANTIGRAVITY_SCOPES,
+            challenge,
+            login_hint,
+        ),
         Provider::GoogleAiStudio => {
             Err("Google AI Studio usage uses its dedicated Google Cloud authorization flow.".into())
         }
         Provider::Grok => Err("Grok uses the official Grok Build CLI login flow.".into()),
         Provider::OpencodeGo => Err("OpenCode Go does not use OAuth.".into()),
     }
+}
+
+/// Google's sign-in page, for Antigravity and for Google AI Studio's Cloud usage.
+pub(crate) fn google_authorization_url(
+    redirect_uri: &str,
+    state: &str,
+    scopes: &str,
+    challenge: &str,
+    login_hint: Option<&str>,
+) -> Result<String, String> {
+    authorization_url(
+        "https://accounts.google.com/o/oauth2/auth",
+        &[
+            ("client_id", CLIENT_ID),
+            ("redirect_uri", redirect_uri),
+            ("response_type", "code"),
+            ("scope", scopes),
+            ("state", state),
+            ("code_challenge", challenge),
+            ("code_challenge_method", "S256"),
+            ("access_type", "offline"),
+            // `select_account` always shows Google's account chooser, so a second account can be
+            // connected while one session is active; `consent` keeps the refresh token coming for
+            // that second account.
+            ("prompt", "select_account consent"),
+        ],
+        login_hint,
+    )
+}
+
+fn authorization_url(
+    endpoint: &str,
+    params: &[(&str, &str)],
+    login_hint: Option<&str>,
+) -> Result<String, String> {
+    let mut url = Url::parse(endpoint).map_err(|error| error.to_string())?;
+    url.query_pairs_mut()
+        .extend_pairs(params)
+        .extend_pairs(login_hint.map(|hint| ("login_hint", hint)));
+    Ok(url.to_string())
 }
 
 fn redirect_uri(provider: &Provider, addr: SocketAddr) -> String {

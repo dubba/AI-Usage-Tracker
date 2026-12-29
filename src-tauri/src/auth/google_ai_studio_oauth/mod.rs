@@ -1,9 +1,7 @@
 use crate::{
     auth::google_client::{client_secret, CLIENT_ID, TOKEN_URL},
     auth::{
-        oauth_common::{
-            spawn_callback_server, spawn_login_timeout, CallbackQuery, OAUTH_LOGIN_TIMEOUT_MINUTES,
-        },
+        oauth_common::{login_expires_at, wait_for_callback, CallbackQuery},
         pkce::{pkce_challenge, random_base64},
         result_pages::{account_connected_html, auth_failure_html, callback_html, escape_html},
     },
@@ -25,14 +23,11 @@ use axum::{
     routing::get,
     Router,
 };
-use chrono::{Duration, Utc};
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tokio::sync::oneshot;
-use url::Url;
 use uuid::Uuid;
 
 mod monitoring;
@@ -128,14 +123,17 @@ async fn start_oauth(
         LoginMode::Connect => READ_ONLY_SCOPES,
         LoginMode::EnableMonitoring { .. } => ENABLE_SCOPES,
     };
-    let authorization_url =
-        build_authorization_url(&redirect_uri, &expected_state, scopes, &challenge)?;
+    let authorization_url = crate::auth::oauth::google_authorization_url(
+        &redirect_uri,
+        &expected_state,
+        scopes,
+        &challenge,
+        None,
+    )?;
     // From here a failure is shown as a failed attempt instead of being forgotten.
     pending.keep();
-    let expires_at = (Utc::now() + Duration::minutes(OAUTH_LOGIN_TIMEOUT_MINUTES)).to_rfc3339();
+    let expires_at = login_expires_at();
 
-    let (shutdown_tx, shutdown_rx) = oneshot::channel();
-    app.register_login_shutdown(attempt_id.clone(), shutdown_tx);
     let context = Arc::new(LoginContext {
         app: app.clone(),
         attempt_id: attempt_id.clone(),
@@ -151,63 +149,32 @@ async fn start_oauth(
         .route("/callback", get(callback))
         .with_state(context.clone());
 
-    let server_context = context.clone();
-    spawn_callback_server(
-        app.clone(),
-        attempt_id.clone(),
+    wait_for_callback(
+        &app,
+        &attempt_id,
         listener,
         router,
-        shutdown_rx,
         "Google Cloud callback server failed",
-        move |message| {
-            server_context
-                .app
-                .fail_login_if_waiting(&server_context.attempt_id, message)
-        },
-    );
-
-    let timeout_context = context.clone();
-    spawn_login_timeout(
-        app.clone(),
-        attempt_id.clone(),
-        std::time::Duration::from_secs((OAUTH_LOGIN_TIMEOUT_MINUTES * 60) as u64),
         "Google Cloud authorization timed out. Start it again.".into(),
-        move |message| {
-            timeout_context
-                .app
-                .fail_login_if_waiting(&timeout_context.attempt_id, message)
-        },
     );
 
     // Desktop opens a private sign-in window (Back button on the Google page).
     // Mobile keeps the system browser: third-party sign-in pages must never
     // load in the main webview, which carries privileged Tauri IPC.
     #[cfg(desktop)]
-    {
-        if let Err(error) = crate::auth::oauth::open_provider_login_window(
-            &app,
-            &attempt_id,
-            &authorization_url,
-            "Sign in to Google AI Studio",
-        ) {
-            app.fail_login_if_waiting(&attempt_id, error.clone());
-            app.abort_login_resources(&attempt_id);
-            return Err(error);
-        }
-        Ok(LoginStart {
-            attempt_id,
-            authorization_url: String::new(),
-            expires_at,
-        })
-    }
+    return crate::auth::oauth::open_desktop_login(
+        &app,
+        attempt_id,
+        &authorization_url,
+        "Sign in to Google AI Studio",
+        expires_at,
+    );
     #[cfg(not(desktop))]
-    {
-        Ok(LoginStart {
-            attempt_id,
-            authorization_url,
-            expires_at,
-        })
-    }
+    Ok(LoginStart {
+        attempt_id,
+        authorization_url,
+        expires_at,
+    })
 }
 
 async fn select_project(
@@ -216,7 +183,7 @@ async fn select_project(
     project_id: String,
 ) -> Result<LoginStart, String> {
     let attempt_id = Uuid::new_v4().to_string();
-    let expires_at = (Utc::now() + Duration::minutes(OAUTH_LOGIN_TIMEOUT_MINUTES)).to_rfc3339();
+    let expires_at = login_expires_at();
     let restore = {
         let mut pending = app.pending_login.write();
         if pending
@@ -596,9 +563,7 @@ pub(super) fn network_unavailable(action: &str) -> String {
 }
 
 pub(super) async fn read_google_body(response: reqwest::Response) -> Result<String, String> {
-    crate::providers::read_sign_in_body(response, "Google returned a response that is too large.")
-        .await
-        .map_err(str::to_string)
+    crate::providers::read_sign_in_body(response, "Google").await
 }
 
 /// How one Google Cloud call words its failures.
@@ -685,30 +650,6 @@ async fn fetch_email(app: &AppState, access_token: &str) -> Result<String, Strin
         .ok_or_else(|| "Google user info did not contain an email address.".into())
 }
 
-fn build_authorization_url(
-    redirect_uri: &str,
-    state: &str,
-    scopes: &str,
-    challenge: &str,
-) -> Result<String, String> {
-    let mut url = Url::parse("https://accounts.google.com/o/oauth2/auth")
-        .map_err(|error| error.to_string())?;
-    url.query_pairs_mut()
-        .append_pair("client_id", CLIENT_ID)
-        .append_pair("redirect_uri", redirect_uri)
-        .append_pair("response_type", "code")
-        .append_pair("scope", scopes)
-        .append_pair("state", state)
-        .append_pair("code_challenge", challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("access_type", "offline")
-        // `select_account` always shows Google's account chooser so a second
-        // account can be connected while one session is active; `consent`
-        // keeps the refresh token coming for that second account.
-        .append_pair("prompt", "select_account consent");
-    Ok(url.to_string())
-}
-
 async fn stop_callback(context: &LoginContext) {
     context.app.stop_login_shutdown(&context.attempt_id);
 }
@@ -716,6 +657,8 @@ async fn stop_callback(context: &LoginContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Utc;
+    use url::Url;
 
     #[test]
     fn validates_google_project_ids() {
@@ -729,9 +672,14 @@ mod tests {
 
     #[test]
     fn authorize_url_accepts_bracketed_ipv6_loopback() {
-        let url =
-            build_authorization_url("http://[::1]:11461", "state", "openid email", "challenge")
-                .unwrap();
+        let url = crate::auth::oauth::google_authorization_url(
+            "http://[::1]:11461",
+            "state",
+            "openid email",
+            "challenge",
+            None,
+        )
+        .unwrap();
         let parsed = Url::parse(&url).unwrap();
         assert_eq!(
             parsed
@@ -745,11 +693,12 @@ mod tests {
 
     #[test]
     fn authorize_url_omits_granted_scopes() {
-        let url = build_authorization_url(
+        let url = crate::auth::oauth::google_authorization_url(
             "http://127.0.0.1:11461",
             "state",
             "openid email https://www.googleapis.com/auth/cloud-platform",
             "challenge",
+            None,
         )
         .unwrap();
         let parsed = Url::parse(&url).unwrap();

@@ -80,9 +80,43 @@ pub(crate) struct CallbackQuery {
 /// windows (Grok, OpenCode) wait `COOKIE_LOGIN_TIMEOUT_MINUTES` (10) on purpose.
 pub(crate) const OAUTH_LOGIN_TIMEOUT_MINUTES: i64 = 5;
 
+/// When a sign-in started now is given up on, for the page's countdown.
+pub(crate) fn login_expires_at() -> String {
+    (chrono::Utc::now() + chrono::Duration::minutes(OAUTH_LOGIN_TIMEOUT_MINUTES)).to_rfc3339()
+}
+
+/// Waits for a started sign-in's callback: `router` answers on `listener` until the attempt ends,
+/// and the attempt fails with `timed_out` if it is still waiting after
+/// [`OAUTH_LOGIN_TIMEOUT_MINUTES`].
+pub(crate) fn wait_for_callback(
+    app: &Arc<AppState>,
+    attempt_id: &str,
+    listener: TcpListener,
+    router: Router,
+    server_failed: &'static str,
+    timed_out: String,
+) {
+    let (stop, stopped) = oneshot::channel();
+    app.register_login_shutdown(attempt_id.to_string(), stop);
+    spawn_callback_server(
+        app.clone(),
+        attempt_id.to_string(),
+        listener,
+        router,
+        stopped,
+        server_failed,
+    );
+    spawn_login_timeout(
+        app.clone(),
+        attempt_id.to_string(),
+        Duration::from_secs((OAUTH_LOGIN_TIMEOUT_MINUTES * 60) as u64),
+        timed_out,
+    );
+}
+
 /// Serves the loopback OAuth callback until `shutdown` fires. If the server itself fails (as
-/// opposed to being shut down), `fail` is told why, prefixed with `failure_prefix`, and the
-/// attempt's resources are released so the user can start again.
+/// opposed to being shut down), the attempt fails with why, prefixed with `failure_prefix`, and
+/// its resources are released so the user can start again.
 pub(crate) fn spawn_callback_server(
     app: Arc<AppState>,
     attempt_id: String,
@@ -90,7 +124,6 @@ pub(crate) fn spawn_callback_server(
     router: Router,
     shutdown: oneshot::Receiver<()>,
     failure_prefix: &'static str,
-    fail: impl FnOnce(String) + Send + 'static,
 ) {
     let port = listener
         .local_addr()
@@ -120,7 +153,7 @@ pub(crate) fn spawn_callback_server(
             })
             .await
         {
-            fail(format!("{failure_prefix}: {error}"));
+            app.fail_login_if_waiting(&attempt_id, format!("{failure_prefix}: {error}"));
             app.abort_login_resources(&attempt_id);
         }
     });
@@ -135,19 +168,18 @@ pub(crate) fn is_loopback_host(host: &str, port: u16) -> bool {
         .any(|name| host == format!("{name}:{port}"))
 }
 
-/// After `after`, gives up on the attempt if it is still waiting: `fail` is told `message` and the
-/// attempt's resources are released. An attempt that finished or failed in the meantime is left alone.
+/// After `after`, gives up on the attempt if it is still waiting: it fails with `message` and its
+/// resources are released. An attempt that finished or failed in the meantime is left alone.
 pub(crate) fn spawn_login_timeout(
     app: Arc<AppState>,
     attempt_id: String,
     after: Duration,
     message: String,
-    fail: impl FnOnce(String) + Send + 'static,
 ) {
     tokio::spawn(async move {
         tokio::time::sleep(after).await;
         if app.login_is_waiting(&attempt_id) {
-            fail(message);
+            app.fail_login_if_waiting(&attempt_id, message);
             app.abort_login_resources(&attempt_id);
         }
     });
@@ -260,15 +292,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let (_stop, shutdown) = oneshot::channel();
         let router = Router::new().route("/callback", axum::routing::get(|| async { "hello" }));
-        spawn_callback_server(
-            app,
-            "a1".into(),
-            listener,
-            router,
-            shutdown,
-            "failed",
-            |_| {},
-        );
+        spawn_callback_server(app, "a1".into(), listener, router, shutdown, "failed");
 
         let client = crate::http::client_builder().build().unwrap();
         let url = format!("http://{addr}/callback");
@@ -302,7 +326,6 @@ mod tests {
             router,
             shutdown,
             "Callback server failed",
-            |_| {},
         );
 
         let client = crate::http::client_builder().build().unwrap();
@@ -320,44 +343,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_timeout_fails_a_still_waiting_attempt_once() {
-        let (app, _dir) = test_app();
-        *app.pending_login.write() = Some(waiting("a1", LoginState::Waiting));
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        spawn_login_timeout(
-            app.clone(),
-            "a1".into(),
-            Duration::from_millis(20),
-            "timed out".into(),
-            move |message| {
-                tx.send(message).unwrap();
-            },
-        );
-        assert_eq!(rx.recv().await.as_deref(), Some("timed out"));
-    }
-
-    #[tokio::test]
-    async fn the_timeout_leaves_a_finished_or_different_attempt_alone() {
-        let (app, _dir) = test_app();
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-        for (attempt, status) in [
-            ("a1", LoginState::Complete),
-            ("someone-else", LoginState::Waiting),
+    async fn the_timeout_fails_only_an_attempt_that_is_still_waiting() {
+        for (attempt, status, times_out) in [
+            ("a1", LoginState::Waiting, true),
+            ("a1", LoginState::Complete, false),
+            ("someone-else", LoginState::Waiting, false),
         ] {
-            *app.pending_login.write() = Some(waiting(attempt, status));
-            let tx = tx.clone();
+            let (app, _dir) = test_app();
+            *app.pending_login.write() = Some(waiting(attempt, status.clone()));
             spawn_login_timeout(
                 app.clone(),
                 "a1".into(),
                 Duration::from_millis(20),
                 "timed out".into(),
-                move |message| {
-                    tx.send(message).unwrap();
-                },
             );
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let login = app.pending_login.read().clone().unwrap();
+            if times_out {
+                assert_eq!(login.status, LoginState::Failed);
+                assert_eq!(login.message.as_deref(), Some("timed out"));
+            } else {
+                assert_eq!(login.status, status);
+                assert_eq!(login.message, None);
+            }
         }
-        drop(tx);
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        assert!(rx.try_recv().is_err());
     }
 }

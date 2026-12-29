@@ -163,14 +163,16 @@ pub(crate) async fn read_provider_text(
 /// Reads a sign-in or profile response up to [`MAX_PROVIDER_BODY_BYTES`].
 ///
 /// An unreadable body is empty, so the caller keeps its existing
-/// invalid-response sentence. A body over the cap returns `too_large`.
+/// invalid-response sentence. A body over the cap is an error that names `provider`.
 pub(crate) async fn read_sign_in_body(
     response: reqwest::Response,
-    too_large: &'static str,
-) -> Result<String, &'static str> {
+    provider: &str,
+) -> Result<String, String> {
     match read_capped_text(response, MAX_PROVIDER_BODY_BYTES).await {
         Ok(body) => Ok(body),
-        Err(CappedBodyError::TooLarge) => Err(too_large),
+        Err(CappedBodyError::TooLarge) => {
+            Err(format!("{provider} returned a response that is too large."))
+        }
         Err(CappedBodyError::Unreadable(_)) => Ok(String::new()),
     }
 }
@@ -806,9 +808,7 @@ mod tests {
             serve_raw(b"HTTP/1.1 200 OK\r\nContent-Length: 10485760\r\nConnection: close\r\n\r\n")
                 .await;
         let response = http_client().get(url).send().await.unwrap();
-        let error = read_sign_in_body(response, "OpenAI returned a response that is too large.")
-            .await
-            .unwrap_err();
+        let error = read_sign_in_body(response, "OpenAI").await.unwrap_err();
         assert_eq!(error, "OpenAI returned a response that is too large.");
     }
 

@@ -24,13 +24,23 @@ impl From<&str> for ExchangeError {
     }
 }
 
-async fn read_token_body(
-    response: reqwest::Response,
-    too_large: &'static str,
+/// Sends a token request to `provider` and returns the body of its answer.
+async fn post_for_tokens(
+    request: reqwest::RequestBuilder,
+    provider: &str,
 ) -> ExchangeResult<String> {
-    crate::providers::read_sign_in_body(response, too_large)
-        .await
-        .map_err(ExchangeError::from)
+    let response = request.send().await.map_err(|error| {
+        ExchangeError::from_send(&format!("{provider} token exchange failed"), &error)
+    })?;
+    let status = response.status();
+    let body = crate::providers::read_sign_in_body(response, provider).await?;
+    if !status.is_success() {
+        return Err(ExchangeError::from_status(
+            format!("{provider} token exchange failed ({status})."),
+            status,
+        ));
+    }
+    Ok(body)
 }
 
 impl ExchangeError {
@@ -228,25 +238,15 @@ pub(super) async fn exchange_openai(
     context: &LoginContext,
     code: &str,
 ) -> ExchangeResult<(ProviderSecret, ProviderIdentity)> {
-    let response = RefreshBody::Form(&[
+    let request = RefreshBody::Form(&[
         ("grant_type", "authorization_code"),
         ("client_id", OPENAI_CLIENT_ID),
         ("code", code),
         ("code_verifier", context.verifier.as_str()),
         ("redirect_uri", context.redirect_uri.as_str()),
     ])
-    .post(&context.app.no_redirect_client, OPENAI_TOKEN_URL)
-    .send()
-    .await
-    .map_err(|error| ExchangeError::from_send("OpenAI token exchange failed", &error))?;
-    let status = response.status();
-    let body = read_token_body(response, "OpenAI returned a response that is too large.").await?;
-    if !status.is_success() {
-        return Err(ExchangeError::from_status(
-            format!("OpenAI token exchange failed ({status})."),
-            status,
-        ));
-    }
+    .post(&context.app.no_redirect_client, OPENAI_TOKEN_URL);
+    let body = post_for_tokens(request, "OpenAI").await?;
     let tokens: TokenResponse =
         serde_json::from_str(&body).map_err(|_| String::from("Invalid OpenAI token response."))?;
     // Unlike the other providers, OpenAI always reports a lifetime; a response without one is malformed.
@@ -285,7 +285,7 @@ pub(super) async fn exchange_anthropic(
     context: &LoginContext,
     code: &str,
 ) -> ExchangeResult<(ProviderSecret, ProviderIdentity)> {
-    let response = RefreshBody::Json(json!({
+    let request = RefreshBody::Json(json!({
         "grant_type": "authorization_code",
         "client_id": ANTHROPIC_CLIENT_ID,
         "code": code,
@@ -293,19 +293,8 @@ pub(super) async fn exchange_anthropic(
         "redirect_uri": context.redirect_uri.clone(),
         "code_verifier": context.verifier.clone(),
     }))
-    .post(&context.app.no_redirect_client, ANTHROPIC_TOKEN_URL)
-    .send()
-    .await
-    .map_err(|error| ExchangeError::from_send("Anthropic token exchange failed", &error))?;
-    let status = response.status();
-    let body =
-        read_token_body(response, "Anthropic returned a response that is too large.").await?;
-    if !status.is_success() {
-        return Err(ExchangeError::from_status(
-            format!("Anthropic token exchange failed ({status})."),
-            status,
-        ));
-    }
+    .post(&context.app.no_redirect_client, ANTHROPIC_TOKEN_URL);
+    let body = post_for_tokens(request, "Anthropic").await?;
     let token_json: Value = serde_json::from_str(&body)
         .map_err(|_| String::from("Invalid Anthropic token response."))?;
     let tokens: TokenResponse = serde_json::from_value(token_json.clone())
@@ -335,7 +324,7 @@ pub(super) async fn exchange_antigravity(
     code: &str,
 ) -> ExchangeResult<(ProviderSecret, ProviderIdentity)> {
     let client_secret = client_secret();
-    let response = RefreshBody::Form(&[
+    let request = RefreshBody::Form(&[
         ("client_id", CLIENT_ID),
         ("client_secret", client_secret.as_str()),
         ("code", code),
@@ -343,18 +332,8 @@ pub(super) async fn exchange_antigravity(
         ("grant_type", "authorization_code"),
         ("code_verifier", context.verifier.as_str()),
     ])
-    .post(&context.app.no_redirect_client, GOOGLE_TOKEN_URL)
-    .send()
-    .await
-    .map_err(|error| ExchangeError::from_send("Google token exchange failed", &error))?;
-    let status = response.status();
-    let body = read_token_body(response, "Google returned a response that is too large.").await?;
-    if !status.is_success() {
-        return Err(ExchangeError::from_status(
-            format!("Google token exchange failed ({status})."),
-            status,
-        ));
-    }
+    .post(&context.app.no_redirect_client, GOOGLE_TOKEN_URL);
+    let body = post_for_tokens(request, "Google").await?;
     let tokens: TokenResponse =
         serde_json::from_str(&body).map_err(|_| String::from("Invalid Google token response."))?;
     let expires_at = expires_at(&tokens, "Google")?;
