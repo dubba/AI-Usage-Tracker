@@ -2703,10 +2703,14 @@ async fn the_right_host_is_joined_after_gone_and_wrong_ones() {
     let (sightings, receiver) = mpsc::channel(8);
     let mut hosts = LiveHosts::follow(receiver, Duration::from_secs(60));
     sightings.send(Sighting::Host(late.clone())).await.unwrap();
-    assert!(timeout(Duration::from_millis(200), hosts.found_one())
-        .await
-        .is_err());
-    assert_eq!(hosts.gone(), 1);
+    // A closed port refuses at once on most systems; Windows tries for about two seconds.
+    let started = std::time::Instant::now();
+    while hosts.gone() == 0 {
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(timeout(Duration::from_millis(50), hosts.found_one())
+            .await
+            .is_err());
+    }
     let _listener = TcpListener::bind(("127.0.0.1", late_port)).await.unwrap();
     sightings.send(Sighting::Host(late)).await.unwrap();
     timeout(Duration::from_secs(2), hosts.found_one())
