@@ -2,9 +2,12 @@
 //! sends.
 
 use super::{
-    send_abort, transfer::run_authenticated_transfer, AuthenticatedPeer, PairingEvent,
-    SessionChannels, BAD_ADDRESS, CONNECTION_REJECTED, CONNECT_TIMEOUT_SECS, MAX_HOSTS_TRIED,
-    NO_DEVICE, ROLES_DISAGREE, ROLE_SELECTION_CANCELED, SOCKET_TIMEOUT_SECS, WRONG_CODE,
+    live_hosts::{ConnectedHost, LiveHosts},
+    send_abort,
+    transfer::run_authenticated_transfer,
+    AuthenticatedPeer, PairingEvent, SessionChannels, CONNECTION_REJECTED, MAX_HOSTS_TRIED,
+    NO_DEVICE, OTHER_HOSTS_WAIT, ROLES_DISAGREE, ROLE_SELECTION_CANCELED, SOCKET_TIMEOUT_SECS,
+    WRONG_CODE,
 };
 use crate::{
     pairing::{
@@ -13,10 +16,10 @@ use crate::{
             KEY_CONFIRM_HOST_INFO, KEY_CONFIRM_JOINER_INFO,
         },
         protocol::{
-            read_frame_limited, write_frame, AbortReason, DiscoveredHost, CONFIRM_TAG_LEN,
-            HANDSHAKE_INIT_LEN, MAX_CONTROL_FRAME_SIZE, MAX_PREAUTH_FRAME_SIZE, MSG_ABORT,
-            MSG_HANDSHAKE_INIT, MSG_HANDSHAKE_RESP, MSG_KEY_CONFIRM, MSG_ROLE_SELECT,
-            MSG_ROLE_SELECT_RESP, PAKE_MESSAGE_LEN, ROLE_JOINER_RECEIVES, ROLE_JOINER_SENDS,
+            read_frame_limited, write_frame, AbortReason, CONFIRM_TAG_LEN, HANDSHAKE_INIT_LEN,
+            MAX_CONTROL_FRAME_SIZE, MAX_PREAUTH_FRAME_SIZE, MSG_ABORT, MSG_HANDSHAKE_INIT,
+            MSG_HANDSHAKE_RESP, MSG_KEY_CONFIRM, MSG_ROLE_SELECT, MSG_ROLE_SELECT_RESP,
+            PAKE_MESSAGE_LEN, ROLE_JOINER_RECEIVES, ROLE_JOINER_SENDS,
         },
     },
     state::AppState,
@@ -41,13 +44,12 @@ enum JoinError {
     Unreachable(String),
 }
 
-/// Connects to `host` and runs the key exchange with `code`. Succeeds only if
+/// Runs the key exchange with `code` on the connection to `host`. Succeeds only if
 /// the host proves it holds the same code.
-async fn join_host(host: &DiscoveredHost, code: &str) -> Result<AuthenticatedPeer, JoinError> {
-    let mut stream = connect_to_host(host)
-        .await
-        .map_err(JoinError::Unreachable)?;
-
+async fn join_host(
+    ConnectedHost { host, mut stream }: ConnectedHost,
+    code: &str,
+) -> Result<AuthenticatedPeer, JoinError> {
     let (exchange, joiner_message) = PakeExchange::start_joiner(code);
     let mut init_payload = Vec::with_capacity(HANDSHAKE_INIT_LEN);
     init_payload.extend_from_slice(&joiner_message);
@@ -130,22 +132,28 @@ async fn join_host(host: &DiscoveredHost, code: &str) -> Result<AuthenticatedPee
     }
 }
 
-/// Tries the typed code against the hosts found on the network, at most
-/// [`MAX_HOSTS_TRIED`], and returns the first that shares it.
-async fn join_any_host(hosts: &[DiscoveredHost], code: &str) -> Result<AuthenticatedPeer, String> {
-    let mut wrong_code = false;
-    let mut last_error = None;
-    for host in hosts.iter().take(MAX_HOSTS_TRIED) {
+/// Tries the typed code against the hosts that answer, at most [`MAX_HOSTS_TRIED`], and returns
+/// the first that shares it. Once one did not, the others get [`OTHER_HOSTS_WAIT`] to answer.
+async fn join_any_host(mut hosts: LiveHosts, code: &str) -> Result<AuthenticatedPeer, String> {
+    let mut failure = None;
+    for _ in 0..MAX_HOSTS_TRIED {
+        let next = if failure.is_none() {
+            hosts.next().await
+        } else {
+            timeout(OTHER_HOSTS_WAIT, hosts.next()).await.ok().flatten()
+        };
+        let Some(host) = next else { break };
         match join_host(host, code).await {
             Ok(peer) => return Ok(peer),
-            Err(JoinError::WrongCode) => wrong_code = true,
-            Err(JoinError::Unreachable(error)) => last_error = Some(error),
+            Err(JoinError::WrongCode) => failure = Some(WRONG_CODE.to_string()),
+            Err(JoinError::Unreachable(error)) => {
+                if failure.as_deref() != Some(WRONG_CODE) {
+                    failure = Some(error);
+                }
+            }
         }
     }
-    if wrong_code {
-        return Err(WRONG_CODE.into());
-    }
-    Err(last_error.unwrap_or_else(|| NO_DEVICE.into()))
+    Err(failure.unwrap_or_else(|| NO_DEVICE.into()))
 }
 
 /// Runs the joining device: finds the host that shares the code, selects the
@@ -154,7 +162,7 @@ async fn join_any_host(hosts: &[DiscoveredHost], code: &str) -> Result<Authentic
 pub async fn run_client_connector(
     state: Arc<AppState>,
     session_id: String,
-    hosts: Vec<DiscoveredHost>,
+    hosts: LiveHosts,
     code: String,
     channels: SessionChannels,
     role: RoleChannels,
@@ -174,7 +182,7 @@ pub async fn run_client_connector(
             let _ = status_tx.send(PairingEvent::Cancelled).await;
             return;
         }
-        joined = join_any_host(&hosts, &code) => joined,
+        joined = join_any_host(hosts, &code) => joined,
     };
     let mut peer = match joined {
         Ok(peer) => peer,
@@ -267,54 +275,6 @@ pub async fn run_client_connector(
         status_tx,
     )
     .await;
-}
-
-/// The hosts among `hosts` that accept a TCP connection now, in the same order. A browse can
-/// return an announcement still cached from a session that ended, or from a device that has left
-/// the Wi-Fi (its name carries an address, `discovery::connect_instance_name`, so no lookup weeds
-/// it out). Joining one would fail with "the link broke" instead of falling back to AirDrop or
-/// Quick Share. Each check's connection closes at once; the host takes it as an empty attempt and
-/// keeps waiting (`host::accept_handshake`).
-/// `within` is how long each host has to accept.
-pub async fn reachable_hosts(hosts: Vec<DiscoveredHost>, within: Duration) -> Vec<DiscoveredHost> {
-    if let Some(ip) = hosts
-        .first()
-        .and_then(|host| host.host.parse::<std::net::IpAddr>().ok())
-    {
-        crate::platform::lan_binding::route_pairing_connection(ip).await;
-    }
-    let checks = hosts.into_iter().map(|host| async move {
-        let ip = host.host.parse::<std::net::IpAddr>().ok()?;
-        match timeout(within, TcpStream::connect((ip, host.port))).await {
-            Ok(Ok(_)) => Some(host),
-            _ => None,
-        }
-    });
-    futures_util::future::join_all(checks)
-        .await
-        .into_iter()
-        .flatten()
-        .collect()
-}
-
-/// Opens the TCP connection to a host found on the network.
-async fn connect_to_host(host: &DiscoveredHost) -> Result<TcpStream, String> {
-    let ip = host
-        .host
-        .parse::<std::net::IpAddr>()
-        .map_err(|_| BAD_ADDRESS.to_string())?;
-    let connect_addr = std::net::SocketAddr::new(ip, host.port);
-    crate::platform::lan_binding::route_pairing_connection(ip).await;
-    match timeout(
-        Duration::from_secs(CONNECT_TIMEOUT_SECS),
-        TcpStream::connect(connect_addr),
-    )
-    .await
-    {
-        Ok(Ok(s)) => Ok(s),
-        Ok(Err(e)) => Err(format!("Connection failed to {connect_addr}: {e}")),
-        Err(_) => Err(format!("Connection timed out to {connect_addr}")),
-    }
 }
 
 /// Waits for the user to choose whether this device sends or receives, and

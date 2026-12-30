@@ -23,6 +23,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use rand::Rng;
 use std::{net::IpAddr, time::Duration};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::protocol::{
@@ -60,11 +61,13 @@ pub const LINK_CODE_ALPHABET: &[u8; 23] = b"ABCDEFGHJKMNPQRSTUVWXYZ";
 pub(crate) const DISCOVERY_TIMEOUT: Duration = Duration::from_millis(10_000);
 #[cfg(test)]
 pub(crate) const DISCOVERY_TIMEOUT: Duration = Duration::from_millis(25);
-/// Once one host is found, how much longer to listen for others on the network.
-const DISCOVERY_SETTLE: Duration = Duration::from_millis(700);
-/// Hosts kept from one browse. A network holds one or two real ones; the cap
+/// How often a search starts over. Bonjour and `mdns-sd` ask the network at the start and one
+/// second in, then leave gaps of two seconds and more, so on Wi-Fi, where a question or its answer
+/// is easily lost, a device was often found only after four. Starting over keeps it at one a second.
+const ASK_AGAIN_EVERY: Duration = Duration::from_secs(2);
+/// Hosts kept from one search. A network holds one or two real ones; the cap
 /// bounds what a flood of fake announcements can make the joiner hold.
-const MAX_DISCOVERED_HOSTS: usize = 8;
+pub(crate) const MAX_DISCOVERED_HOSTS: usize = 8;
 
 /// Prefix of every pairing instance name.
 const INSTANCE_PREFIX: &str = "AIUT-";
@@ -327,236 +330,200 @@ pub(crate) fn advertise_mdns_sd(
     Ok(MdnsSdAdvertisement { daemon, fullname })
 }
 
-/// What one browse of the network found.
-#[derive(Debug, Default)]
-pub struct Discovery {
-    pub hosts: Vec<DiscoveredHost>,
-    /// A device announcing the older pairing protocol was seen.
-    pub saw_older_version: bool,
-    /// Mac and iPhone: the system did not let the app look ([`NETWORK_ACCESS_REFUSED`]).
-    pub network_refused: bool,
+/// What a running search reports, as it happens.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Sighting {
+    /// A pairing host, reported again each time the search starts over.
+    Host(DiscoveredHost),
+    /// Why no host may turn up, for the page.
+    Problem(String),
 }
 
-impl Discovery {
-    fn add(&mut self, resolved: Result<DiscoveredHost, ResolveError>) {
-        match resolved {
-            Ok(host) => {
-                let known = self.hosts.iter().any(|h| h.session_id == host.session_id);
-                if !known && self.hosts.len() < MAX_DISCOVERED_HOSTS {
-                    self.hosts.push(host);
-                }
-            }
-            Err(ResolveError::OlderVersion) => self.saw_older_version = true,
-            Err(ResolveError::Invalid) => {}
+/// Passes on what one announcement turned out to be. When too many wait to be read, it is dropped:
+/// the search reports it again when it starts over.
+fn report(sightings: &mpsc::Sender<Sighting>, resolved: Result<DiscoveredHost, ResolveError>) {
+    let _ = match resolved {
+        Ok(host) => sightings.try_send(Sighting::Host(host)),
+        Err(ResolveError::OlderVersion) => {
+            sightings.try_send(Sighting::Problem(OLDER_VERSION.into()))
         }
-    }
-
-    /// The hosts to try, or why there are none.
-    pub fn into_hosts(self) -> Result<Vec<DiscoveredHost>, String> {
-        if !self.hosts.is_empty() {
-            Ok(self.hosts)
-        } else if self.saw_older_version {
-            Err(OLDER_VERSION.into())
-        } else if self.network_refused {
-            Err(NETWORK_ACCESS_OFF.into())
-        } else {
-            Err(NOT_FOUND.into())
-        }
-    }
+        Err(ResolveError::Invalid) => Ok(()),
+    };
 }
 
-/// Finds the pairing hosts on the local network, looking for at most `timeout`: what is left of the joiner's [`DISCOVERY_TIMEOUT`] search
-/// (`PairingSessionManager::start_client_by_code` searches again while the hosts it finds are
-/// gone).
-pub async fn discover_within(timeout: Duration) -> Result<Vec<DiscoveredHost>, String> {
+/// Looks for pairing hosts on the local network and reports each as soon as it is heard, for
+/// `within` or until the receiver is dropped.
+pub(crate) fn search(within: Duration) -> mpsc::Receiver<Sighting> {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
-    {
-        discover_dnssd(timeout).await?.into_hosts()
-    }
-
+    return search_dnssd(within);
     #[cfg(not(any(target_os = "ios", target_os = "macos")))]
-    discover_mdns_sd(timeout).await?.into_hosts()
+    search_mdns_sd(within)
 }
 
 #[cfg(any(target_os = "ios", target_os = "macos"))]
-pub(crate) async fn discover_dnssd(timeout: Duration) -> Result<Discovery, String> {
+pub(crate) fn search_dnssd(within: Duration) -> mpsc::Receiver<Sighting> {
+    use std::{collections::HashSet, time::Instant};
+
+    let (sightings, receiver) = mpsc::channel(MAX_DISCOVERED_HOSTS * 2);
     tokio::task::spawn_blocking(move || {
-        let mut discovery = Discovery::default();
-        let mut browser =
-            match super::dnssd::Browser::start(DNSSD_REGTYPE, MAX_DISCOVERED_HOSTS * 2) {
-                Err(error) if is_network_access_refusal(&error) => {
-                    super::sync_log::note(&error);
-                    discovery.network_refused = true;
-                    return Ok(discovery);
-                }
-                started => started?,
-            };
-        let mut tried = std::collections::HashSet::new();
-        let mut deadline = std::time::Instant::now() + timeout;
-        let mut settling = false;
-        let mut saw_instances = 0usize;
-        let mut resolve_errors: Vec<String> = Vec::new();
-        let mut invalid_records = 0usize;
-
-        while std::time::Instant::now() < deadline && discovery.hosts.len() < MAX_DISCOVERED_HOSTS {
-            let batch = browser.poll_new(deadline, &tried);
-            if batch.is_empty() {
-                break;
-            }
-            for inst in &batch {
-                tried.insert(inst.name.clone());
-            }
-            saw_instances += batch.len();
-            // A name that carries the host's address needs no lookup, which is the step that
-            // fails between an iPhone and an Android host (see `connect_instance_name`).
-            let mut named = 0usize;
-            let batch: Vec<_> = batch
-                .into_iter()
-                .filter(|inst| match host_from_instance_name(&inst.name) {
-                    Some(host) => {
-                        named += 1;
-                        discovery.add(host);
-                        false
-                    }
-                    None => true,
-                })
-                .collect();
-            if named > 0 {
-                super::sync_log::note(&format!(
-                    "Bonjour found {named} pairing host(s) by name, without a lookup"
-                ));
-            }
-
-            // Resolve every newly seen instance in parallel with a bounded per-instance
-            // timeout so a stale cached record cannot starve a live host arriving on the LAN.
-            let resolved_batch: Vec<Result<super::dnssd::Resolved, String>> =
-                std::thread::scope(|scope| {
-                    let handles: Vec<_> = batch
-                        .iter()
-                        .map(|inst| {
-                            let budget = deadline
-                                .saturating_duration_since(std::time::Instant::now())
-                                .min(Duration::from_secs(5));
-                            scope.spawn(move || {
-                                if budget.is_zero() {
-                                    return Err("budget exhausted".to_string());
-                                }
-                                super::dnssd::resolve(
-                                    &inst.name,
-                                    DNSSD_REGTYPE,
-                                    &inst.domain,
-                                    inst.interface_index,
-                                    budget,
-                                )
-                            })
-                        })
-                        .collect();
-                    handles
-                        .into_iter()
-                        .map(|handle| {
-                            handle
-                                .join()
-                                .unwrap_or_else(|_| Err("resolve worker panicked".to_string()))
-                        })
-                        .collect()
-                });
-
-            for outcome in resolved_batch {
-                match outcome {
-                    Ok(resolved) => {
-                        let host = pick_resolved_host(&resolved.addresses);
-                        let property = |key: &str| resolved.properties.get(key).map(String::as_str);
-                        let parsed = parsed_from_resolved(
-                            host.as_deref(),
-                            resolved.port,
-                            property("sid"),
-                            property("nonce"),
-                            property("v"),
-                        );
-                        if matches!(parsed, Err(ResolveError::Invalid)) {
-                            invalid_records += 1;
-                        }
-                        discovery.add(parsed);
-                    }
-                    Err(reason) => resolve_errors.push(reason),
-                }
-            }
-
-            if !discovery.hosts.is_empty() && !settling {
-                settling = true;
-                deadline = deadline.min(std::time::Instant::now() + DISCOVERY_SETTLE);
-            }
-        }
-
-        if discovery.hosts.is_empty() {
-            if let Some(code) = browser.last_error() {
-                let error = format!("Bonjour browse error (DNS-SD {code})");
+        let deadline = Instant::now() + within;
+        let mut looked_up = HashSet::new();
+        while Instant::now() < deadline && !sightings.is_closed() {
+            let round_end = deadline.min(Instant::now() + ASK_AGAIN_EVERY);
+            let refused_or = |error: String| {
                 super::sync_log::note(&error);
-                discovery.network_refused = is_network_access_refusal(&error);
-            } else if saw_instances > 0 {
-                let detail = if !resolve_errors.is_empty() {
-                    resolve_errors.join("; ")
-                } else if invalid_records > 0 {
-                    format!("{invalid_records} record(s) rejected by validation")
+                if is_network_access_refusal(&error) {
+                    NETWORK_ACCESS_OFF.to_string()
                 } else {
-                    "no usable host".to_string()
+                    error
+                }
+            };
+            let mut browser =
+                match super::dnssd::Browser::start(DNSSD_REGTYPE, MAX_DISCOVERED_HOSTS * 2) {
+                    Ok(browser) => browser,
+                    Err(error) => {
+                        let _ = sightings.try_send(Sighting::Problem(refused_or(error)));
+                        return;
+                    }
                 };
-                super::sync_log::note(&format!(
-                    "Bonjour saw {saw_instances} pairing host(s) but could not resolve: {detail}"
-                ));
+            let mut heard = HashSet::new();
+            while Instant::now() < round_end && !sightings.is_closed() {
+                let found = browser.poll_new(round_end, &heard);
+                if found.is_empty() && browser.last_error().is_none() {
+                    // The round is over, or the system's service went away: do not spin on that.
+                    std::thread::sleep(round_end.saturating_duration_since(Instant::now()));
+                    break;
+                }
+                for instance in found {
+                    heard.insert(instance.name.clone());
+                    // A name that carries the host's address needs no lookup, which is the step
+                    // that fails between an iPhone and an Android host (`connect_instance_name`).
+                    if let Some(host) = host_from_instance_name(&instance.name) {
+                        report(&sightings, host);
+                    } else if looked_up.insert(instance.name.clone()) {
+                        look_up(instance, deadline, sightings.clone());
+                    }
+                }
+                if let Some(code) = browser.last_error() {
+                    let error = refused_or(format!("Bonjour browse error (DNS-SD {code})"));
+                    if error == NETWORK_ACCESS_OFF {
+                        let _ = sightings.try_send(Sighting::Problem(error));
+                    }
+                    return;
+                }
             }
         }
-        Ok(discovery)
-    })
-    .await
-    .map_err(|_| NOT_FOUND.to_string())?
+    });
+    receiver
+}
+
+/// Resolves an older version's random name on a thread of its own, so a stale cached record
+/// cannot hold up a live host.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn look_up(
+    instance: super::dnssd::BrowsedInstance,
+    deadline: std::time::Instant,
+    sightings: mpsc::Sender<Sighting>,
+) {
+    std::thread::spawn(move || {
+        let budget = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .min(Duration::from_secs(5));
+        match super::dnssd::resolve(
+            &instance.name,
+            DNSSD_REGTYPE,
+            &instance.domain,
+            instance.interface_index,
+            budget,
+        ) {
+            Ok(resolved) => {
+                let property = |key: &str| resolved.properties.get(key).map(String::as_str);
+                let host = parsed_from_resolved(
+                    pick_resolved_host(&resolved.addresses).as_deref(),
+                    resolved.port,
+                    property("sid"),
+                    property("nonce"),
+                    property("v"),
+                );
+                report(&sightings, host);
+            }
+            Err(reason) => super::sync_log::note(&format!(
+                "Bonjour saw a pairing host but could not resolve it: {reason}"
+            )),
+        }
+    });
 }
 
 #[cfg(any(
     not(any(target_os = "ios", target_os = "macos")),
     all(test, target_os = "macos")
 ))]
-pub(crate) async fn discover_mdns_sd(timeout: Duration) -> Result<Discovery, String> {
-    let daemon = ServiceDaemon::new().map_err(|e| format!("mDNS unavailable: {e}"))?;
-    let receiver = daemon
-        .browse(SERVICE_TYPE)
-        .map_err(|e| format!("Failed to browse for pairing services: {e}"))?;
+pub(crate) fn search_mdns_sd(within: Duration) -> mpsc::Receiver<Sighting> {
+    let (sightings, receiver) = mpsc::channel(MAX_DISCOVERED_HOSTS * 2);
+    tokio::spawn(async move {
+        if let Err(error) = browse_mdns_sd(within, &sightings).await {
+            super::sync_log::note(&error);
+            let _ = sightings.try_send(Sighting::Problem(error));
+        }
+    });
+    receiver
+}
 
-    let mut discovery = Discovery::default();
-    let mut deadline = tokio::time::Instant::now() + timeout;
-    let mut settling = false;
-    loop {
-        let event = match tokio::time::timeout_at(deadline, receiver.recv_async()).await {
-            Ok(Ok(event)) => event,
-            Ok(Err(_)) | Err(_) => break,
-        };
-        let ServiceEvent::ServiceResolved(info) = event else {
-            continue;
-        };
-        let mut addresses: Vec<IpAddr> = info
-            .get_addresses_v4()
-            .into_iter()
-            .map(|ip| IpAddr::V4(*ip))
-            .collect();
-        addresses.extend(info.get_addresses().iter().filter(|ip| ip.is_ipv6()));
-        let host = pick_resolved_host(&addresses);
-        discovery.add(parsed_from_resolved(
-            host.as_deref(),
-            info.get_port(),
-            info.get_property_val_str("sid"),
-            info.get_property_val_str("nonce"),
-            info.get_property_val_str("v"),
-        ));
-        if !discovery.hosts.is_empty() && !settling {
-            // Found one: listen a little longer for others, then stop.
-            settling = true;
-            deadline = deadline.min(tokio::time::Instant::now() + DISCOVERY_SETTLE);
+#[cfg(any(
+    not(any(target_os = "ios", target_os = "macos")),
+    all(test, target_os = "macos")
+))]
+async fn browse_mdns_sd(
+    within: Duration,
+    sightings: &mpsc::Sender<Sighting>,
+) -> Result<(), String> {
+    use tokio::time::{timeout_at, Instant};
+
+    let daemon = ServiceDaemon::new().map_err(|e| format!("mDNS unavailable: {e}"))?;
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline && !sightings.is_closed() {
+        let round_end = deadline.min(Instant::now() + ASK_AGAIN_EVERY);
+        // Browsing again replaces the last browse, asks at once, and repeats what is known.
+        let events = daemon
+            .browse(SERVICE_TYPE)
+            .map_err(|e| format!("Failed to browse for pairing services: {e}"))?;
+        loop {
+            let event = tokio::select! {
+                () = sightings.closed() => break,
+                event = timeout_at(round_end, events.recv_async()) => event,
+            };
+            match event {
+                // A name that carries the host's address needs nothing else.
+                Ok(Ok(ServiceEvent::ServiceFound(_, name))) => {
+                    let instance = name.split('.').next().unwrap_or_default();
+                    if let Some(host) = host_from_instance_name(instance) {
+                        report(sightings, host);
+                    }
+                }
+                Ok(Ok(ServiceEvent::ServiceResolved(info))) => {
+                    let mut addresses: Vec<IpAddr> = info
+                        .get_addresses_v4()
+                        .into_iter()
+                        .map(|ip| IpAddr::V4(*ip))
+                        .collect();
+                    addresses.extend(info.get_addresses().iter().filter(|ip| ip.is_ipv6()));
+                    let host = parsed_from_resolved(
+                        pick_resolved_host(&addresses).as_deref(),
+                        info.get_port(),
+                        info.get_property_val_str("sid"),
+                        info.get_property_val_str("nonce"),
+                        info.get_property_val_str("v"),
+                    );
+                    report(sightings, host);
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(_)) | Err(_) => break,
+            }
         }
     }
-
     let _ = daemon.stop_browse(SERVICE_TYPE);
     let _ = daemon.shutdown();
-    Ok(discovery)
+    Ok(())
 }
 
 /// Chooses which resolved address of the host to connect to: a private LAN
@@ -809,10 +776,16 @@ mod tests {
         assert_eq!(resolved(Some("99")), Err(ResolveError::Invalid));
         assert_eq!(resolved(Some("abc")), Err(ResolveError::Invalid));
 
-        let mut discovery = Discovery::default();
-        discovery.add(resolved(Some("1")));
-        assert_eq!(discovery.into_hosts().unwrap_err(), OLDER_VERSION);
-        assert_eq!(Discovery::default().into_hosts().unwrap_err(), NOT_FOUND);
+        let (sightings, mut receiver) = mpsc::channel(8);
+        for version in ["99", "1", "2"] {
+            report(&sightings, resolved(Some(version)));
+        }
+        assert_eq!(
+            receiver.try_recv(),
+            Ok(Sighting::Problem(OLDER_VERSION.into()))
+        );
+        assert!(matches!(receiver.try_recv(), Ok(Sighting::Host(_))));
+        assert!(receiver.try_recv().is_err());
     }
 
     #[test]
@@ -833,18 +806,5 @@ mod tests {
         invalid(Some("192.168.1.10"), 1, None, Some(&nonce));
         invalid(Some("192.168.1.10"), 1, Some(&sid), Some("AAAA"));
         invalid(Some("192.168.1.10"), 1, Some(&sid), None);
-    }
-
-    #[test]
-    fn a_browse_keeps_each_session_once_and_a_bounded_number() {
-        let mut discovery = Discovery::default();
-        let host = resolved(Some("2")).unwrap();
-        discovery.add(Ok(host.clone()));
-        discovery.add(Ok(host));
-        assert_eq!(discovery.hosts.len(), 1);
-        for _ in 0..20 {
-            discovery.add(resolved(Some("2")));
-        }
-        assert_eq!(discovery.hosts.len(), MAX_DISCOVERED_HOSTS);
     }
 }

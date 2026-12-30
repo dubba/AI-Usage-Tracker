@@ -463,8 +463,7 @@ impl Browser {
     }
 
     /// Pumps until `deadline` or until at least one instance whose name is not in `seen`
-    /// arrives (or DNS-SD reports an error), then drains any queued replies and returns
-    /// all unseen instances.
+    /// arrives (or DNS-SD reports an error), and returns all unseen instances.
     pub fn poll_new(
         &mut self,
         deadline: Instant,
@@ -483,9 +482,6 @@ impl Browser {
         if !has_unseen() {
             pump(&self.service, deadline, has_unseen);
         }
-        // Drain any additional replies that arrived in the same packet/batch.
-        let drain_until = deadline.min(Instant::now() + Duration::from_millis(50));
-        pump(&self.service, drain_until, || false);
         // SAFETY: only accessed on this thread between ProcessResult calls.
         let state = unsafe { &*state_ptr };
         state

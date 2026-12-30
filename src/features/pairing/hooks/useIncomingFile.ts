@@ -4,7 +4,7 @@ import { logIgnored } from "../../../shared/lib/log";
 import type { FilePreview } from "../../../types";
 
 /** How often Downloads is checked for the file while waiting. */
-const POLL_MS = 1000;
+const POLL_MS = 500;
 /** How often Android is asked whether file access was allowed, while it isn't. */
 const ACCESS_POLL_MS = 1500;
 

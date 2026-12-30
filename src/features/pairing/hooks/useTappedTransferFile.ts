@@ -13,14 +13,14 @@ import { listen } from "../../../shared/lib/listen";
 export const TRANSFER_FILE_TAPPED_EVENT = "aiut-transfer-file-tapped";
 
 /** How often iOS checks its app inbox while the receiver is showing a link code. */
-const IOS_INBOX_POLL_MS = 1000;
+const IOS_INBOX_POLL_MS = 500;
 
 /**
  * Android, iOS and macOS: a Sync Devices transfer file opened from another app (Quick Share's
  * notification, AirDrop, Files, Finder) opens this app, which keeps the file until it is taken.
  * While `active`, this checks for one when it starts (a cold start from the file), when the native
  * layer says a file was opened, when the page becomes visible or focused, and (on iOS when `poll`
- * is set) every second while waiting for AirDrop, calling `onTapped` when one is waiting. Does
+ * is set) twice a second while waiting for AirDrop, calling `onTapped` when one is waiting. Does
  * nothing on Windows or Linux.
  *
  * Coming back to the app is often noticed twice at once, and only the first to take the file gets

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (7 changes)
+## Unreleased (8 changes)
 
 ### Fixed (3)
 
@@ -8,8 +8,9 @@
 - On Android, while Sync Devices shows its link code, the app is now offered when you open the received file from Quick Share, also on phones that didn't list it. The rest of the time it still isn't offered for other files.
 - On Mac and iPhone, Sync Devices now uses Wi-Fi as soon as you allow local network access, instead of only the next time you show a link code.
 
-### Improved (4)
+### Improved (5)
 
+- Sync Devices connects faster over Wi-Fi, usually in about a second or less instead of several, and picks up a file sent by AirDrop or Quick Share sooner.
 - On Mac and iPhone, when local network access is off, Sync Devices now says so in a popup with a button that opens Settings, instead of quietly going by AirDrop.
 - The app has less to load before its first screen: Settings, Usage and the windows for adding, syncing and changing accounts are loaded right after it.
 - Refreshing uses less data and fewer connections, and on Mac and Windows it now follows the computer's proxy settings.

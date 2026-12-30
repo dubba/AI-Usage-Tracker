@@ -1,17 +1,19 @@
-//! The Wi-Fi pairing session over TCP: the host side (`host`), the joining side (`client`),
-//! the confirmed transfer both share (`transfer`), the events they report (`events`), and
+//! The Wi-Fi pairing session over TCP: the host side (`host`), the joining side (`client`
+//! and the hosts it reaches, `live_hosts`), the confirmed transfer both share (`transfer`), the events they report (`events`), and
 //! the host's LAN address (`lan`). Wire constants and frame I/O live in `protocol.rs`.
 
 mod client;
 mod events;
 mod host;
 pub(crate) mod lan;
+mod live_hosts;
 mod transfer;
 
-pub use client::{reachable_hosts, run_client_connector, RoleChannels};
+pub use client::{run_client_connector, RoleChannels};
 pub use events::PairingEvent;
 pub use host::{run_host_listener, HostSession};
 pub use lan::get_local_lan_ip;
+pub use live_hosts::LiveHosts;
 
 use crate::pairing::protocol::{write_frame, AbortReason, MSG_ABORT};
 use std::time::Duration;
@@ -24,8 +26,6 @@ use zeroize::Zeroizing;
 
 pub const SESSION_TIMEOUT_SECS: u64 = 300; // 5 minutes
 pub const SOCKET_TIMEOUT_SECS: u64 = 30; // 30 seconds
-/// Time allowed for the joiner's TCP connection to the host to open.
-const CONNECT_TIMEOUT_SECS: u64 = 10;
 /// Time allowed for the sending user to read what will be sent and confirm.
 pub const CONFIRM_TIMEOUT_SECS: u64 = 60; // 60 seconds
 /// Wrong link codes a host accepts before it ends the session. Each wrong
@@ -36,6 +36,8 @@ pub const MAX_CODE_ATTEMPTS: u8 = 3;
 /// to be a pairing host learns whether one guess of its own was right from
 /// each attempt, so the number is kept small.
 pub const MAX_HOSTS_TRIED: usize = 3;
+/// How long the joiner waits for another host to answer after one did not share the code.
+const OTHER_HOSTS_WAIT: Duration = Duration::from_millis(700);
 /// Shown on the host when [`MAX_CODE_ATTEMPTS`] is reached.
 pub const TOO_MANY_WRONG_CODES: &str =
     "The wrong link code was entered too many times. Start again to get a new code.";
@@ -45,7 +47,6 @@ pub const WRONG_CODE: &str =
 /// The failures a person is shown as written (`pairing::failure` gives each its code). Any other
 /// failure text is protocol detail, which is logged and replaced by one sentence about the link.
 pub const CONNECTION_REJECTED: &str = "The other device rejected the connection.";
-pub const BAD_ADDRESS: &str = "The other device's address is not valid.";
 pub const NO_DEVICE: &str = "No device to connect to.";
 pub const ROLE_SELECTION_CANCELED: &str = "Role selection canceled";
 pub const DECLINED_HERE: &str = "The transfer was declined on this device";

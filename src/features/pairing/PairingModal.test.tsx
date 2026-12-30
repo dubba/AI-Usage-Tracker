@@ -1093,7 +1093,7 @@ describe("transfer by file", () => {
         await press("Receive on this device");
         api.tappedFilePending.mockResolvedValue(true);
         await act(async () => {
-          vi.advanceTimersByTime(1100);
+          vi.advanceTimersByTime(600);
         });
         await settle();
         expect(api.openTappedFile).toHaveBeenCalledTimes(1);

@@ -19,8 +19,8 @@ use crate::{
     pairing::{
         payload::SyncSummary,
         transport::{
-            get_local_lan_ip, run_client_connector, run_host_listener, HostSession, PairingEvent,
-            RoleChannels, SessionChannels, SESSION_TIMEOUT_SECS,
+            get_local_lan_ip, run_client_connector, run_host_listener, HostSession, LiveHosts,
+            PairingEvent, RoleChannels, SessionChannels, SESSION_TIMEOUT_SECS,
         },
     },
     state::AppState,
@@ -130,17 +130,6 @@ pub(crate) const LINK_BROKE: &str =
     "The link to the other device broke. Keep both devices on this \
      screen and connected to the same Wi-Fi, then try again.";
 
-/// A pairing failure as the page shows it. The sentences the pairing code writes for people
-/// (`transport::WRONG_CODE` and the rest) are shown as written, with a code; anything else is
-/// protocol detail (a frame, a handshake, a socket error), which goes to the log for Copy
-/// Diagnostics while the page says the link broke.
-/// How long a device the joiner found has to accept a connection before it counts as gone.
-const REACHABLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
-/// The least it gets, even when the search is nearly over.
-const MIN_REACHABLE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
-/// The pause before searching again when every device found was gone.
-const SEARCH_AGAIN_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
-
 /// The pause before asking again to announce a code that macOS or iOS did not allow yet.
 const ANNOUNCE_AGAIN_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -176,6 +165,10 @@ where
     }
 }
 
+/// A pairing failure as the page shows it. The sentences the pairing code writes for people
+/// (`transport::WRONG_CODE` and the rest) are shown as written, with a code; anything else is
+/// protocol detail (a frame, a handshake, a socket error), which goes to the log for Copy
+/// Diagnostics while the page says the link broke.
 pub(crate) fn failure(detail: String) -> CommandError {
     use transport::*;
     let code = match detail.as_str() {
@@ -184,7 +177,7 @@ pub(crate) fn failure(detail: String) -> CommandError {
         | DECLINED_HERE
         | OTHER_DEVICE_CANCELED
         | OTHER_DEVICE_DECLINED => ErrorCode::Cancelled,
-        WRONG_CODE | TOO_MANY_WRONG_CODES | BAD_ADDRESS => ErrorCode::Invalid,
+        WRONG_CODE | TOO_MANY_WRONG_CODES => ErrorCode::Invalid,
         NO_DEVICE => ErrorCode::NotFound,
         CONNECTION_REJECTED | ROLES_DISAGREE | SESSION_TIMED_OUT | MORE_ACCOUNTS_THAN_SHOWN => {
             ErrorCode::Pairing
@@ -688,55 +681,24 @@ impl PairingSessionManager {
         // How long the search took goes in the log: a device found late is the one the file
         // route must not cut off.
         let started = std::time::Instant::now();
-        let deadline = started + discovery::DISCOVERY_TIMEOUT;
-        // Devices found that did not answer: announcements left from sessions that ended, or
-        // devices that left the Wi-Fi.
-        let mut gone = 0usize;
-        let hosts = loop {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            let found = if remaining.is_zero() {
-                Err(discovery::NOT_FOUND.to_string())
-            } else {
-                discovery::discover_within(remaining).await
+        let mut hosts = LiveHosts::search(discovery::DISCOVERY_TIMEOUT);
+        if let Err(error) = hosts.found_one().await {
+            // Announcements left from sessions that ended, or devices that left the Wi-Fi.
+            let gone_note = match hosts.gone() {
+                0 => String::new(),
+                gone => format!(", {gone} found but did not answer"),
             };
-            let hosts = match found {
-                Ok(hosts) => hosts,
-                Err(error) => {
-                    let gone_note = if gone > 0 {
-                        format!(", {gone} found but did not answer")
-                    } else {
-                        String::new()
-                    };
-                    sync_log::failed_text(
-                        &format!(
-                            "link code: looking for the other device for {:.1} s{gone_note}",
-                            started.elapsed().as_secs_f32()
-                        ),
-                        &error,
-                    );
-                    return Err(error);
-                }
-            };
-            // Each found device must accept a connection, within what is left of the search
-            // (and no more than REACHABLE_TIMEOUT), so the file route waits the same as before.
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            let within = remaining.clamp(MIN_REACHABLE_TIMEOUT, REACHABLE_TIMEOUT);
-            let announced = hosts.len();
-            let live = transport::reachable_hosts(hosts, within).await;
-            if !live.is_empty() {
-                break live;
-            }
-            gone = gone.max(announced);
-            if !self.is_current(epoch) {
-                return Err(INTERRUPTED.to_string());
-            }
-            // Only gone devices so far: keep looking until the search time is up, so a device
-            // still joining the Wi-Fi is found and the file route starts no sooner than before.
-            tokio::time::sleep(SEARCH_AGAIN_DELAY.min(remaining)).await;
-        };
+            sync_log::failed_text(
+                &format!(
+                    "link code: looking for the other device for {:.1} s{gone_note}",
+                    started.elapsed().as_secs_f32()
+                ),
+                &error,
+            );
+            return Err(error);
+        }
         sync_log::note(&format!(
-            "link code: entered a code, found {} device(s) showing a code on the network in {:.1} s",
-            hosts.len(),
+            "link code: entered a code, a device showing a code answered in {:.1} s",
             started.elapsed().as_secs_f32()
         ));
         self.start_client(state, hosts, code, epoch).await
@@ -747,7 +709,7 @@ impl PairingSessionManager {
     pub(crate) async fn start_client(
         &self,
         state: Arc<AppState>,
-        hosts: Vec<protocol::DiscoveredHost>,
+        hosts: LiveHosts,
         code: String,
         epoch: u64,
     ) -> Result<(), String> {

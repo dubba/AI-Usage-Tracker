@@ -4,6 +4,7 @@ use super::{
         verify_confirmation_tag, PakeExchange, CONFIRM_RECEIVER_INFO, CONFIRM_SENDER_INFO,
         KEY_CONFIRM_HOST_INFO, KEY_CONFIRM_JOINER_INFO,
     },
+    discovery::Sighting,
     payload::{create_export_payload, import_sync_payload},
     protocol::{
         read_frame, read_frame_limited, write_frame, AbortReason, DiscoveredHost,
@@ -13,9 +14,9 @@ use super::{
         ROLE_JOINER_SENDS, TRANSFER_ACCEPTED,
     },
     transport::{
-        run_client_connector, run_host_listener, HostSession, PairingEvent, RoleChannels,
-        SessionChannels, MAX_CODE_ATTEMPTS, MAX_HOSTS_TRIED, MORE_ACCOUNTS_THAN_SHOWN,
-        ROLES_DISAGREE, TOO_MANY_WRONG_CODES, WRONG_CODE,
+        run_client_connector, run_host_listener, HostSession, LiveHosts, PairingEvent,
+        RoleChannels, SessionChannels, MAX_CODE_ATTEMPTS, MAX_HOSTS_TRIED,
+        MORE_ACCOUNTS_THAN_SHOWN, ROLES_DISAGREE, TOO_MANY_WRONG_CODES, WRONG_CODE,
     },
     PairingRole,
 };
@@ -1377,7 +1378,7 @@ async fn spawn_host_as(state: &Arc<AppState>, code: &str, role: PairingRole) -> 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let session_id = Uuid::new_v4();
-    let nonce = vec![11u8; 16];
+    let nonce = super::discovery::session_nonce_for(session_id);
     let (status_tx, events) = mpsc::channel(16);
     let (confirm, confirm_rx) = oneshot::channel();
     let (cancel, cancel_rx) = oneshot::channel();
@@ -1418,7 +1419,20 @@ struct TestClient {
     cancel: oneshot::Sender<()>,
 }
 
+/// A finished search that found `hosts`.
+fn found(hosts: Vec<DiscoveredHost>) -> LiveHosts {
+    let (sightings, receiver) = mpsc::channel(hosts.len().max(1));
+    for host in hosts {
+        sightings.try_send(Sighting::Host(host)).unwrap();
+    }
+    LiveHosts::follow(receiver, Duration::from_secs(2))
+}
+
 fn spawn_client(state: &Arc<AppState>, hosts: Vec<DiscoveredHost>, code: &str) -> TestClient {
+    spawn_client_with(state, found(hosts), code)
+}
+
+fn spawn_client_with(state: &Arc<AppState>, hosts: LiveHosts, code: &str) -> TestClient {
     let (status_tx, events) = mpsc::channel(16);
     let (role, role_rx) = oneshot::channel();
     let (confirm, confirm_rx) = oneshot::channel();
@@ -1938,11 +1952,21 @@ async fn a_joiner_skips_hosts_that_do_not_share_the_code_but_only_a_few() {
 
     // More hosts than the limit ahead of the real one: the joiner stops
     // before reaching it, so a crowd of fake hosts gets few guesses.
-    let mut hosts: Vec<DiscoveredHost> = others.iter().map(|host| host.found.clone()).collect();
+    let (sightings, receiver) = mpsc::channel(8);
+    for other in &others {
+        sightings
+            .try_send(Sighting::Host(other.found.clone()))
+            .unwrap();
+    }
+    let mut hosts = LiveHosts::follow(receiver, Duration::from_secs(2));
+    hosts.found_one().await.unwrap();
     let mut second_real = spawn_host(&real_state, TEST_CODE).await;
-    hosts.push(second_real.found.clone());
-    let mut crowded = spawn_client(&client_state, hosts, TEST_CODE);
+    let mut crowded = spawn_client_with(&client_state, hosts, TEST_CODE);
     assert_eq!(failure(&mut crowded.events).await, WRONG_CODE);
+    // The search was still on, but it is no longer listened to.
+    assert!(sightings
+        .try_send(Sighting::Host(second_real.found.clone()))
+        .is_err());
     assert!(second_real.events.try_recv().is_err());
 }
 
@@ -2107,17 +2131,22 @@ mod link_code_interop {
             }
         }
 
-        let timeout = Duration::from_secs(15);
-        let found = match browser {
-            Side::DnsSd => discovery::discover_dnssd(timeout).await,
-            Side::MdnsSd => discovery::discover_mdns_sd(timeout).await,
-        }
-        .unwrap_or_else(|e| panic!("{advertiser:?} -> {browser:?}: {e}"));
-        let host = found
-            .hosts
-            .into_iter()
-            .find(|host| host.session_id == session_id)
-            .unwrap_or_else(|| panic!("{advertiser:?} -> {browser:?}: host not found"));
+        let within = Duration::from_secs(15);
+        let started = std::time::Instant::now();
+        let mut sightings = match browser {
+            Side::DnsSd => discovery::search_dnssd(within),
+            Side::MdnsSd => discovery::search_mdns_sd(within),
+        };
+        let host = loop {
+            match sightings.recv().await {
+                Some(discovery::Sighting::Host(host)) if host.session_id == session_id => {
+                    break host
+                }
+                Some(_) => {}
+                None => panic!("{advertiser:?} -> {browser:?}: host not found"),
+            }
+        };
+        println!("{advertiser:?} -> {browser:?}: {:?}", started.elapsed());
 
         assert_eq!(host.host, ip, "{advertiser:?} -> {browser:?}");
         assert_eq!(host.port, port);
@@ -2169,6 +2198,49 @@ mod link_code_interop {
     }
 }
 
+/// How long a typed code takes to connect when found over the real Bonjour service, also while an
+/// announcement of a device that left the Wi-Fi is around. The host listens on loopback, since the
+/// macOS firewall holds connections from the network to a new test program. Run by hand with
+/// `--nocapture`.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a LAN address and mDNSResponder"]
+async fn a_typed_code_connects_in_well_under_a_second() {
+    use super::{discovery, dnssd};
+    let announce = |host: &DiscoveredHost| {
+        let name = discovery::connect_instance_name(&host.host, host.port, host.session_id);
+        dnssd::register(&name, discovery::DNSSD_REGTYPE, host.port, 0, &[]).unwrap()
+    };
+    // An address of this network that nothing has: a connection there gets no answer at all.
+    let lan_ip = super::transport::get_local_lan_ip();
+    let gone = DiscoveredHost {
+        host: format!("{}.253", lan_ip.rsplit_once('.').unwrap().0),
+        ..local_host(9)
+    };
+    for with_a_gone_device in [false, true] {
+        let (host_state, client_state) = (TestApp::new(), TestApp::new());
+        let mut host = spawn_host(&host_state, TEST_CODE).await;
+        let _announced = announce(&host.found);
+        let _gone = with_a_gone_device.then(|| announce(&gone));
+        let started = std::time::Instant::now();
+        let hosts = LiveHosts::search(Duration::from_secs(10));
+        let mut client = spawn_client_with(&client_state, hosts, TEST_CODE);
+        assert!(matches!(
+            next(&mut client.events).await,
+            PairingEvent::RoleSelection
+        ));
+        println!(
+            "gone device around: {with_a_gone_device}; connected in {:?}",
+            started.elapsed()
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(matches!(
+            next(&mut host.events).await,
+            PairingEvent::PeerConnected
+        ));
+    }
+}
+
 /// A cancel while a join is still finding hosts must stop that join: it may
 /// not install a session or report "connecting" afterwards (L-105).
 #[tokio::test]
@@ -2179,7 +2251,7 @@ async fn a_join_cancelled_during_discovery_does_not_start_afterwards() {
     state.pairing.cancel().await;
     let result = state
         .pairing
-        .start_client(state.clone(), Vec::new(), "482019".into(), epoch)
+        .start_client(state.clone(), found(Vec::new()), "482019".into(), epoch)
         .await;
     assert!(result.unwrap_err().contains("interrupted"));
     assert!(matches!(
@@ -2524,33 +2596,144 @@ fn pairing_failures_are_sentences_with_codes() {
     }
 }
 
-/// A host whose announcement outlived its session (or whose device left the Wi-Fi) is dropped
-/// before joining, so the page falls back to AirDrop or Quick Share instead of "the link broke".
-#[tokio::test]
-async fn only_hosts_that_accept_a_connection_are_joined() {
-    let live = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let live_port = live.local_addr().unwrap().port();
-    let gone = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gone_port = gone.local_addr().unwrap().port();
-    drop(gone);
-    let host = |port| DiscoveredHost {
+fn local_host(port: u16) -> DiscoveredHost {
+    DiscoveredHost {
         host: "127.0.0.1".into(),
         port,
         session_id: Uuid::new_v4(),
         session_nonce: vec![1; 16],
-    };
-    let reachable = super::transport::reachable_hosts(
-        vec![host(gone_port), host(live_port)],
-        Duration::from_secs(2),
-    )
-    .await;
-    assert_eq!(reachable.len(), 1);
-    assert_eq!(reachable[0].port, live_port);
-    assert!(
-        super::transport::reachable_hosts(vec![host(gone_port)], Duration::from_secs(2))
-            .await
-            .is_empty()
+    }
+}
+
+/// A port nothing listens on, as a session that ended leaves in an announcement still cached.
+async fn gone_port() -> u16 {
+    let gone = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    gone.local_addr().unwrap().port()
+}
+
+/// A host whose announcement outlived its session (or whose device left the Wi-Fi) is not
+/// joined, so the page falls back to AirDrop or Quick Share instead of "the link broke".
+#[tokio::test]
+async fn only_hosts_that_accept_a_connection_are_joined() {
+    let live = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let live_port = live.local_addr().unwrap().port();
+    let mut hosts = found(vec![local_host(gone_port().await), local_host(live_port)]);
+    hosts.found_one().await.unwrap();
+    assert_eq!(hosts.next().await.unwrap().host.port, live_port);
+    assert!(hosts.next().await.is_none());
+    assert_eq!(hosts.gone(), 1);
+
+    let mut hosts = found(vec![local_host(gone_port().await)]);
+    assert_eq!(
+        hosts.found_one().await.unwrap_err(),
+        super::discovery::NOT_FOUND
     );
+    assert_eq!(hosts.gone(), 1);
+}
+
+/// A crowd of fake announcements makes the joiner hold only so many.
+#[tokio::test]
+async fn a_search_follows_a_bounded_number_of_hosts() {
+    let port = gone_port().await;
+    let mut hosts = found((0..20).map(|_| local_host(port)).collect());
+    assert!(hosts.next().await.is_none());
+    assert_eq!(hosts.gone(), super::discovery::MAX_DISCOVERED_HOSTS);
+}
+
+/// The page hears that the other device needs an update, unless a host that can pair answers.
+#[tokio::test]
+async fn a_search_that_found_no_host_says_why() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let live = local_host(listener.local_addr().unwrap().port());
+    for (host, expected) in [
+        (None, Err(super::discovery::OLDER_VERSION.to_string())),
+        (Some(live), Ok(())),
+    ] {
+        let (sightings, receiver) = mpsc::channel(8);
+        let older = Sighting::Problem(super::discovery::OLDER_VERSION.into());
+        sightings.try_send(older).unwrap();
+        if let Some(host) = host {
+            sightings.try_send(Sighting::Host(host)).unwrap();
+        }
+        drop(sightings);
+        let mut hosts = LiveHosts::follow(receiver, Duration::from_secs(2));
+        assert_eq!(hosts.found_one().await, expected);
+    }
+}
+
+/// The joiner connects as soon as one host answers, while the search goes on, and opens one
+/// connection to it: a second one would find the host pausing after the first.
+#[tokio::test]
+async fn a_host_is_joined_at_once_on_its_first_connection() {
+    let state = TestApp::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = local_host(listener.local_addr().unwrap().port());
+    // Never closed: a search that keeps looking.
+    let (sightings, receiver) = mpsc::channel(8);
+    let hosts = LiveHosts::follow(receiver, Duration::from_secs(60));
+    let _client = spawn_client_with(&state, hosts, TEST_CODE);
+    // Reported twice, as when the search starts over.
+    for _ in 0..2 {
+        sightings.send(Sighting::Host(host.clone())).await.unwrap();
+    }
+    let (mut stream, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .expect("connects without waiting for the search")
+        .unwrap();
+    let (kind, _) = timeout(Duration::from_secs(2), read_frame(&mut stream))
+        .await
+        .expect("the key exchange starts on that connection")
+        .unwrap();
+    assert_eq!(kind, MSG_HANDSHAKE_INIT);
+    let second = timeout(Duration::from_millis(100), listener.accept()).await;
+    assert!(second.is_err(), "one connection per host");
+}
+
+/// A gone host is tried again when the search hears it again, for a device still joining the
+/// Wi-Fi; one that shares another code does not end the join while the right one may answer.
+#[tokio::test]
+async fn the_right_host_is_joined_after_gone_and_wrong_ones() {
+    let (real_state, other_state) = (app_with_account().await, TestApp::new());
+    let client_state = TestApp::new();
+    let other = spawn_host(&other_state, "135790").await;
+    let mut real = spawn_host(&real_state, TEST_CODE).await;
+    let late_port = gone_port().await;
+    let late = local_host(late_port);
+
+    let (sightings, receiver) = mpsc::channel(8);
+    let mut hosts = LiveHosts::follow(receiver, Duration::from_secs(60));
+    sightings.send(Sighting::Host(late.clone())).await.unwrap();
+    assert!(timeout(Duration::from_millis(200), hosts.found_one())
+        .await
+        .is_err());
+    assert_eq!(hosts.gone(), 1);
+    let _listener = TcpListener::bind(("127.0.0.1", late_port)).await.unwrap();
+    sightings.send(Sighting::Host(late)).await.unwrap();
+    timeout(Duration::from_secs(2), hosts.found_one())
+        .await
+        .expect("tried again")
+        .unwrap();
+
+    let (sightings, receiver) = mpsc::channel(8);
+    let hosts = LiveHosts::follow(receiver, Duration::from_secs(60));
+    let mut client = spawn_client_with(&client_state, hosts, TEST_CODE);
+    sightings
+        .send(Sighting::Host(other.found.clone()))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sightings
+        .send(Sighting::Host(real.found.clone()))
+        .await
+        .unwrap();
+    assert!(matches!(
+        next(&mut real.events).await,
+        PairingEvent::PeerConnected
+    ));
+    assert!(matches!(
+        next(&mut client.events).await,
+        PairingEvent::RoleSelection
+    ));
 }
 
 /// The page is told of every status, those no event used to be sent for too: a code shown, the
@@ -2581,7 +2764,12 @@ async fn every_status_change_is_announced_whoever_makes_it() {
     let epoch = state.pairing.testing_begin_start();
     state
         .pairing
-        .start_client(state.clone(), Vec::new(), "KTQMPRXDHWAB".into(), epoch)
+        .start_client(
+            state.clone(),
+            found(Vec::new()),
+            "KTQMPRXDHWAB".into(),
+            epoch,
+        )
         .await
         .unwrap();
     status.changed().await.unwrap();

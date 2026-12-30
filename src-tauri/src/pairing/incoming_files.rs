@@ -18,7 +18,8 @@ const EXTENSION: &str = "aiutpair";
 
 /// How many times a settled file whose read failed transiently (for example, Windows sharing
 /// violation while Quick Share or antivirus still holds the file open) is retried before giving up.
-const MAX_READ_RETRIES: u8 = 10;
+/// The page polls twice a second and a file settles again before each retry: about 20 seconds.
+const MAX_READ_RETRIES: u8 = 20;
 
 /// A file's size and modified time: a file whose stamp changed is a different (or growing) file.
 type Stamp = (u64, Option<SystemTime>);
