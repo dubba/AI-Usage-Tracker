@@ -6,7 +6,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 import { isAllowedExternalUrl, openSafeUrl } from "./safeUrl";
 
 describe("isAllowedExternalUrl", () => {
-  it("allows sign-in pages and this repository on GitHub", () => {
+  it("allows sign-in pages, this repository on GitHub and the Quick Share download", () => {
     for (const url of [
       "https://auth.openai.com/oauth/authorize?client_id=x&state=y",
       "https://claude.ai/oauth/authorize",
@@ -17,6 +17,7 @@ describe("isAllowedExternalUrl", () => {
       "https://opencode.ai/auth",
       "https://github.com/dubba/AI-Usage-Tracker/releases/latest",
       "https://GitHub.com/dubba/AI-Usage-Tracker/releases",
+      "https://www.android.com/quick-share/with-windows-pc/",
     ]) {
       expect(isAllowedExternalUrl(url), url).toBe(true);
     }
@@ -34,6 +35,7 @@ describe("isAllowedExternalUrl", () => {
       "https://evil.claude.ai/",
       "https://openai.com/",
       "https://google.com/",
+      "https://www.android.com/",
       "https://github.com/someone/else",
       "https://github.com/dubba/AI-Usage-Tracker-fork/",
       "https://github.com/dubba/AI-Usage-Tracker/../../someone/else",

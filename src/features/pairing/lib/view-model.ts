@@ -20,9 +20,13 @@ export function hasNearbyShare(): boolean {
  * the file: who may share with it by AirDrop or Quick Share, which apps cannot change themselves.
  * `openLabel` is the button that opens the setting (`pairingApi.openReceiveSettings`). Null where no
  * popup is shown: Linux has no such setting, and on Android and iPhone no app can open it, so the
- * code screen says where it is instead (`HostCodeView`).
+ * code screen says where it is instead (`HostCodeView`). Windows depends on whether Quick Share is
+ * installed: null until `quickShareInstalled` is known.
  */
-export type TextRun = string | { strong: string };
+export type TextRun = string | { strong: string } | { link: string; url: string };
+
+/** Google's page with the Quick Share for Windows download. */
+export const QUICK_SHARE_DOWNLOAD_URL = "https://www.android.com/quick-share/with-windows-pc/";
 
 export type ReceiveVisibilityHelp = {
   paragraphs: TextRun[][];
@@ -32,7 +36,7 @@ export type ReceiveVisibilityHelp = {
   openLabel?: string;
 };
 
-export function receiveVisibilityHelp(): ReceiveVisibilityHelp | null {
+export function receiveVisibilityHelp(quickShareInstalled: boolean | null): ReceiveVisibilityHelp | null {
   if (isMac()) {
     return {
       paragraphs: [
@@ -58,16 +62,42 @@ export function receiveVisibilityHelp(): ReceiveVisibilityHelp | null {
     };
   }
   if (isWindows()) {
+    if (quickShareInstalled === null) return null;
+    if (!quickShareInstalled) {
+      return {
+        paragraphs: [
+          [
+            "Use Nearby sharing to sync with another Windows PC. To sync with Android, install ",
+            { link: "Quick Share for Windows", url: QUICK_SHARE_DOWNLOAD_URL },
+            " instead.",
+          ],
+        ],
+        note: [
+          [
+            "In Settings, select ",
+            { strong: "Everyone nearby" },
+            ", then come back here for your link code.",
+          ],
+        ],
+        noteTone: "inline",
+        openLabel: "Open Nearby Sharing",
+      };
+    }
     return {
       paragraphs: [
-        ["Unless both devices use the same Google account, Quick Share must allow everyone nearby to share with this PC."],
-        ["In the Quick Share app, set Receiving to Everyone, then return here."],
+        ["Allow nearby devices to find this PC in Quick Share. (Skip this if both devices use the same Google account.)"],
       ],
       note: [
-        ["If Windows' own Nearby sharing receives files on this PC, click Open Nearby Sharing Settings and select Everyone nearby."],
+        [
+          "In Quick Share, set ",
+          { strong: "Receiving" },
+          " to ",
+          { strong: "Everyone" },
+          ", then come back here for your link code.",
+        ],
       ],
       noteTone: "inline",
-      openLabel: "Open Nearby Sharing Settings",
+      openLabel: "Open Quick Share",
     };
   }
   return null;

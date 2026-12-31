@@ -15,10 +15,18 @@ export type FileSendState = { made: boolean; notOnNetwork: boolean; handedOff: b
 
 /**
  * The window event the native share menus send (`platform/share_sheet.rs` `SHARE_OUTCOME_EVENT`,
- * Android's `MainActivity.SHARE_OUTCOME_EVENT`). Its `detail` is `"sent"`, `"chosen"`, `"fallback"`,
- * `"failed"` or `"cancelled"`.
+ * Android's `MainActivity.SHARE_OUTCOME_EVENT`). Its `detail` is `"sent"`, `"chosen"`,
+ * `"preloaded"`, `"drag-fallback"`, `"not-installed"`, `"failed"` or `"cancelled"`.
  */
 export const SHARE_OUTCOME_EVENT = "aiut-file-share-outcome";
+
+/**
+ * Windows: how far Quick Share got by itself.
+ * - `"preloaded"`: it opened with the file in it; the user picks the device there.
+ * - `"drag"`: it opened without the file, which the user drags in.
+ * - `"not-installed"`: there is no Quick Share, so Save to a File or Windows Share.
+ */
+export type WindowsHandoff = "preloaded" | "drag" | "not-installed";
 
 /**
  * Transfer by file, for two devices that are not on one network. The sender, with the link code
@@ -49,8 +57,10 @@ export function useFileTransfer({
   const [canShare, setCanShare] = useState(false);
   /** A file opened and counted, waiting for the receiving user to agree to add its accounts. */
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
-  /** Windows fell back to the built-in Share panel because Google Quick Share wasn't available. */
-  const [quickShareFallback, setQuickShareFallback] = useState(false);
+  /** Windows: what Quick Share did with the file; null before it answers and everywhere else. */
+  const [windowsHandoff, setWindowsHandoff] = useState<WindowsHandoff | null>(null);
+  /** Prevents overlapping native drag loops on Windows. */
+  const draggingRef = useRef(false);
   /** The code the last file was made for, to make it again after a failure. */
   const codeRef = useRef("");
 
@@ -97,12 +107,14 @@ export function useFileTransfer({
     if (!sending) return;
     const onOutcome = (event: Event) => {
       const outcome = (event as CustomEvent<unknown>).detail;
-      if (outcome === "fallback") {
-        setQuickShareFallback(true);
+      if (outcome === "preloaded" || outcome === "drag-fallback" || outcome === "not-installed") {
+        setWindowsHandoff(outcome === "drag-fallback" ? "drag" : outcome);
+        setSendState((current) => (current ? { ...current, handedOff: outcome === "preloaded" } : current));
         return;
       }
       const handedOff = outcome === "sent" || outcome === "chosen";
       if (!handedOff && outcome !== "failed" && outcome !== "cancelled") return;
+      if (handedOff) setWindowsHandoff(null);
       setSendState((current) => (current ? { ...current, handedOff } : current));
     };
     window.addEventListener(SHARE_OUTCOME_EVENT, onOutcome);
@@ -111,10 +123,34 @@ export function useFileTransfer({
 
   /** Opens the share menu; the other device is current again until it reports where the file went. */
   const share = () => {
-    setQuickShareFallback(false);
+    setWindowsHandoff(null);
     setSendState((current) => (current ? { ...current, handedOff: false } : current));
     return step("Couldn't open the share menu", () => pairingApi.shareFile(), () => {});
   };
+  /** Windows: opens the native Windows Share panel. */
+  const shareSystem = () => {
+    setSendState((current) => (current ? { ...current, handedOff: false } : current));
+    return step("Couldn't open Windows Share", () => pairingApi.shareFileSystem(), () => {});
+  };
+  /** Windows: drags the file out of the window, into Quick Share. */
+  const drag = () => {
+    if (draggingRef.current) return;
+    draggingRef.current = true;
+    setErrorMessage(null);
+    void pairingApi
+      .dragFile()
+      .then((dropped) => {
+        if (!dropped) return;
+        setWindowsHandoff(null);
+        setSendState((current) => (current ? { ...current, handedOff: true } : current));
+      })
+      .catch((cause) => showError("Couldn't drag the file", cause))
+      .finally(() => {
+        draggingRef.current = false;
+      });
+  };
+  /** Windows: shows the file in File Explorer. */
+  const reveal = () => step("Couldn't open File Explorer", () => pairingApi.revealFile(), () => {});
   const save = () => step("Couldn't save the file", () => pairingApi.saveFile(), () => {});
 
   /** Sender: makes the file for the code typed last and sends it. */
@@ -158,15 +194,14 @@ export function useFileTransfer({
     sendState,
     preview,
     canShare,
-    quickShareFallback,
-    dismissQuickShareFallback: () => setQuickShareFallback(false),
+    windowsHandoff,
     /**
      * Sender: make the file for `code` and send it, which also stops looking for the other device
      * on the network. `notOnNetwork` when the Wi-Fi search had already found no one.
      */
     send: (code: string, notOnNetwork = false) => {
       codeRef.current = code;
-      setQuickShareFallback(false);
+      setWindowsHandoff(null);
       setSendState({ made: false, notOnNetwork, handedOff: false });
       showView("file-send");
       afterViewChange(() => void makeFile());
@@ -175,6 +210,12 @@ export function useFileTransfer({
     sendAgain: () => void makeFile(),
     /** Shows the share menu again for the file made last. */
     share: () => void share(),
+    /** Windows: opens the native Windows Share panel. */
+    shareSystem: () => void shareSystem(),
+    /** Windows: drags the file out of the window, into Quick Share. */
+    drag,
+    /** Windows: shows the file in File Explorer. */
+    reveal: () => void reveal(),
     /** Saves a copy of the file made last. */
     save: () => void save(),
     /** A file that arrived by itself (Downloads): add its accounts. */
@@ -204,8 +245,9 @@ export function useFileTransfer({
       setSendState(null);
       setPreview(null);
       setAwaitingConfirm(false);
-      setQuickShareFallback(false);
+      setWindowsHandoff(null);
       setCanShare(false);
+      draggingRef.current = false;
       codeRef.current = "";
     },
   };

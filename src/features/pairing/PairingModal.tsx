@@ -7,7 +7,8 @@ import { useTappedTransferFile } from "./hooks/useTappedTransferFile";
 import { usePairingStatus } from "./hooks/usePairingStatus";
 import { useVirtualKeyboard } from "../../shared/hooks/useVirtualKeyboard";
 import { logIgnored } from "../../shared/lib/log";
-import { isIOS, isMobileDevice } from "../../shared/lib/platform";
+import { openSafeUrl } from "../../shared/lib/safeUrl";
+import { isIOS, isMobileDevice, isWindows } from "../../shared/lib/platform";
 import { flowReducer, INITIAL_FLOW } from "./lib/flow-state";
 import {
   hasOwnActionButtons as viewHasOwnActionButtons,
@@ -21,11 +22,13 @@ import {
   networkAccessHelp,
   pairingHeader,
   receiveVisibilityHelp,
+  type TextRun,
   type ActiveFlow,
   type IntendedRole,
   type ViewMode,
 } from "./lib/view-model";
 import { useLatestRequest } from "../../shared/hooks/useLatestRequest";
+import { useOnAppResume } from "../../shared/hooks/useOnAppResume";
 import { usePairingSession } from "./hooks/usePairingSession";
 import { useDialogError } from "../../shared/hooks/useDialogError";
 import { useModalA11y } from "../../shared/hooks/useModalA11y";
@@ -66,9 +69,24 @@ const DISCOVERABLE_NOTE_ICON = (
   </span>
 );
 
-/** One line of help, with its bold parts. */
-const TextRuns = ({ runs }: { runs: readonly (string | { strong: string })[] }) =>
-  runs.map((run, index) => (typeof run === "string" ? run : <strong key={index}>{run.strong}</strong>));
+/** One line of help, with its bold parts and links. */
+const TextRuns = ({ runs, onOpenLink }: { runs: readonly TextRun[]; onOpenLink?: (url: string) => void }) =>
+  runs.map((run, index) => {
+    if (typeof run === "string") return run;
+    if ("strong" in run) return <strong key={index}>{run.strong}</strong>;
+    return (
+      <a
+        key={index}
+        href={run.url}
+        onClick={(event) => {
+          event.preventDefault();
+          onOpenLink?.(run.url);
+        }}
+      >
+        {run.link}
+      </a>
+    );
+  });
 
 export function PairingModal({
   open,
@@ -109,6 +127,8 @@ export function PairingModal({
   const showError = (context: string, cause: unknown) => {
     setErrorMessage(describeError("pairing", context, cause));
   };
+  const openLink = (url: string) =>
+    void openSafeUrl(url).catch((cause) => showError("Couldn't open the page", cause));
 
   /** What the session and file actions share with this dialog. */
   const actionContext = { request, busy, setBusy, setStatus, setErrorMessage, showError };
@@ -163,7 +183,23 @@ export function PairingModal({
   const [fileAccessAsked, setFileAccessAsked] = useState(false);
   // Then, by itself, who may share with this device, so one on another account can send here:
   // once per opening of Sync Devices, after the file-access popup.
-  const visibilityHelp = receiveVisibilityHelp();
+  // On Windows it depends on Quick Share, looked for until found: when Sync Devices opens, and on
+  // coming back to the window, in case the popup's link was used to install it.
+  const [quickShareInstalled, setQuickShareInstalled] = useState<boolean | null>(null);
+  const lookForQuickShare = () => {
+    if (!open || !isWindows() || quickShareInstalled) return;
+    void pairingApi
+      .quickShareInstalled()
+      .catch((cause) => {
+        logIgnored("pairing.quickShareInstalled", cause);
+        return false;
+      })
+      .then(setQuickShareInstalled);
+  };
+  const lookOnOpen = useEffectEvent(lookForQuickShare);
+  useEffect(() => lookOnOpen(), [open]);
+  useOnAppResume(lookForQuickShare);
+  const visibilityHelp = receiveVisibilityHelp(quickShareInstalled);
   const [receiveVisibilityAsked, setReceiveVisibilityAsked] = useState(false);
   // Mac and iPhone: the system keeps the app off the local network. The receiver is asked while its
   // code shows, before the other popups, until access is on; the sender when its search is refused.
@@ -499,8 +535,18 @@ export function PairingModal({
             nearbyName={nearbyShareName()}
             canShare={fileTransfer.canShare}
             busy={busy}
+            // Installed since, from the link there: Send again now works.
+            windowsHandoff={
+              fileTransfer.windowsHandoff === "not-installed" && quickShareInstalled
+                ? null
+                : fileTransfer.windowsHandoff
+            }
+            onOpenLink={openLink}
             onSendAgain={fileTransfer.sendAgain}
             onShare={fileTransfer.share}
+            onShareSystem={fileTransfer.shareSystem}
+            onDrag={fileTransfer.drag}
+            onReveal={fileTransfer.reveal}
             onSave={fileTransfer.save}
             onBack={goBack}
             onDone={handleClose}
@@ -703,7 +749,9 @@ export function PairingModal({
       body={
         <>
           {visibilityHelp?.paragraphs.map((paragraph, pIndex) => (
-            <p key={pIndex}><TextRuns runs={paragraph} /></p>
+            <p key={pIndex}>
+              <TextRuns runs={paragraph} onOpenLink={openLink} />
+            </p>
           ))}
         </>
       }
@@ -731,38 +779,6 @@ export function PairingModal({
           .catch((cause) => showError("Couldn't open the sharing settings", cause));
       }}
       onCancel={() => setReceiveVisibilityAsked(true)}
-    />
-    <ConfirmDialog
-      open={open && fileTransfer.quickShareFallback}
-      kicker="Sync devices"
-      className="discoverable-dialog"
-      title="Quick Share Not Available"
-      richBody
-      body={
-        <>
-          <p>
-            Couldn&apos;t open <strong>Google Quick Share</strong> for Windows, so the{" "}
-            <strong>Windows Share</strong> panel was opened instead.
-          </p>
-          <p>
-            Windows&apos; built-in Nearby sharing only sees other Windows PCs. To send to an Android
-            phone, install <strong>Quick Share for Windows</strong> or save the file and drag it
-            into Quick Share.
-          </p>
-        </>
-      }
-      note="You can still use the Windows Share panel for another Windows PC, or save the file below."
-      noteTone="inline"
-      noteIcon={DISCOVERABLE_NOTE_ICON}
-      splitActions
-      cancelLabel="Close"
-      confirmLabel="Save to a File"
-      confirmDanger={false}
-      onConfirm={() => {
-        fileTransfer.dismissQuickShareFallback();
-        fileTransfer.save();
-      }}
-      onCancel={fileTransfer.dismissQuickShareFallback}
     />
     </>
   );

@@ -117,10 +117,12 @@ winreg = "0.10"
 # Lists, deletes and rewrites the app's Credential Manager entries (src/store/credentials/
 # uninstall.rs, windows_local.rs). The same version keyring already pulls in.
 windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_System_Threading"] }
-# The share panel for transfer files (src/platform/share_sheet/windows.rs). The same versions
+# The share panel, Quick Share isolated handoff, Authenticode check, drag-out, and Explorer
+# reveal for transfer files (src/platform/share_sheet/windows*.rs). The same versions
 # tauri already pulls in.
-windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Foundation", "Management_Deployment", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["ApplicationModel_Core", "ApplicationModel_DataTransfer", "Foundation", "Foundation_Collections", "Management_Deployment", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 windows-collections = "0.3"
+windows-core = "0.62"
 
 [dev-dependencies]
 # Generates the TypeScript types the frontend uses for backend values (`src/types.generated.ts`,

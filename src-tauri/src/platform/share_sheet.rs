@@ -37,14 +37,21 @@ pub const SHARE_OUTCOME_EVENT: &str = "aiut-file-share-outcome";
 #[cfg(any(target_os = "macos", windows, target_os = "ios"))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ShareOutcome {
-    /// An app or service was chosen (Windows: Nearby Sharing, Quick Share…); whether it went
-    /// through is not reported.
+    /// An app or service was chosen (Windows: in the Windows Share panel, or by dropping the file
+    /// on it); whether it went through is not reported.
     #[cfg_attr(not(windows), allow(dead_code))]
     Chosen,
-    /// Windows: Google Quick Share was unavailable or its COM handoff failed, so the Windows Share
-    /// panel was opened as a fallback (the page explains that Nearby sharing only sees Windows PCs).
+    /// Windows: Quick Share opened with the file in it; the user picks the device there.
     #[cfg_attr(not(windows), allow(dead_code))]
-    Fallback,
+    Preloaded,
+    /// Windows: Quick Share is installed but could not be given the file, so the page offers it to
+    /// drag in, or to show in File Explorer.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    DragFallback,
+    /// Windows: neither Google nor Samsung Quick Share is installed, so the page offers Save to a
+    /// File and Open Windows Share.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    NotInstalled,
     /// The file went out (AirDrop on a Mac or iPhone: the other device accepted it).
     Sent,
     /// Sending did not finish (the other device declined, or the AirDrop window was closed).
@@ -58,7 +65,9 @@ impl ShareOutcome {
     fn name(self) -> &'static str {
         match self {
             Self::Chosen => "chosen",
-            Self::Fallback => "fallback",
+            Self::Preloaded => "preloaded",
+            Self::DragFallback => "drag-fallback",
+            Self::NotInstalled => "not-installed",
             Self::Sent => "sent",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
@@ -78,69 +87,104 @@ fn report_outcome(window: &tauri::WebviewWindow, outcome: ShareOutcome) {
 
 #[cfg(any(windows, test))]
 #[path = "share_sheet/quick_share.rs"]
-mod quick_share;
+pub(crate) mod quick_share;
+#[cfg(windows)]
+#[path = "share_sheet/windows_handoff.rs"]
+pub(crate) mod windows_handoff;
 #[cfg(windows)]
 #[path = "share_sheet/windows.rs"]
 mod windows_share;
+#[cfg(windows)]
+#[path = "share_sheet/windows_trust.rs"]
+mod windows_trust;
 
-/// Sends the file at `path`: if Google Quick Share for Windows is installed, invokes its "Send
-/// with Quick Share" shell command directly (so Android devices are discovered); otherwise opens
-/// the Windows share panel (Nearby Sharing, Mail, …).
+/// Opens Quick Share with the file at `path`, or as near to that as this PC allows
+/// (`share_sheet/windows.rs`), and tells the page which it was.
 #[cfg(windows)]
 pub async fn share_file(
     window: &tauri::WebviewWindow,
     path: &std::path::Path,
 ) -> Result<(), String> {
     let failed = |error: String| {
-        crate::diagnostics::warn(&format!("Share panel failed: {error}"));
+        crate::diagnostics::warn(&format!("Quick Share handoff failed: {error}"));
         FAILED.to_string()
     };
     let path = path.to_string_lossy().into_owned();
-    let open_path = path.clone();
-    let (file, quick_share) = tauri::async_runtime::spawn_blocking(move || {
-        windows_share::open_file(&open_path).map(|file| (file, windows_share::find_quick_share()))
-    })
-    .await
-    .map_err(|error| failed(error.to_string()))?
-    .map_err(|error| failed(error.to_string()))?;
+    let result =
+        tauri::async_runtime::spawn_blocking(move || windows_share::handoff_to_quick_share(&path))
+            .await
+            .map_err(|error| failed(error.to_string()))?;
+    let outcome = match result {
+        windows_share::QuickShareResult::Preloaded => {
+            crate::pairing::sync_log::note(
+                "file: preloaded transfer file into Quick Share for Windows ",
+            );
+            ShareOutcome::Preloaded
+        }
+        windows_share::QuickShareResult::OpenedForDrag => {
+            crate::pairing::sync_log::note(
+                "file: opened Quick Share for Windows for drag-and-drop fallback",
+            );
+            ShareOutcome::DragFallback
+        }
+        windows_share::QuickShareResult::NotInstalled => {
+            crate::pairing::sync_log::note(
+                "file: Quick Share for Windows not installed; offering explicit options",
+            );
+            ShareOutcome::NotInstalled
+        }
+    };
+    let reporter = window.clone();
+    window
+        .run_on_main_thread(move || report_outcome(&reporter, outcome))
+        .map_err(|error| failed(error.to_string()))?;
+    Ok(())
+}
+
+/// Whether Google's or Samsung's Quick Share is installed on this PC.
+#[cfg(windows)]
+pub async fn quick_share_installed() -> bool {
+    tauri::async_runtime::spawn_blocking(windows_share::quick_share_installed)
+        .await
+        .unwrap_or(false)
+}
+
+/// Opens the Quick Share app, where **Receiving** is set. `None` when it isn't installed,
+/// `Some(false)` when it is but won't open.
+#[cfg(windows)]
+pub async fn open_quick_share_app() -> Option<bool> {
+    tauri::async_runtime::spawn_blocking(windows_share::open_quick_share_app)
+        .await
+        .unwrap_or(Some(false))
+}
+
+/// Opens the Windows Share panel for `path` (Nearby Sharing to another Windows PC, Mail, …).
+#[cfg(windows)]
+pub async fn share_file_system(
+    window: &tauri::WebviewWindow,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let failed = |error: String| {
+        crate::diagnostics::warn(&format!("Windows Share panel failed: {error}"));
+        FAILED.to_string()
+    };
+    let open_path = path.to_string_lossy().into_owned();
+    let file = tauri::async_runtime::spawn_blocking(move || windows_share::open_file(&open_path))
+        .await
+        .map_err(|error| failed(error.to_string()))?
+        .map_err(|error| failed(error.to_string()))?;
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let target = window.clone();
     let reporter = window.clone();
-    let fallback_reporter = window.clone();
     window
         .run_on_main_thread(move || {
             let on_chosen = move || report_outcome(&reporter, ShareOutcome::Chosen);
-            match quick_share
-                .map(|handler| windows_share::send_with_quick_share(handler, &path))
-            {
-                Some(Ok(())) => {
-                    crate::pairing::sync_log::note(
-                        "file: handed transfer file to Quick Share for Windows",
-                    );
-                    on_chosen();
-                    let _ = sender.send(Ok(()));
-                    return;
-                }
-                None => {
-                    crate::pairing::sync_log::note(
-                        "file: Google Quick Share for Windows not found (or not signed by Google); falling back to Windows Share panel",
-                    );
-                }
-                Some(Err(error)) => {
-                    crate::diagnostics::warn(&format!(
-                        "Quick Share handoff failed, falling back to Windows Share panel: {error}"
-                    ));
-                }
-            }
             let shown = target
                 .hwnd()
                 .map_err(|error| error.to_string())
                 .and_then(|hwnd| {
                     windows_share::show(hwnd, &file, on_chosen).map_err(|error| error.to_string())
                 });
-            if shown.is_ok() {
-                report_outcome(&fallback_reporter, ShareOutcome::Fallback);
-            }
             let _ = sender.send(shown);
         })
         .map_err(|error| failed(error.to_string()))?;
@@ -148,6 +192,77 @@ pub async fn share_file(
         .await
         .map_err(|error| failed(error.to_string()))?
         .map_err(failed)
+}
+
+#[cfg(not(windows))]
+pub async fn share_file_system(
+    window: &tauri::WebviewWindow,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    share_file(window, path).await
+}
+
+/// Starts dragging the file at `path` out of the window, for the user to drop on Quick Share.
+/// Whether it was dropped on another app; the page hears of it by [`ShareOutcome::Chosen`] too.
+#[cfg(windows)]
+pub async fn drag_file(
+    window: &tauri::WebviewWindow,
+    path: &std::path::Path,
+) -> Result<bool, String> {
+    let failed = |error: String| {
+        crate::diagnostics::warn(&format!("File drag failed: {error}"));
+        "Couldn't start dragging the file. Use Show file in Explorer instead.".to_string()
+    };
+    let path = path.to_string_lossy().into_owned();
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let reporter = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = reporter
+                .hwnd()
+                .map_err(|error| error.to_string())
+                .and_then(|hwnd| {
+                    windows_share::start_file_drag(hwnd, &path).map_err(|error| error.to_string())
+                });
+            if matches!(result, Ok(true)) {
+                report_outcome(&reporter, ShareOutcome::Chosen);
+            }
+            let _ = sender.send(result);
+        })
+        .map_err(|error| failed(error.to_string()))?;
+    receiver
+        .await
+        .map_err(|error| failed(error.to_string()))?
+        .map_err(failed)
+}
+
+#[cfg(not(windows))]
+pub async fn drag_file(
+    _window: &tauri::WebviewWindow,
+    _path: &std::path::Path,
+) -> Result<bool, String> {
+    Ok(false)
+}
+
+/// Opens File Explorer with the file at `path` selected.
+#[cfg(windows)]
+pub async fn reveal_file(path: &std::path::Path) -> Result<(), String> {
+    let path = path.to_string_lossy().into_owned();
+    tauri::async_runtime::spawn_blocking(move || windows_share::reveal_in_explorer(&path))
+        .await
+        .map_err(|error| {
+            crate::diagnostics::warn(&format!("Reveal in Explorer failed: {error}"));
+            "Couldn't open File Explorer. Save the file instead.".to_string()
+        })?
+        .map_err(|error| {
+            crate::diagnostics::warn(&format!("Reveal in Explorer failed: {error}"));
+            "Couldn't open File Explorer. Save the file instead.".to_string()
+        })
+}
+
+#[cfg(not(windows))]
+pub async fn reveal_file(_path: &std::path::Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// Waits for the main thread to say whether the share menu opened.

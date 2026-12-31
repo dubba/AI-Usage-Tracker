@@ -11,7 +11,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 /// The cache subfolder, also named in Android's `res/xml/file_paths.xml`.
-const DIR: &str = "transfer-files";
+pub(crate) const DIR: &str = "transfer-files";
 pub const FILE_NAME: &str = "AI Usage Tracker accounts.aiutpair";
 /// How long a file is kept. Its code lasts `SESSION_TIMEOUT_SECS` (5 minutes), after which no
 /// device can open it; the rest is for AirDrop or Quick Share still sending it.

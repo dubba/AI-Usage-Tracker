@@ -133,6 +133,12 @@ export const pairingApi = {
     invoke<boolean>("pairing_file_send", { code, includeSettings, uiState: uiState ?? null }),
   /** Opens the system share menu for the file made last. */
   shareFile: () => invoke<void>("pairing_file_share"),
+  /** Windows: opens the native Windows Share panel (Nearby Sharing, Mail, …). */
+  shareFileSystem: () => invoke<void>("pairing_file_share_system"),
+  /** Windows: drags the outgoing transfer file out of the window, into Quick Share. */
+  dragFile: () => invoke<boolean>("pairing_file_drag"),
+  /** Windows: opens File Explorer with the outgoing transfer file highlighted. */
+  revealFile: () => invoke<void>("pairing_file_reveal"),
   /** Saves a copy of the file made last where the user chooses. */
   saveFile: () => invoke<boolean>("pairing_file_save"),
   /** Receiver: chooses a transfer file from the native picker (e.g. iOS Files) and opens it with the code shown. */
@@ -153,9 +159,11 @@ export const pairingApi = {
   requestFileAccess: () => invoke<void>("pairing_file_request_access"),
   /**
    * Opens who may send this device files by AirDrop or Quick Share: the AirDrop window on a Mac,
-   * Nearby sharing on Windows. Does nothing elsewhere.
+   * Quick Share on Windows (Nearby sharing in Settings without it). Does nothing elsewhere.
    */
   openReceiveSettings: () => invoke<void>("pairing_open_receive_settings"),
+  /** Windows: whether Google's or Samsung's Quick Share is installed. */
+  quickShareInstalled: () => invoke<boolean>("pairing_quick_share_installed"),
   openNetworkSettings: () => invoke<void>("pairing_open_network_settings"),
   /** Receiver: imports the opened file, with the ticket opening it gave. */
   importFile: (ticket: string, acceptSettings: boolean) =>

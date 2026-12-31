@@ -2346,13 +2346,17 @@ button.account-card-provider-icon:active {
 }
 
 .update-notes-link,
+.discoverable-dialog .confirm-dialog-body a,
+.pairing-why-body a,
 .bucket-select-all-btn:hover:not(:disabled) {
   color: var(--obsidian-purple-strong);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.update-notes-link:hover {
+.update-notes-link:hover,
+.discoverable-dialog .confirm-dialog-body a:hover,
+.pairing-why-body a:hover {
   color: var(--purple-text);
 }
 

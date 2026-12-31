@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
   logRetry: vi.fn(),
   sendFile: vi.fn(),
   shareFile: vi.fn(),
+  shareFileSystem: vi.fn(),
+  dragFile: vi.fn(),
+  revealFile: vi.fn(),
   saveFile: vi.fn(),
   openFile: vi.fn(),
   importFile: vi.fn(),
@@ -26,6 +29,7 @@ const api = vi.hoisted(() => ({
   pollForFile: vi.fn(),
   requestFileAccess: vi.fn(),
   openReceiveSettings: vi.fn(),
+  quickShareInstalled: vi.fn(),
   openNetworkSettings: vi.fn(),
 }));
 const cancelPairing = vi.hoisted(() => vi.fn());
@@ -41,6 +45,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
+const openSafeUrl = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../../shared/lib/safeUrl", () => ({ openSafeUrl }));
 vi.mock("../layout/ui-state", () => ({ collectUiState: () => ({ marker: true }) }));
 
 import { click, mount, settle, typeInto, type Mounted } from "../../test-utils/react";
@@ -112,10 +118,14 @@ beforeEach(() => {
   api.pollForFile.mockResolvedValue(null);
   api.requestFileAccess.mockResolvedValue(undefined);
   api.openReceiveSettings.mockResolvedValue(undefined);
+  api.quickShareInstalled.mockResolvedValue(true);
   api.openNetworkSettings.mockResolvedValue(undefined);
   // A Mac: the file goes out through the share menu.
   api.sendFile.mockResolvedValue(true);
   api.shareFile.mockResolvedValue(undefined);
+  api.shareFileSystem.mockResolvedValue(undefined);
+  api.dragFile.mockResolvedValue(false);
+  api.revealFile.mockResolvedValue(undefined);
   api.saveFile.mockResolvedValue(true);
   api.openFile.mockResolvedValue(null);
   api.importFile.mockResolvedValue({ added: 2, updated: 0, skipped: 0, warnings: [] });
@@ -670,17 +680,103 @@ describe("transfer by file", () => {
     expect(current()).toContain("Select the other device");
   });
 
-  it("explains when Windows falls back from Google Quick Share to the Windows Share panel", async () => {
+  it("says to pick the device in Quick Share once Windows opened it with the file", async () => {
+    pretendToBe("windows");
     await sendWithCode();
     act(() => {
-      window.dispatchEvent(new CustomEvent("aiut-file-share-outcome", { detail: "fallback" }));
+      window.dispatchEvent(new CustomEvent("aiut-file-share-outcome", { detail: "preloaded" }));
     });
-    const dialog = document.querySelector(".discoverable-dialog");
-    expect(dialog?.textContent).toContain("Quick Share Not Available");
-    expect(dialog?.textContent).toContain("Windows' built-in Nearby sharing only sees other Windows PCs.");
+    expect(popup()).toBeNull();
+    expect(text()).toContain("Quick Share opened with your encrypted file.");
+    expect(document.querySelector(".pairing-drag-chip")).toBeNull();
+    expect(document.querySelector(".pairing-send-steps li.is-current")?.textContent).toContain("Accept and confirm");
+    // Sending again starts over, so nothing is claimed until Quick Share answers.
+    await press("Send again");
+    expect(text()).not.toContain("Quick Share opened with your encrypted file.");
+  });
+
+  it("keeps the file to drag when it was let go without reaching another app", async () => {
+    pretendToBe("windows");
+    await sendWithCode();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("aiut-file-share-outcome", { detail: "drag-fallback" }));
+    });
+    const chip = document.querySelector<HTMLElement>(".pairing-drag-chip")!;
+    await act(async () => {
+      chip.dispatchEvent(new PointerEvent("pointerdown", { button: 0, buttons: 1, clientX: 10, clientY: 10, bubbles: true }));
+      chip.dispatchEvent(new PointerEvent("pointermove", { button: 0, buttons: 1, clientX: 25, clientY: 10, bubbles: true }));
+    });
+    await settle();
+    expect(api.dragFile).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".pairing-drag-chip")).not.toBeNull();
+    expect(document.querySelector(".pairing-send-steps li.is-current")?.textContent).toContain("Select the other device");
+  });
+
+  it("shows the file to drag and Show file in Explorer when Quick Share opened without it", async () => {
+    pretendToBe("windows");
+    api.dragFile.mockResolvedValue(true);
+    await sendWithCode();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("aiut-file-share-outcome", { detail: "drag-fallback" }));
+    });
+    expect(popup()).toBeNull();
+    expect(text()).toContain("Drag this file into the Quick Share window");
+    const chip = document.querySelector<HTMLElement>(".pairing-drag-chip");
+    expect(chip).not.toBeNull();
+    // Moving fewer than 4px does not trigger a drag.
+    act(() => {
+      chip!.dispatchEvent(new PointerEvent("pointerdown", { button: 0, buttons: 1, clientX: 10, clientY: 10, bubbles: true }));
+      chip!.dispatchEvent(new PointerEvent("pointermove", { button: 0, buttons: 1, clientX: 11, clientY: 11, bubbles: true }));
+      chip!.dispatchEvent(new PointerEvent("pointerup", { button: 0, buttons: 0, clientX: 11, clientY: 11, bubbles: true }));
+    });
+    expect(api.dragFile).not.toHaveBeenCalled();
+
+    // Show file in Explorer triggers pairing_file_reveal.
+    await press("Show file in Explorer");
+    expect(api.revealFile).toHaveBeenCalledTimes(1);
+
+    // Dragging past the 4px threshold starts native drag and ticks Step 2 once dropped.
+    await act(async () => {
+      chip!.dispatchEvent(new PointerEvent("pointerdown", { button: 0, buttons: 1, clientX: 10, clientY: 10, bubbles: true }));
+      chip!.dispatchEvent(new PointerEvent("pointermove", { button: 0, buttons: 1, clientX: 25, clientY: 10, bubbles: true }));
+    });
+    await settle();
+    expect(api.dragFile).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".pairing-drag-chip")).toBeNull();
+    expect(document.querySelector(".pairing-send-steps li.is-current")?.textContent).toContain("Accept and confirm");
+  });
+
+  it("offers Save to a File and Open Windows Share inline when Windows has no Quick Share", async () => {
+    pretendToBe("windows");
+    api.quickShareInstalled.mockResolvedValue(false);
+    await sendWithCode();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("aiut-file-share-outcome", { detail: "not-installed" }));
+    });
+    expect(popup()).toBeNull();
+    expect(text()).toContain("Quick Share for Windows wasn't found");
+    await press("Open Windows Share");
+    expect(api.shareFileSystem).toHaveBeenCalledTimes(1);
     await press("Save to a File");
     expect(api.saveFile).toHaveBeenCalledTimes(1);
-    expect(document.querySelector(".discoverable-dialog")).toBeNull();
+  });
+
+  it("links the sender to the Quick Share download, and offers to send again once it is installed", async () => {
+    pretendToBe("windows");
+    api.quickShareInstalled.mockResolvedValue(false);
+    await sendWithCode();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("aiut-file-share-outcome", { detail: "not-installed" }));
+    });
+    click(document.querySelector(".pairing-fallback-card a")!);
+    expect(openSafeUrl).toHaveBeenCalledWith("https://www.android.com/quick-share/with-windows-pc/");
+    api.quickShareInstalled.mockResolvedValue(true);
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(document.querySelector(".pairing-fallback-card")).toBeNull();
+    const sent = api.shareFile.mock.calls.length;
+    await press("Send again");
+    expect(api.shareFile).toHaveBeenCalledTimes(sent + 1);
   });
 
   it("sends the file again or saves a copy", async () => {
@@ -951,13 +1047,51 @@ describe("transfer by file", () => {
     expect(api.openReceiveSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("points Windows to Quick Share's Receiving setting and opens Nearby sharing", async () => {
+  it("points Windows to Quick Share's Receiving setting, and says nothing of Nearby sharing", async () => {
     pretendToBe("windows");
     render();
     await press("Receive on this device");
-    expect(popup()?.textContent).toContain("In the Quick Share app, set Receiving to Everyone, then return here.");
-    await pressIn("Open Nearby Sharing Settings");
+    expect(popup()?.textContent).toContain("In Quick Share, set Receiving to Everyone, then come back here");
+    expect(popup()?.textContent).not.toContain("Nearby");
+    await pressIn("Open Quick Share");
     expect(api.openReceiveSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("points Windows without Quick Share to Nearby sharing", async () => {
+    pretendToBe("windows");
+    api.quickShareInstalled.mockResolvedValue(false);
+    render();
+    await press("Receive on this device");
+    expect(popup()?.textContent).toContain("In Settings, select Everyone nearby, then come back here");
+    await pressIn("Open Nearby Sharing");
+    expect(api.openReceiveSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("links to the Quick Share download, and notices it was installed on coming back", async () => {
+    pretendToBe("windows");
+    api.quickShareInstalled.mockResolvedValue(false);
+    render();
+    await press("Receive on this device");
+    click(popup()!.querySelector("a")!);
+    await settle();
+    expect(openSafeUrl).toHaveBeenCalledWith("https://www.android.com/quick-share/with-windows-pc/");
+    api.quickShareInstalled.mockResolvedValue(true);
+    api.status.mockResolvedValue({ status: "hostWaiting", data: HOST_INIT });
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(popup()?.textContent).toContain("In Quick Share, set Receiving to Everyone");
+  });
+
+  it("waits to know whether Windows has Quick Share before asking", async () => {
+    pretendToBe("windows");
+    let answer: (installed: boolean) => void = () => {};
+    api.quickShareInstalled.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+    render();
+    await press("Receive on this device");
+    expect(popup()).toBeNull();
+    answer(true);
+    await settle();
+    expect(popup()?.textContent).toContain("Open Quick Share");
   });
 
   it("asks nothing about visibility where there is no AirDrop or Quick Share", async () => {

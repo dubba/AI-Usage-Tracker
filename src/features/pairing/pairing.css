@@ -1428,6 +1428,137 @@
   line-height: 1.45;
 }
 
+/* Windows: the file to drag into Quick Share, and Show file in Explorer */
+.pairing-drag-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--obsidian-text) 4%, transparent);
+  text-align: left;
+}
+
+.modal-card.pairing-modal .pairing-drag-card p.pairing-drag-hint {
+  max-width: none;
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--obsidian-muted);
+}
+
+.pairing-drag-hint strong {
+  color: var(--obsidian-text);
+  font-weight: 600;
+}
+
+.pairing-drag-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgb(var(--purple-accent-rgb) / 0.55);
+  background: color-mix(in srgb, var(--purple-accent) 10%, var(--obsidian-surface-low));
+  cursor: grab;
+  user-select: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pairing-drag-chip:hover,
+.pairing-drag-chip:focus-visible {
+  border-color: var(--obsidian-purple-strong);
+  background: color-mix(in srgb, var(--purple-accent) 16%, var(--obsidian-surface-low));
+}
+
+.pairing-drag-chip:active {
+  cursor: grabbing;
+}
+
+.pairing-drag-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgb(var(--purple-accent-rgb) / 0.16);
+  color: var(--obsidian-purple);
+}
+
+.pairing-drag-chip-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.pairing-drag-chip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pairing-drag-chip-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--obsidian-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pairing-drag-chip-sub {
+  font-size: 0.72rem;
+  color: var(--obsidian-muted);
+}
+
+.button.pairing-reveal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 38px;
+}
+
+.button.pairing-reveal-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Windows without Quick Share: what to do instead */
+.pairing-fallback-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pairing-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.pairing-fallback-actions .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.pairing-fallback-actions .button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
 /* Save to a file: a plain text action with its icon, no underline. */
 .pairing-file-send-view .pairing-file-save-link {
   align-self: center;

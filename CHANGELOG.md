@@ -1,15 +1,17 @@
 # Changelog
 
-## Unreleased (8 changes)
+## Unreleased (10 changes)
 
-### Fixed (3)
+### Fixed (4)
 
+- On Windows, Sync Devices now opens Quick Share (Google's or Samsung's) with the file already in it on more PCs. Where it can't, it opens Quick Share and gives you the file to drag in, or to find with **Show file in Explorer**. Without Quick Share, it links to the download and offers **Save to a File** and **Open Windows Share**.
 - Sync Devices no longer gets stuck when accounts arrive by Quick Share or AirDrop: the file was opened, but Add Accounts did not always appear.
 - On Android, while Sync Devices shows its link code, the app is now offered when you open the received file from Quick Share, also on phones that didn't list it. The rest of the time it still isn't offered for other files.
 - On Mac and iPhone, Sync Devices now uses Wi-Fi as soon as you allow local network access, instead of only the next time you show a link code.
 
-### Improved (5)
+### Improved (6)
 
+- On Windows, when you receive in Sync Devices, the popup about letting other devices find this PC now opens Quick Share, where that is set. Without Quick Share, it links to the download and opens Windows' Nearby sharing instead.
 - Sync Devices connects faster over Wi-Fi, usually in about a second or less instead of several, and picks up a file sent by AirDrop or Quick Share sooner.
 - On Mac and iPhone, when local network access is off, Sync Devices now says so in a popup with a button that opens Settings, instead of quietly going by AirDrop.
 - The app has less to load before its first screen: Settings, Usage and the windows for adding, syncing and changing accounts are loaded right after it.

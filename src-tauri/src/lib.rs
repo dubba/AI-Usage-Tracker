@@ -49,6 +49,12 @@ pub fn run() {
     if uninstall::requested(std::env::args_os()) {
         std::process::exit(uninstall::run());
     }
+    // The helper that opens Quick Share with a file: it runs Google's or Samsung's code, so it ends
+    // here, before Tauri, AppState or saved sign-ins are ever loaded.
+    #[cfg(windows)]
+    if let Some(path) = platform::share_sheet::quick_share::handoff_requested(std::env::args_os()) {
+        std::process::exit(platform::share_sheet::windows_handoff::run(&path));
+    }
 
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -170,6 +176,9 @@ pub fn run() {
             commands::pairing::pairing_set_pending_ui_state,
             commands::pairing::pairing_file_send,
             commands::pairing::pairing_file_share,
+            commands::pairing::pairing_file_share_system,
+            commands::pairing::pairing_file_drag,
+            commands::pairing::pairing_file_reveal,
             commands::pairing::pairing_file_save,
             commands::pairing::pairing_file_open,
             commands::pairing::pairing_file_tapped_pending,
@@ -179,6 +188,7 @@ pub fn run() {
             commands::pairing::pairing_file_watch_stop,
             commands::pairing::pairing_file_poll,
             commands::pairing::pairing_file_request_access,
+            commands::pairing::pairing_quick_share_installed,
             commands::pairing::pairing_open_receive_settings,
             commands::pairing::pairing_open_network_settings,
         ])

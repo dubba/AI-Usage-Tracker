@@ -79,6 +79,9 @@ const APP_COMMANDS: &[&str] = &[
     "pairing_set_pending_ui_state",
     "pairing_file_send",
     "pairing_file_share",
+    "pairing_file_share_system",
+    "pairing_file_drag",
+    "pairing_file_reveal",
     "pairing_file_save",
     "pairing_file_open",
     "pairing_file_tapped_pending",
@@ -88,6 +91,7 @@ const APP_COMMANDS: &[&str] = &[
     "pairing_file_watch_stop",
     "pairing_file_poll",
     "pairing_file_request_access",
+    "pairing_quick_share_installed",
     "pairing_open_receive_settings",
     "pairing_open_network_settings",
 ];

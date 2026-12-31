@@ -17,6 +17,7 @@ export const ALLOWED_EXTERNAL_URL_PREFIXES = [
   "https://x.ai/",
   "https://opencode.ai/",
   "https://github.com/dubba/AI-Usage-Tracker/",
+  "https://www.android.com/quick-share/",
 ] as const;
 
 export function isAllowedExternalUrl(rawUrl: string): boolean {

@@ -361,6 +361,59 @@ pub async fn pairing_file_share(
     shared.map_err(file_error)
 }
 
+/// Windows, without Quick Share: opens the native Windows Share panel (`DataTransferManager`) for
+/// the file made last (e.g., Windows-to-Windows Nearby Sharing or Mail).
+#[tauri::command]
+pub async fn pairing_file_share_system(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<()> {
+    let Some(path) = state.pairing_file_outgoing.lock().clone() else {
+        return Err(file_error(NOTHING_TO_SEND));
+    };
+    let shared = crate::platform::share_sheet::share_file_system(&window, &path).await;
+    match &shared {
+        Ok(()) => sync_log::note("file: opened the Windows Share panel"),
+        Err(error) => sync_log::failed_text("file: opening the Windows Share panel", error),
+    }
+    shared.map_err(file_error)
+}
+
+/// Windows, when Quick Share opened without the file: starts a native OLE drag of the outgoing transfer file so the user can drop it
+/// directly onto the Quick Share window. Returns whether the file was dropped onto a target.
+#[tauri::command]
+pub async fn pairing_file_drag(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<bool> {
+    let Some(path) = state.pairing_file_outgoing.lock().clone() else {
+        return Err(file_error(NOTHING_TO_SEND));
+    };
+    let dragged = crate::platform::share_sheet::drag_file(&window, &path).await;
+    match &dragged {
+        Ok(true) => sync_log::note("file: dragged transfer file onto another app"),
+        Ok(false) => {}
+        Err(error) => sync_log::failed_text("file: dragging the transfer file", error),
+    }
+    dragged.map_err(file_error)
+}
+
+/// Windows, when Quick Share opened without the file: opens File Explorer with the outgoing transfer file selected and highlighted.
+#[tauri::command]
+pub async fn pairing_file_reveal(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
+    let Some(path) = state.pairing_file_outgoing.lock().clone() else {
+        return Err(file_error(NOTHING_TO_SEND));
+    };
+    let revealed = crate::platform::share_sheet::reveal_file(&path).await;
+    match &revealed {
+        Ok(()) => sync_log::note("file: revealed transfer file in File Explorer"),
+        Err(error) => {
+            sync_log::failed_text("file: revealing transfer file in File Explorer", error)
+        }
+    }
+    revealed.map_err(file_error)
+}
+
 /// Saves a copy of the file made last where the user chooses. False when the dialog was
 /// cancelled.
 #[tauri::command]
@@ -668,9 +721,21 @@ pub async fn pairing_file_request_access(
     Ok(())
 }
 
+/// Windows: whether Google's or Samsung's Quick Share is installed, so the receiver is told about
+/// the one it has. Always false elsewhere.
+#[tauri::command]
+pub async fn pairing_quick_share_installed() -> CommandResult<bool> {
+    #[cfg(windows)]
+    let installed = crate::platform::share_sheet::quick_share_installed().await;
+    #[cfg(not(windows))]
+    let installed = false;
+    Ok(installed)
+}
+
 /// Opens the setting that decides who may send this device files by AirDrop or Quick Share, so a
 /// device on another Google or Apple account can send here; apps cannot change it themselves.
-/// Mac: Finder's AirDrop window (or System Settings). Windows: Nearby Sharing in Settings.
+/// Mac: Finder's AirDrop window (or System Settings). Windows: the Quick Share app, or, without
+/// one, Nearby Sharing in Settings, which receives from another Windows PC.
 /// Elsewhere there is nothing an app can open: iPhone gets the steps, and Android (where no app
 /// reaches Quick Share's settings) is not asked.
 #[tauri::command]
@@ -703,6 +768,18 @@ pub async fn pairing_open_receive_settings(
     #[cfg(windows)]
     {
         use tauri_plugin_opener::OpenerExt;
+        match crate::platform::share_sheet::open_quick_share_app().await {
+            Some(true) => {
+                sync_log::note("file: opened Quick Share for its Receiving setting");
+                return Ok(());
+            }
+            Some(false) => {
+                let error = file_error("Couldn't open Quick Share. Open it from the Start menu.");
+                sync_log::failed("file: opening Quick Share", &error);
+                return Err(error);
+            }
+            None => {}
+        }
         /// Settings → System → Nearby sharing.
         const NEARBY_SHARING: &str = "ms-settings:crossdevice";
         app.opener()
@@ -714,7 +791,7 @@ pub async fn pairing_open_receive_settings(
                 sync_log::failed("file: opening Nearby sharing settings", &error);
                 error
             })?;
-        sync_log::note("file: opened Nearby sharing settings for Quick Share visibility");
+        sync_log::note("file: opened Nearby sharing settings; Quick Share is not installed");
     }
     Ok(())
 }
