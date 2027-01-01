@@ -3,6 +3,7 @@
 // so no YAML dependency is needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -260,6 +261,9 @@ test("the Android signing step signs release APKs only and refuses debug ones", 
       fs.mkdirSync(dirname(path), { recursive: true });
       fs.writeFileSync(path, "apk bytes");
     }
+    // Files someone committed next to the local test builds; they must not be published.
+    fs.mkdirSync(resolve(root, "release-apks"));
+    fs.writeFileSync(resolve(root, "release-apks/old-unrel.ipa.sha256"), "old");
     const temp = resolve(root, "runner-temp");
     fs.mkdirSync(temp);
     const signedLog = resolve(root, "signed.log");
@@ -283,12 +287,14 @@ test("the Android signing step signs release APKs only and refuses debug ones", 
       output: result.stdout + result.stderr,
       signed: fs.readFileSync(signedLog, "utf-8").trim().split("\n").filter(Boolean),
       keystoreLeft: fs.existsSync(resolve(temp, "android-sideload.p12")),
+      published: fs.existsSync(resolve(root, "release-android")) ? fs.readdirSync(resolve(root, "release-android")).sort() : [],
     };
   };
 
   const releaseOnly = sandbox(["universal/release/app-universal-release-unsigned.apk"]);
   assert.equal(releaseOnly.status, 0, releaseOnly.output);
-  assert.deepEqual(releaseOnly.signed, ["release-apks/AI Usage Tracker_9.9.9.apk"]);
+  assert.deepEqual(releaseOnly.signed, ["release-android/AI Usage Tracker_9.9.9.apk"]);
+  assert.deepEqual(releaseOnly.published, ["AI Usage Tracker_9.9.9.apk", "AI Usage Tracker_9.9.9.apk.sha256"]);
   assert.equal(releaseOnly.keystoreLeft, false);
 
   const withDebug = sandbox([
@@ -302,6 +308,15 @@ test("the Android signing step signs release APKs only and refuses debug ones", 
   const noRelease = sandbox(["universal/app-universal-unsigned.apk"]);
   assert.equal(noRelease.status, 1, "no release APK means nothing to publish");
   assert.deepEqual(noRelease.signed, []);
+});
+
+test("the Android release uploads only what its own run signed", () => {
+  const android = workflows.find((w) => w.name === "build-android.yml").text;
+  const uploads = android.slice(android.indexOf("- name: Upload APK artifacts"));
+  assert.match(uploads, /release-android\/\*\.apk/);
+  assert.doesNotMatch(uploads, /release-apks/, "release-apks/ is for local builds");
+  const tracked = execFileSync("git", ["ls-files", "release-android"], { cwd: resolve(workflowsDir, "../.."), encoding: "utf-8" });
+  assert.equal(tracked, "", "nothing may be committed to release-android/");
 });
 
 test("the release notes tell users what to do about the first-launch security warnings", () => {

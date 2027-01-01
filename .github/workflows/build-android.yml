@@ -81,7 +81,10 @@ jobs:
             exit 1
           fi
 
-          mkdir -p release-apks
+          # A folder that is not in the repository, so that only what this run signs is
+          # uploaded. release-apks/ once held committed checksums of test builds, and
+          # they went out with every release (v0.7.4 to v0.7.11).
+          mkdir release-android
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android-sideload.p12"
           # Remove the decoded keystore on every exit, including the error exits below.
           trap 'rm -f "$RUNNER_TEMP/android-sideload.p12"' EXIT
@@ -122,9 +125,9 @@ jobs:
               --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
               --ks-key-alias "$ANDROID_KEY_ALIAS" \
               --key-pass env:ANDROID_KEY_PASSWORD \
-              --out "release-apks/$clean_name" \
+              --out "release-android/$clean_name" \
               "$RUNNER_TEMP/aligned.apk"
-            "$APKSIGNER" verify --verbose "release-apks/$clean_name"
+            "$APKSIGNER" verify --verbose "release-android/$clean_name"
             rm -f "$RUNNER_TEMP/aligned.apk"
           done < <(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | sort)
 
@@ -135,20 +138,20 @@ jobs:
 
           # Generate SHA-256 checksums alongside the APKs so the in-app
           # updater can verify downloads. No manual checksum commits needed.
-          for apk_file in release-apks/*.apk; do
+          for apk_file in release-android/*.apk; do
             [ -f "$apk_file" ] || continue
-            (cd release-apks && sha256sum "$(basename "$apk_file")" > "$(basename "$apk_file").sha256")
+            (cd release-android && sha256sum "$(basename "$apk_file")" > "$(basename "$apk_file").sha256")
           done
 
           echo "Signed Android packages:"
-          ls -la release-apks/
+          ls -la release-android/
       - name: Upload APK artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-apk
           path: |
-            release-apks/*.apk
-            release-apks/*.sha256
+            release-android/*.apk
+            release-android/*.sha256
           if-no-files-found: error
           retention-days: 30
       - name: Attach APK to GitHub Release
@@ -161,7 +164,7 @@ jobs:
           TAG="v$(node -p "require('./package.json').version")"
           for i in $(seq 1 20); do
             if gh release view "$TAG" >/dev/null 2>&1; then
-              for apk_file in release-apks/*.apk release-apks/*.sha256; do
+              for apk_file in release-android/*.apk release-android/*.sha256; do
                 [ -f "$apk_file" ] || continue
                 file_name=$(basename "$apk_file")
                 gh release upload "$TAG" "${apk_file}#${file_name}" --clobber
