@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0 changes)
+## Unreleased (1 change)
+
+### Fixed (1)
+
+- The scroll bar in the window that shows what changed in an update now uses your accent color, like the other scroll bars, instead of gray.
 
 ## v0.7.11 - 2026-12-31 (10 changes)
 

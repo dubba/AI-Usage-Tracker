@@ -253,6 +253,22 @@ describe("Button hover and active state invariants", () => {
     expect(UI_REFINEMENTS_CSS).not.toMatch(/\.scroll-thumb:(?:hover|active)\s*\{[^}]*width:/);
   });
 
+  it("paints every scrollbar thumb with the accent color", () => {
+    const thumbColors = filesUnder(SRC, ".css").flatMap((file) => {
+      const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const rules = css.matchAll(/([^{}]*(?:::-webkit-scrollbar-thumb|\.scroll-thumb)[^{}]*)\{([^}]*)\}/g);
+      return [...rules].flatMap(([, selector, body]) =>
+        [...body.matchAll(/(?:^|[;\s])background(?:-color)?:\s*([^;]+);/g)].map(([, color]) => ({
+          selector: selector.trim(),
+          color: color.trim(),
+          expected: /:(?:hover|active)/.test(selector) ? "var(--scrollbar-thumb-hover)" : "var(--scrollbar-thumb)",
+        })),
+      );
+    });
+    expect(thumbColors.length).toBeGreaterThan(5);
+    expect(thumbColors.filter(({ color, expected }) => color !== expected)).toEqual([]);
+  });
+
   it("matches modal action buttons to the 44px height, 10px corners, and 650 weight of top-bar and Settings buttons", () => {
     expect(UI_REFINEMENTS_CSS).toMatch(
       /\.modal-card\s+\.button:not\(\.compact-button\):not\(\.ui-modal-close\),\s*\.modal-actions\s+\.button:not\(\.compact-button\)\s*\{[^}]*min-height:\s*44px;[^}]*border-radius:\s*10px\s*!important;[^}]*font-weight:\s*650;/,

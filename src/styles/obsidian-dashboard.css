@@ -5,7 +5,7 @@
   text-rendering: geometricPrecision;
 }
 
-/* Custom purple scrollbars.
+/* Custom scrollbars in the accent color.
    WebKit (macOS WKWebView) ignores ::-webkit-scrollbar once scrollbar-width is
    set, and its scrollbar-color support is incomplete, so the bar paints native
    gray. Keep the standard properties for Firefox only. */
@@ -2257,25 +2257,8 @@ button.account-card-provider-icon:active {
   margin-bottom: 0;
 }
 
-.update-notes-content::-webkit-scrollbar {
-  width: var(--scrollbar-size);
-}
-
-.update-notes-content::-webkit-scrollbar-thumb {
-  background-color: var(--c-3a373f);
-}
-
-.update-notes-content::-webkit-scrollbar-thumb:hover,
-.update-notes-content::-webkit-scrollbar-thumb:active {
-  background-color: var(--c-504c57);
-}
-
 @media (hover: hover) and (pointer: fine) {
   .modal-backdrop::-webkit-scrollbar {
-    width: var(--scrollbar-hit-size);
-  }
-
-  .update-notes-content::-webkit-scrollbar {
     width: var(--scrollbar-hit-size);
   }
 }
